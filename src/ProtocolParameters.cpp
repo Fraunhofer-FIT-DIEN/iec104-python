@@ -31,10 +31,28 @@
 #include "ProtocolParameters.h"
 #include "module/ScopedGilRelease.h"
 
+#include <atomic>
 #include <cstdint>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+
+namespace {
+
+// The parameter block belongs to lib60870 (plain ints). Writes are serialized
+// by the owner mutex in guardedWrite(), but getters run without it (taking the
+// owner mutex there could deadlock a callback against stop()): access every
+// field atomically so a read never races a write inside c104. lib60870's own
+// threads still read the block without synchronization (documented residual).
+int loadField(int &field) {
+  return std::atomic_ref<int>(field).load(std::memory_order_relaxed);
+}
+
+void storeField(int &field, const int value) {
+  std::atomic_ref<int>(field).store(value, std::memory_order_relaxed);
+}
+
+} // namespace
 
 ProtocolParameters::ProtocolParameters(CS104_APCIParameters parameters,
                                        std::shared_ptr<const void> owner,
@@ -84,89 +102,106 @@ void ProtocolParameters::assertRange(const char *name, const int value,
   }
 }
 
-int ProtocolParameters::getSendWindowSize() const { return parameters->k; }
+int ProtocolParameters::getSendWindowSize() const {
+  return loadField(parameters->k);
+}
 
 void ProtocolParameters::setSendWindowSize(const int value) const {
   assertRange("send_window_size", value, K_MIN, K_MAX);
   guardedWrite("send_window_size", [&]() {
-    if (sendWindowLocked && sendWindowLocked() && value != parameters->k) {
+    if (sendWindowLocked && sendWindowLocked() &&
+        value != loadField(parameters->k)) {
       throw std::runtime_error(
           "Cannot modify protocol parameter send_window_size after the "
           "connection was connected once: lib60870 sizes its send buffer at "
           "the first connect, create a new connection instead");
     }
-    if (value < parameters->w) {
+    if (value < loadField(parameters->w)) {
       throw std::invalid_argument(
           "Protocol parameter send_window_size (k) must not be smaller than "
           "receive_window_size (w=" +
           std::to_string(parameters->w) + "), got " + std::to_string(value));
     }
-    parameters->k = value;
+    storeField(parameters->k, value);
   });
 }
 
-int ProtocolParameters::getReceiveWindowSize() const { return parameters->w; }
+int ProtocolParameters::getReceiveWindowSize() const {
+  return loadField(parameters->w);
+}
 
 void ProtocolParameters::setReceiveWindowSize(const int value) const {
   assertRange("receive_window_size", value, W_MIN, W_MAX);
   guardedWrite("receive_window_size", [&]() {
-    if (value > parameters->k) {
+    if (value > loadField(parameters->k)) {
       throw std::invalid_argument(
           "Protocol parameter receive_window_size (w) must not exceed "
           "send_window_size (k=" +
           std::to_string(parameters->k) + "), got " + std::to_string(value));
     }
-    parameters->w = value;
+    storeField(parameters->w, value);
   });
 }
 
-int ProtocolParameters::getConnectionTimeout() const { return parameters->t0; }
+int ProtocolParameters::getConnectionTimeout() const {
+  return loadField(parameters->t0);
+}
 
 void ProtocolParameters::setConnectionTimeout(const int value) const {
   assertRange("connection_timeout", value, T_MIN, T_MAX);
-  guardedWrite("connection_timeout", [&]() { parameters->t0 = value; });
+  guardedWrite("connection_timeout",
+               [&]() { storeField(parameters->t0, value); });
 }
 
-int ProtocolParameters::getMessageTimeout() const { return parameters->t1; }
+int ProtocolParameters::getMessageTimeout() const {
+  return loadField(parameters->t1);
+}
 
 void ProtocolParameters::setMessageTimeout(const int value) const {
   assertRange("message_timeout", value, T_MIN, T_MAX);
-  guardedWrite("message_timeout", [&]() { parameters->t1 = value; });
+  guardedWrite("message_timeout", [&]() { storeField(parameters->t1, value); });
 }
 
-int ProtocolParameters::getConfirmInterval() const { return parameters->t2; }
+int ProtocolParameters::getConfirmInterval() const {
+  return loadField(parameters->t2);
+}
 
 void ProtocolParameters::setConfirmInterval(const int value) const {
   assertRange("confirm_interval", value, T_MIN, T_MAX);
-  guardedWrite("confirm_interval", [&]() { parameters->t2 = value; });
+  guardedWrite("confirm_interval",
+               [&]() { storeField(parameters->t2, value); });
 }
 
-int ProtocolParameters::getKeepAliveInterval() const { return parameters->t3; }
+int ProtocolParameters::getKeepAliveInterval() const {
+  return loadField(parameters->t3);
+}
 
 void ProtocolParameters::setKeepAliveInterval(const int value) const {
   assertRange("keep_alive_interval", value, T_MIN, T3_MAX);
-  guardedWrite("keep_alive_interval", [&]() { parameters->t3 = value; });
+  guardedWrite("keep_alive_interval",
+               [&]() { storeField(parameters->t3, value); });
 }
 
 std::string ProtocolParameters::toString() const {
   std::ostringstream oss;
-  oss << "<104.ProtocolParameters send_window_size=" << parameters->k
-      << ", receive_window_size=" << parameters->w
-      << ", connection_timeout=" << parameters->t0
-      << ", message_timeout=" << parameters->t1
-      << ", confirm_interval=" << parameters->t2
-      << ", keep_alive_interval=" << parameters->t3 << ">";
+  oss << "<104.ProtocolParameters send_window_size=" << loadField(parameters->k)
+      << ", receive_window_size=" << loadField(parameters->w)
+      << ", connection_timeout=" << loadField(parameters->t0)
+      << ", message_timeout=" << loadField(parameters->t1)
+      << ", confirm_interval=" << loadField(parameters->t2)
+      << ", keep_alive_interval=" << loadField(parameters->t3) << ">";
   return oss.str();
 }
 
 std::string ProtocolParameters::toRepr() const {
   std::ostringstream oss;
-  oss << "<104.ProtocolParameters send_window_size=" << parameters->k
-      << ", receive_window_size=" << parameters->w
-      << ", connection_timeout=" << parameters->t0
-      << ", message_timeout=" << parameters->t1
-      << ", confirm_interval=" << parameters->t2
-      << ", keep_alive_interval=" << parameters->t3 << " at " << std::hex
-      << std::showbase << reinterpret_cast<std::uintptr_t>(parameters) << ">";
+  oss << "<104.ProtocolParameters send_window_size=" << loadField(parameters->k)
+      << ", receive_window_size=" << loadField(parameters->w)
+      << ", connection_timeout=" << loadField(parameters->t0)
+      << ", message_timeout=" << loadField(parameters->t1)
+      << ", confirm_interval=" << loadField(parameters->t2)
+      << ", keep_alive_interval=" << loadField(parameters->t3) << " at "
+      << std::hex << std::showbase
+      << reinterpret_cast<std::uintptr_t>(parameters) << ">";
   return oss.str();
 }

@@ -88,6 +88,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- fix a data race between reading and writing ``Server.protocol_parameters`` / ``Connection.protocol_parameters`` from different threads (found by ThreadSanitizer)
 - document on every callback setter which lifecycle methods may be called from within a callback (see the breaking change on **Server.stop()** / **Client.stop()**)
 - fix process abort when an internal mutex was contended for more than 100 ms inside a lib60870 callback (the mutex now blocks instead of throwing)
 - fix self-join and use-after-free when the last reference to a **Server**, **Client** or **Connection** is dropped inside a callback (e.g. ``server = None`` in ``on_connect``): the blocking part of the teardown is handed to a separate thread
