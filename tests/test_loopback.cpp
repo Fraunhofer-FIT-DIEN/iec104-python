@@ -817,3 +817,55 @@ def _tls_owner_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, 
   }
   REQUIRE(sawEstablished);
 }
+
+// ===========================================================================
+// A4: no user data on a stopped connection (IEC 60870-5-104 5.3)
+// ===========================================================================
+TEST_CASE("A4: client sends no user data before STARTDT",
+          "[loopback][client][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26211;
+  const uint_fast16_t ca = 3;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto station = server->addStation(ca);
+  auto point = station->addPoint(101, IEC60870_5_TypeID::M_ME_NC_1);
+  REQUIRE_NOTHROW(server->start());
+
+  // INIT_MUTED: the TCP connection opens, but the client sends no STARTDT
+  auto client = Client::create(50, 10000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_MUTED);
+  client->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN_MUTED; }, 8000));
+  REQUIRE_FALSE(conn->isStarted());
+
+  // every request is refused locally. Before the fix the I frames went out
+  // and lib60870's server closed the connection (I frame in STOPPED state).
+  REQUIRE_FALSE(
+      conn->interrogation(ca, CS101_COT_ACTIVATION, QOI_STATION, false));
+  REQUIRE_FALSE(conn->clockSync(ca, false));
+  REQUIRE_FALSE(conn->test(ca, true, false));
+  REQUIRE_FALSE(conn->counterInterrogation(
+      ca, CS101_COT_ACTIVATION, CS101_QualifierOfCounterInterrogation::GENERAL,
+      CS101_FreezeOfCounterInterrogation::READ, false));
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  }
+  REQUIRE(conn->getState() == OPEN_MUTED);
+  REQUIRE(server->getOpenConnectionCount() == 1);
+
+  // STARTDT -> started; requests work
+  REQUIRE(conn->unmute());
+  REQUIRE(waitUntil([&]() { return conn->isStarted(); }, 8000));
+  REQUIRE(conn->interrogation(ca, CS101_COT_ACTIVATION, QOI_STATION, true));
+
+  // STOPDT stops user data again, immediately
+  REQUIRE(conn->mute());
+  REQUIRE_FALSE(conn->isStarted());
+  REQUIRE_FALSE(
+      conn->interrogation(ca, CS101_COT_ACTIVATION, QOI_STATION, false));
+
+  REQUIRE_NOTHROW(client->stop());
+  REQUIRE_NOTHROW(server->stop());
+}

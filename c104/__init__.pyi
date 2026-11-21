@@ -777,6 +777,9 @@ class Connection:
         """
         tell the remote terminal unit (server) that this connection is muted, prohibit monitoring messages
 
+        From this call on no user data is sent on this connection (IEC 60870-5-104 5.3): commands, interrogation, read, clock sync and
+        test requests return False until **unmute()** was confirmed by the server.
+
         Returns
         -------
         bool

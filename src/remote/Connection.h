@@ -162,6 +162,17 @@ public:
   bool isMuted() const;
 
   /**
+   * @brief Test if data transfer is started on this connection
+   * @details true once STARTDT was confirmed by the server and until STOPDT is
+   * requested or the connection closes. User data (commands, interrogation,
+   * read, clock sync, test) may only be sent in this state (IEC 60870-5-104
+   * 5.3); the connection state can still be OPEN_MUTED while the
+   * initialization sequence runs after STARTDT_CON.
+   * @return information on started state
+   */
+  bool isStarted() const;
+
+  /**
    * @brief Test if an initialization procedure is still queued for this
    * connection
    * @details exposed for the STARTDT_CON flood regression test of
@@ -584,6 +595,9 @@ private:
 
   /// @brief how often was a connection opened successfully to remote server
   std::atomic_uint_fast16_t connectionCount{0};
+
+  /// @brief STARTDT confirmed and no STOPDT requested since, see isStarted()
+  mutable std::atomic_bool transferStarted{false};
 
   /// @brief current state of state machine behaviour
   std::atomic<ConnectionState> state{CLOSED};

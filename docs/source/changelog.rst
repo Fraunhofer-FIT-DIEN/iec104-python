@@ -18,6 +18,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC no user data on a stopped connection** \
+  **Connection.interrogation()**, **counter_interrogation()**, **clock_sync()**, **test()**, **read()** and command transmissions return ``False`` without sending when data transfer is not started (before STARTDT was confirmed, e.g. with ``c104.Init.MUTED``, or after **Connection.mute()**).
+  IEC 60870-5-104 5.3 allows user data only on a started connection; a conforming server closes the connection when it receives an I frame in the stopped state. Call **Connection.unmute()** first.
 - **BC the server no longer confirms read commands** \
   ``C_RD_NA_1`` has no confirmation in IEC 60870-5-101/104: the answer is the requested object with COT 5 (request), a rejected read is answered by the mirrored request with P/N=1 and COT 44..47 only.
   The server used to send an additional mirrored ``C_RD_NA_1`` with COT 7 (activation confirmation) after every read. ``Connection.read()`` of c104 completes on the object as before; clients that waited for that confirmation must not.

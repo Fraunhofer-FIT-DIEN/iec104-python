@@ -450,7 +450,10 @@ PY_MODULE(m) {
       .value("NONE", INIT_NONE,
              "Unmute the connection, but without triggering a command")
       .value("MUTED", INIT_MUTED,
-             "Act as a redundancy client without active communication");
+             "Act as a redundancy client without active communication: no "
+             "STARTDT is sent, and requests (commands, interrogation, read, "
+             "clock sync, test) return False until Connection.unmute() was "
+             "confirmed");
 
   py::enum_<ConnectionState>(m, "ConnectionState",
                              "This enum contains all link states for "
@@ -2533,6 +2536,9 @@ Example
            R"def(mute(self: c104.Connection) -> bool
 
 tell the remote terminal unit (server) that this connection is muted, prohibit monitoring messages
+
+From this call on no user data is sent on this connection (IEC 60870-5-104 5.3): commands, interrogation, read, clock sync and
+test requests return False until **unmute()** was confirmed by the server.
 
 Returns
 -------

@@ -437,6 +437,10 @@ bool Connection::isOpen() const {
 
 bool Connection::isMuted() const { return state == OPEN_MUTED; }
 
+bool Connection::isStarted() const {
+  return transferStarted.load() && isOpen();
+}
+
 bool Connection::isInitializationPending() const {
   return initClaim.load() != 0;
 }
@@ -451,6 +455,8 @@ bool Connection::mute() const {
   DEBUG_PRINT(Debug::Connection,
               "mute] Mute connection to " + getConnectionString());
 
+  // no user data after STOPDT act (IEC 60870-5-104 5.3)
+  transferStarted.store(false);
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   CS104_Connection_sendStopDT(connection);
   return true;
@@ -574,6 +580,9 @@ bool Connection::runPendingInitializationForTesting() {
 }
 
 void Connection::setMuted(bool value) {
+  // STARTDT_CON (value false) starts, STOPDT_CON (value true) stops the data
+  // transfer, independent of the initialization state below
+  transferStarted.store(!value);
   ConnectionState current = state.load();
   if (OPEN == current && value) {
     // print
@@ -637,6 +646,8 @@ void Connection::setMuted(bool value) {
 
 void Connection::setOpen() {
   // DO NOT LOCK connection_mutex: connect locks
+  // a new TCP connection starts in the stopped state (IEC 60870-5-104 5.3)
+  transferStarted.store(false);
   ConnectionState current = state.load();
 
   if (OPEN == current || OPEN_MUTED == current) {
@@ -729,6 +740,7 @@ void Connection::closePendingOpen() {
 
 void Connection::setClosed() {
   // DO NOT LOCK connection_mutex: disconnect locks
+  transferStarted.store(false);
   ConnectionState const current = state.load();
 
   if (CLOSED == current) {
@@ -1232,7 +1244,8 @@ bool Connection::interrogation(std::uint_fast16_t commonAddress,
                                const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.interrogation");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   if (qualifier < IEC60870_QOI_STATION || qualifier > IEC60870_QOI_GROUP_16)
@@ -1267,7 +1280,8 @@ bool Connection::counterInterrogation(
     const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.counterInterrogation");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CI_NA_1-0";
@@ -1297,7 +1311,8 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
                            const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.clockSync");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CS_NA_1-0";
@@ -1327,7 +1342,8 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
                       const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.test");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_TS_TA_1-0";
@@ -1404,7 +1420,8 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
                          const CommandProcessState state) {
   Module::ScopedGilRelease const scoped("Connection.command");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   std::string const cmdId = std::to_string(message->getCommonAddress()) + "-" +
@@ -1435,7 +1452,8 @@ bool Connection::read(std::shared_ptr<Object::DataPoint> point,
                       const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.read");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   auto _station = point->getStation();
