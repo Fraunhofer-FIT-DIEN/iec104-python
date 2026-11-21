@@ -18,6 +18,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC IEC 60870-5-104 default for t0 and enforced t2 < t1** \
+  ``connection_timeout`` (t0) now defaults to 30 s as specified in IEC 60870-5-104 9.6 (lib60870 used 10 s); t1 15 s, t2 10 s, t3 20 s, k 12 and w 8 are unchanged.
+  ``confirm_interval`` (t2) must be smaller than ``message_timeout`` (t1), otherwise the peer's t1 expires before the acknowledgement is due; a violating write raises ``ValueError``. When changing both, set t1 first when increasing and t2 first when decreasing.
 - **BC Connection.test(with_time=False) raises ValueError** \
   The test command without time tag (``C_TS_NA_1``, type 104) is struck out in the interoperability list of IEC 60870-5-104; a conforming server can never confirm it.
   ``with_time`` is deprecated and must be ``True``, the default.

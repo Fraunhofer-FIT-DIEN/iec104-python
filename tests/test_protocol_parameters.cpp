@@ -259,11 +259,12 @@ TEST_CASE("ProtocolParameters: timeouts are range checked",
   SECTION("bounds are inclusive") {
     params->setConnectionTimeout(ProtocolParameters::T_MIN);
     params->setMessageTimeout(ProtocolParameters::T_MAX);
-    params->setConfirmInterval(ProtocolParameters::T_MAX);
+    // t2 < t1 (A6, IEC 60870-5-104 9.6): the largest t2 is T_MAX - 1
+    params->setConfirmInterval(ProtocolParameters::T_MAX - 1);
     params->setKeepAliveInterval(ProtocolParameters::T3_MAX);
     REQUIRE(raw->t0 == ProtocolParameters::T_MIN);
     REQUIRE(raw->t1 == ProtocolParameters::T_MAX);
-    REQUIRE(raw->t2 == ProtocolParameters::T_MAX);
+    REQUIRE(raw->t2 == ProtocolParameters::T_MAX - 1);
     REQUIRE(raw->t3 == ProtocolParameters::T3_MAX);
     return;
   }
@@ -536,4 +537,35 @@ TEST_CASE("ProtocolParameters: str and repr contain all six values",
   REQUIRE(repr_value.find(" at 0x") != std::string::npos);
 
   server.attr("stop")();
+}
+
+TEST_CASE("A6: IEC 60870-5-104 defaults and t2 < t1",
+          "[protocol][conformance]") {
+  auto server = Server::create("127.0.0.1", 24251);
+  auto client = Client::create();
+  auto connection = client->addConnection("127.0.0.1", 24251);
+  for (const auto &params :
+       {server->getParameters(), connection->getParameters()}) {
+    // 104 9.6: t0 30 s, t1 15 s, t2 10 s, t3 20 s, k 12, w 8
+    REQUIRE(params->getConnectionTimeout() == 30);
+    REQUIRE(params->getMessageTimeout() == 15);
+    REQUIRE(params->getConfirmInterval() == 10);
+    REQUIRE(params->getKeepAliveInterval() == 20);
+    REQUIRE(params->getSendWindowSize() == 12);
+    REQUIRE(params->getReceiveWindowSize() == 8);
+
+    // t2 must stay below t1, from both sides
+    REQUIRE_THROWS_AS(params->setConfirmInterval(15), std::invalid_argument);
+    REQUIRE_THROWS_AS(params->setMessageTimeout(10), std::invalid_argument);
+    REQUIRE(params->getMessageTimeout() == 15);
+    REQUIRE(params->getConfirmInterval() == 10);
+    // growing both: t1 first, then t2
+    params->setMessageTimeout(40);
+    params->setConfirmInterval(30);
+    REQUIRE(params->getConfirmInterval() == 30);
+    // shrinking both: t2 first, then t1
+    params->setConfirmInterval(5);
+    params->setMessageTimeout(6);
+    REQUIRE(params->getMessageTimeout() == 6);
+  }
 }

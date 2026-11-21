@@ -2351,7 +2351,7 @@ class ProtocolParameters:
     @property
     def confirm_interval(self) -> int:
         """
-        maximum interval to acknowledge received messages (seconds) (property name: t2), range 1..255
+        maximum interval to acknowledge received messages (seconds) (property name: t2), range 1..255, smaller than message_timeout, default 10
         """
     @confirm_interval.setter
     def confirm_interval(self, value: int) -> None:
@@ -2361,7 +2361,7 @@ class ProtocolParameters:
         Parameters
         ----------
         value: int
-            new timeout in seconds, range 1..255
+            new timeout in seconds, range 1..255, smaller than message_timeout (t1)
 
         Returns
         -------
@@ -2370,14 +2370,14 @@ class ProtocolParameters:
         Raises
         ------
         ValueError
-            value is out of range
+            value is out of range or not smaller than message_timeout
         RuntimeError
             the owning server is running or the owning connection is not closed
         """
     @property
     def connection_timeout(self) -> int:
         """
-        socket connection timeout (seconds) (property name: t0), range 1..255
+        socket connection timeout (seconds) (property name: t0), range 1..255, default 30
         """
     @connection_timeout.setter
     def connection_timeout(self, value: int) -> None:
@@ -2403,7 +2403,7 @@ class ProtocolParameters:
     @property
     def keep_alive_interval(self) -> int:
         """
-        maximum interval without communication, send test frame messages to prove liveness (seconds) (property name: t3), range 1..172800
+        maximum interval without communication, send test frame messages to prove liveness (seconds) (property name: t3), range 1..172800, default 20
         """
     @keep_alive_interval.setter
     def keep_alive_interval(self, value: int) -> None:
@@ -2429,7 +2429,7 @@ class ProtocolParameters:
     @property
     def message_timeout(self) -> int:
         """
-        timeout for sent messages to be acknowledged by counterparty (seconds) (property name: t1), range 1..255
+        timeout for sent messages to be acknowledged by counterparty (seconds) (property name: t1), range 1..255, larger than confirm_interval, default 15
         """
     @message_timeout.setter
     def message_timeout(self, value: int) -> None:
@@ -2439,7 +2439,7 @@ class ProtocolParameters:
         Parameters
         ----------
         value: int
-            new timeout in seconds, range 1..255
+            new timeout in seconds, range 1..255, larger than confirm_interval (t2)
 
         Returns
         -------
@@ -2448,14 +2448,14 @@ class ProtocolParameters:
         Raises
         ------
         ValueError
-            value is out of range
+            value is out of range or not larger than confirm_interval
         RuntimeError
             the owning server is running or the owning connection is not closed
         """
     @property
     def receive_window_size(self) -> int:
         """
-        threshold of unconfirmed incoming messages to send acknowledgments (property name: w), range 1..32767 and not larger than send_window_size
+        threshold of unconfirmed incoming messages to send acknowledgments (property name: w), range 1..32767 and not larger than send_window_size, default 8; IEC 60870-5-104 recommends at most two thirds of send_window_size
         """
     @receive_window_size.setter
     def receive_window_size(self, value: int) -> None:
@@ -2481,7 +2481,7 @@ class ProtocolParameters:
     @property
     def send_window_size(self) -> int:
         """
-        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size
+        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size, default 12
         """
     @send_window_size.setter
     def send_window_size(self, value: int) -> None:

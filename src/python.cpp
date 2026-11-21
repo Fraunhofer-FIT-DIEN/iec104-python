@@ -1148,32 +1148,35 @@ convert to native bytes (little-endian, least significant byte first) matching t
           &ProtocolParameters::setSendWindowSize,
           "int: threshold of unconfirmed outgoing messages, before waiting "
           "for acknowledgments (property name: k), range 1..32767 and not "
-          "smaller than receive_window_size")
+          "smaller than receive_window_size, default 12")
       .def_property(
           "receive_window_size", &ProtocolParameters::getReceiveWindowSize,
           &ProtocolParameters::setReceiveWindowSize,
           "int: threshold of unconfirmed incoming messages to send "
           "acknowledgments (property name: w), range 1..32767 and not larger "
-          "than send_window_size")
+          "than send_window_size, default 8; IEC 60870-5-104 recommends at "
+          "most two thirds of send_window_size")
       .def_property("connection_timeout",
                     &ProtocolParameters::getConnectionTimeout,
                     &ProtocolParameters::setConnectionTimeout,
                     "int: socket connection timeout (seconds) (property name: "
-                    "t0), range 1..255")
+                    "t0), range 1..255, default 30")
       .def_property("message_timeout", &ProtocolParameters::getMessageTimeout,
                     &ProtocolParameters::setMessageTimeout,
                     "int: timeout for sent messages to be acknowledged by "
-                    "counterparty (seconds) (property name: t1), range 1..255")
+                    "counterparty (seconds) (property name: t1), range 1..255, "
+                    "larger than confirm_interval, default 15")
       .def_property("confirm_interval", &ProtocolParameters::getConfirmInterval,
                     &ProtocolParameters::setConfirmInterval,
                     "int: maximum interval to acknowledge received messages "
-                    "(seconds) (property name: t2), range 1..255")
+                    "(seconds) (property name: t2), range 1..255, smaller than "
+                    "message_timeout, default 10")
       .def_property(
           "keep_alive_interval", &ProtocolParameters::getKeepAliveInterval,
           &ProtocolParameters::setKeepAliveInterval,
           "int: maximum interval without communication, send test frame "
           "messages to prove liveness (seconds) (property name: t3), range "
-          "1..172800")
+          "1..172800, default 20")
       .def("__str__", &ProtocolParameters::toString)
       .def("__repr__", &ProtocolParameters::toRepr);
 

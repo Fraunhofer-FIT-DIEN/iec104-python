@@ -769,13 +769,13 @@ class ProtocolParametersTestCase(unittest.TestCase):
         pp.receive_window_size = 32767
         pp.connection_timeout = 1
         pp.message_timeout = 255
-        pp.confirm_interval = 255
+        pp.confirm_interval = 254
         pp.keep_alive_interval = 172800
         self.assertEqual(pp.send_window_size, 32767)
         self.assertEqual(pp.receive_window_size, 32767)
         self.assertEqual(pp.connection_timeout, 1)
         self.assertEqual(pp.message_timeout, 255)
-        self.assertEqual(pp.confirm_interval, 255)
+        self.assertEqual(pp.confirm_interval, 254)
         self.assertEqual(pp.keep_alive_interval, 172800)
 
     def _assert_get_set(self, pp):
@@ -787,18 +787,19 @@ class ProtocolParametersTestCase(unittest.TestCase):
         self.assertIsInstance(pp.receive_window_size, int)
         self.assertIsInstance(pp.send_window_size, int)
 
-        # setters (k before w, k >= w must hold)
+        # setters (k before w, k >= w must hold; t1 before t2, t2 < t1 must
+        # hold, IEC 60870-5-104 9.6)
+        pp.message_timeout = 20
         pp.confirm_interval = 15
         pp.connection_timeout = 30
         pp.keep_alive_interval = 20
-        pp.message_timeout = 10
         pp.send_window_size = 16
         pp.receive_window_size = 10
 
         self.assertEqual(pp.confirm_interval, 15)
         self.assertEqual(pp.connection_timeout, 30)
         self.assertEqual(pp.keep_alive_interval, 20)
-        self.assertEqual(pp.message_timeout, 10)
+        self.assertEqual(pp.message_timeout, 20)
         self.assertEqual(pp.send_window_size, 16)
         self.assertEqual(pp.receive_window_size, 10)
 

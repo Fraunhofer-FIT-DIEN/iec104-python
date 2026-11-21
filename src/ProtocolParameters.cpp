@@ -159,7 +159,18 @@ int ProtocolParameters::getMessageTimeout() const {
 
 void ProtocolParameters::setMessageTimeout(const int value) const {
   assertRange("message_timeout", value, T_MIN, T_MAX);
-  guardedWrite("message_timeout", [&]() { storeField(parameters->t1, value); });
+  guardedWrite("message_timeout", [&]() {
+    // IEC 60870-5-104 9.6: t2 < t1, otherwise the peer's t1 expires before
+    // our acknowledgement is due and it closes the connection
+    if (value <= loadField(parameters->t2)) {
+      throw std::invalid_argument(
+          "Protocol parameter message_timeout (t1) must be larger than "
+          "confirm_interval (t2=" +
+          std::to_string(loadField(parameters->t2)) + "), got " +
+          std::to_string(value));
+    }
+    storeField(parameters->t1, value);
+  });
 }
 
 int ProtocolParameters::getConfirmInterval() const {
@@ -168,8 +179,17 @@ int ProtocolParameters::getConfirmInterval() const {
 
 void ProtocolParameters::setConfirmInterval(const int value) const {
   assertRange("confirm_interval", value, T_MIN, T_MAX);
-  guardedWrite("confirm_interval",
-               [&]() { storeField(parameters->t2, value); });
+  guardedWrite("confirm_interval", [&]() {
+    // IEC 60870-5-104 9.6: t2 < t1
+    if (value >= loadField(parameters->t1)) {
+      throw std::invalid_argument(
+          "Protocol parameter confirm_interval (t2) must be smaller than "
+          "message_timeout (t1=" +
+          std::to_string(loadField(parameters->t1)) + "), got " +
+          std::to_string(value));
+    }
+    storeField(parameters->t2, value);
+  });
 }
 
 int ProtocolParameters::getKeepAliveInterval() const {

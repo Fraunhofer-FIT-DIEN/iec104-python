@@ -152,11 +152,9 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
 
   appLayerParameters = CS104_Slave_getAppLayerParameters(slave);
 
-  // use lib60870-C defaults for connection timeouts
-  // auto param = CS104_Slave_getConnectionParameters(slave);
-  // param->t0 = 10; // socket connect timeout
-  // param->t1 = 15; // acknowledgement timeout
-  // param->t2 = 10; // acknowledgement interval
+  // IEC 60870-5-104 9.6 defaults: t0 = 30 s (lib60870 uses 10 s), t1 = 15 s,
+  // t2 = 10 s, t3 = 20 s, k = 12, w = 8 (the others match lib60870)
+  CS104_Slave_getConnectionParameters(slave)->t0 = 30;
 
   // Function pointers for custom handler functions
   void *key = instanceKey;
