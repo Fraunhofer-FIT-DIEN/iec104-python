@@ -611,6 +611,31 @@ private:
    */
   void connectImpl(bool automatic);
 
+  /**
+   * @brief check if the calling thread runs a handler of this connection
+   * @details true on the receive thread inside a lib60870 handler (and on a
+   * TLS event thread, see Module::ScopedThreadOwner::ANY); closing the
+   * lib60870 connection there would join the calling thread (SECURITY.md M2)
+   */
+  bool isOwnThread() const noexcept;
+
+  /**
+   * @brief run work on a detached neutral thread holding a strong reference
+   * @param work the blocking part of connect/disconnect/detach
+   * @throws std::system_error if the thread cannot be started
+   */
+  void runDetached(void (*work)(Connection &));
+
+  /// @brief close the lib60870 connection and connect asynchronously again
+  void reopenLink();
+
+  /**
+   * @brief close the lib60870 connection, the blocking part of disconnect()
+   * @param awaitingReconnect true if disconnect() interrupted a queued
+   * reconnect, then the state becomes CLOSED once the close returned
+   */
+  void closeLink(bool awaitingReconnect);
+
   /// @brief token of the initialization task claimed by setMuted(), 0 if no
   /// initialization is pending
   /// @details a peer may repeat STARTDT_CON as often as it wants: only the

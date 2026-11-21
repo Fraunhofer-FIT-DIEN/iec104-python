@@ -1964,3 +1964,77 @@ TEST_CASE("SEC-14: EXECUTE consumes the selection synchronously",
   REQUIRE(server->getSelector(1, 11).has_value());
   server->stop();
 }
+
+TEST_CASE("L15: EXECUTE must repeat the selected command",
+          "[server][asdu][security][reaudit]") {
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+
+  auto server = Server::create("127.0.0.1", 2545);
+  auto station = server->addStation(1);
+  station->addPoint(11, IEC60870_5_TypeID::C_SC_NA_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(12, IEC60870_5_TypeID::C_SE_NC_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(13, IEC60870_5_TypeID::C_SC_TA_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  auto send = [&](const IEC60870_5_TypeID type, InformationObject io) {
+    CS101_ASDU asdu = CS101_ASDU_create(&params, false, CS101_COT_ACTIVATION, 1,
+                                        1, false, false);
+    CS101_ASDU_setTypeID(asdu, type);
+    CS101_ASDU_addInformationObject(asdu, io);
+    InformationObject_destroy(io);
+    REQUIRE(Server::asduHandler(server->getCallbackKey(), mock, asdu));
+    CS101_ASDU_destroy(asdu);
+    REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+    return !state.negative.back();
+  };
+  auto single = [](const bool on, const bool select, const int qu) {
+    return (InformationObject)SingleCommand_create(nullptr, 11, on, select, qu);
+  };
+  auto setpoint = [](const float value, const bool select) {
+    return (InformationObject)SetpointCommandShort_create(nullptr, 12, value,
+                                                          select, 0);
+  };
+
+  SECTION("a different value is refused, the selection survives") {
+    REQUIRE(send(C_SE_NC_1, setpoint(0.5f, true)));
+    REQUIRE_FALSE(send(C_SE_NC_1, setpoint(0.75f, false)));
+    REQUIRE(server->getSelector(1, 12).has_value());
+    REQUIRE(send(C_SE_NC_1, setpoint(0.5f, false)));
+    REQUIRE_FALSE(server->getSelector(1, 12).has_value());
+  }
+
+  SECTION("a different state or qualifier is refused") {
+    REQUIRE(send(C_SC_NA_1, single(true, true, 0)));
+    REQUIRE_FALSE(send(C_SC_NA_1, single(false, false, 0)));
+    REQUIRE_FALSE(send(C_SC_NA_1, single(true, false, 1)));
+    REQUIRE(server->getSelector(1, 11).has_value());
+    REQUIRE(send(C_SC_NA_1, single(true, false, 0)));
+    REQUIRE_FALSE(server->getSelector(1, 11).has_value());
+  }
+
+  SECTION("the time tag of a timed command may differ") {
+    auto timed = [](const bool on, const bool select, const uint64_t ms) {
+      sCP56Time2a time{};
+      CP56Time2a_createFromMsTimestamp(&time, ms);
+      return (InformationObject)SingleCommandWithCP56Time2a_create(
+          nullptr, 13, on, select, 0, &time);
+    };
+    auto const now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    REQUIRE(send(C_SC_TA_1, timed(true, true, now)));
+    REQUIRE_FALSE(send(C_SC_TA_1, timed(false, false, now + 10)));
+    REQUIRE(send(C_SC_TA_1, timed(true, false, now + 20)));
+    REQUIRE_FALSE(server->getSelector(1, 13).has_value());
+  }
+}

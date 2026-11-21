@@ -389,9 +389,11 @@ class Client:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -434,9 +436,11 @@ class Client:
         -----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -479,9 +483,11 @@ class Client:
         -----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -531,6 +537,11 @@ class Client:
     def stop(self) -> None:
         """
         disconnect all connections and stop client
+
+        Raises
+        ------
+        RuntimeError
+            if called from a callback of this client, stop() would wait for the thread the callback is running on
 
         Example
         -------
@@ -807,9 +818,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -853,9 +866,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -899,9 +914,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -943,9 +960,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -1752,9 +1771,11 @@ class Point:
         **on_before_read** is called when a client sends a command to report a point (interrogation or read).
         **on_before_auto_transmit** is called when the server reports a measured value interval-based.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1794,9 +1815,11 @@ class Point:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1845,9 +1868,11 @@ class Point:
         If the callable returns FAILURE, raises an exception or returns an invalid value, the previous information is restored in the point afterwards and the callable stays registered.
         SUCCESS and NONE keep the received value. Exceptions are passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1901,9 +1926,11 @@ class Point:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -2749,9 +2776,11 @@ class Server:
         If the callable raises an exception or returns an invalid value, the clock sync command is answered with a negative confirmation and the callable stays registered.
         The exception is passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -2798,9 +2827,11 @@ class Server:
         If the callable raises an exception or returns a non-bool value, the connection request is rejected and the callable stays registered.
         The exception is passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -2841,9 +2872,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2887,9 +2920,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2935,9 +2970,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2984,6 +3021,11 @@ class Server:
     def stop(self) -> None:
         """
         stop local server socket
+
+        Raises
+        ------
+        RuntimeError
+            if called from a callback of this server, stop() would wait for the thread the callback is running on
 
         Example
         -------
@@ -3902,9 +3944,11 @@ class TransportSecurity:
         If the callable raises an exception, the exception is passed to **sys.unraisablehook** with the callable as object and
         the callable stays registered.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Dropping the last reference to the **c104.TransportSecurity** instance, the **c104.Server**, the **c104.Client** or a
         **c104.Connection** from within the callable is safe. The TLS layer reports events from its handshake and connection

@@ -185,6 +185,26 @@ void Client::stopRunThread() {
 }
 
 void Client::stop() {
+  // stop() joins the run thread and closes every connection, which joins the
+  // receive threads: from a callback on one of them it would wait for itself
+  // (SECURITY.md M2)
+  bool onOwnThread = Module::ScopedThreadOwner::isCurrentThreadOwnedBy(this);
+  if (!onOwnThread) {
+    for (auto &c : getConnections()) {
+      if (Module::ScopedThreadOwner::isCurrentThreadOwnedBy(
+              c->getCallbackKey())) {
+        onOwnThread = true;
+        break;
+      }
+    }
+  }
+  if (onOwnThread) {
+    throw std::runtime_error(
+        "Client.stop() cannot be called from a callback of this client, it "
+        "would wait for the thread the callback is running on; call it from "
+        "another thread");
+  }
+
   Module::ScopedGilRelease const scoped("Client.stop");
   std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
 

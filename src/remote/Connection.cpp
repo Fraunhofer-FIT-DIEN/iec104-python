@@ -296,6 +296,33 @@ void Connection::connectImpl(const bool automatic) {
     setState(CLOSED_AWAIT_OPEN);
   }
 
+  if (isOwnThread()) {
+    // called from a callback on our own receive thread (SECURITY.md M2):
+    // CS104_Connection_close() would join this very thread, so the reopen
+    // runs on a neutral thread once the handler returned
+    try {
+      runDetached([](Connection &self) { self.reopenLink(); });
+    } catch (...) {
+      setState(CLOSED);
+      throw;
+    }
+    return;
+  }
+  reopenLink();
+}
+
+bool Connection::isOwnThread() const noexcept {
+  return Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey);
+}
+
+void Connection::runDetached(void (*work)(Connection &)) {
+  std::thread([self = shared_from_this(), work]() {
+    work(*self);
+    // may run ~Connection() here, on a thread lib60870 can be joined from
+  }).detach();
+}
+
+void Connection::reopenLink() {
   // close joins the receive thread, which may be waiting for the GIL
   Module::ScopedGilRelease const scoped("Connection.connect");
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
@@ -336,6 +363,21 @@ void Connection::disconnect() {
     setState(OPEN_AWAIT_CLOSED);
   }
 
+  if (isOwnThread()) {
+    // called from a callback on our own receive thread (SECURITY.md M2):
+    // close on a neutral thread once the handler returned, the CLOSED event
+    // completes the transition as usual
+    if (awaitingReconnect) {
+      runDetached([](Connection &self) { self.closeLink(true); });
+    } else {
+      runDetached([](Connection &self) { self.closeLink(false); });
+    }
+    return;
+  }
+  closeLink(awaitingReconnect);
+}
+
+void Connection::closeLink(const bool awaitingReconnect) {
   // free connection thread (joins it, so it must not wait for our GIL)
   {
     Module::ScopedGilRelease const scoped("Connection.disconnect");
@@ -358,6 +400,22 @@ void Connection::detach() {
   {
     std::lock_guard<std::mutex> const lock(client_mutex);
     client.reset();
+  }
+
+  if (isOwnThread()) {
+    // remove_connection() from a callback on our own receive thread
+    // (SECURITY.md M2): close on a neutral thread once the handler returned
+    cancelInit();
+    runDetached([](Connection &self) {
+      {
+        Module::ScopedGilRelease const scoped("Connection.detach");
+        std::lock_guard<Module::GilAwareMutex> const lock(
+            self.connection_mutex);
+        CS104_Connection_close(self.connection);
+      }
+      self.setState(CLOSED);
+    });
+    return;
   }
 
   {

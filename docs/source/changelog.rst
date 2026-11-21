@@ -69,11 +69,20 @@ Breaking changes
 - **BC Connection.protocol_parameters.send_window_size is fixed after the first connect** \
   lib60870 sizes the send buffer of a connection from ``send_window_size`` (k) at its first connect and ignored every later change.
   Changing it afterwards now raises ``RuntimeError``; configure it before the first ``connect()`` or create a new connection. The other parameters stay writable while the connection is closed.
+- **BC Server.stop() and Client.stop() raise RuntimeError inside their own callbacks** \
+  Called from a callback of the same server or client, ``stop()`` waited for the thread the callback is running on and deadlocked.
+  It now raises ``RuntimeError`` and leaves the instance running; call it from another thread instead.
+  **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and **Client.remove_connection()** no longer deadlock in a callback:
+  closing the connection the callback runs for is completed on a separate thread after the call returned.
+- **BC an EXECUTE must repeat the selected command** \
+  In ``c104.CommandMode.SELECT_AND_EXECUTE`` the server now refuses an EXECUTE whose information object differs from the preceding SELECT
+  (type, value or qualifier; only the select/execute bit and the time tag of timed commands may differ) with a negative ACT_CON, as IEC 60870-5 requires.
+  The selection stays valid for the matching EXECUTE until it is cancelled or times out. Previously any value could be executed after selecting another one.
 
 Fixes
 ^^^^^^
 
-- document on every callback setter that **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()** must not be called from within a callback
+- document on every callback setter which lifecycle methods may be called from within a callback (see the breaking change on **Server.stop()** / **Client.stop()**)
 - fix process abort when an internal mutex was contended for more than 100 ms inside a lib60870 callback (the mutex now blocks instead of throwing)
 - fix self-join and use-after-free when the last reference to a **Server**, **Client** or **Connection** is dropped inside a callback (e.g. ``server = None`` in ``on_connect``): the blocking part of the teardown is handed to a separate thread
 - server using the originator address from the command in all response messages (not only ACK and TERM) #74

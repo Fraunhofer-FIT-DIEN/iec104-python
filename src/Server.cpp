@@ -38,6 +38,7 @@
 #include "remote/message/Batch.h"
 #include "remote/message/PointCommand.h"
 #include "remote/message/PointMessage.h"
+#include <cstring>
 #include <pybind11/chrono.h>
 #include <type_traits>
 
@@ -65,6 +66,50 @@ bool areKeysSequential(const std::map<uint_fast16_t, T> &inputMap) {
 
   return true; // All keys are sequential
 }
+
+namespace {
+
+/**
+ * @brief Check if an EXECUTE command repeats the command of its SELECT.
+ *
+ * IEC 60870-5-5 select-before-operate executes exactly the command that was
+ * selected. Both ASDUs carry one information object of a selectable command
+ * type: IOA, value and qualifier must be identical, except for the S/E bit
+ * (bit 7 of the last qualifier byte). The CP56Time2a of the time tagged types
+ * is not compared, it legitimately differs between both frames.
+ *
+ * @param selected the ASDU stored by Server::select()
+ * @param execute the incoming EXECUTE ASDU
+ * @return true if the EXECUTE matches the SELECT (SECURITY.md L15)
+ */
+bool executeMatchesSelect(CS101_ASDU selected, CS101_ASDU execute) {
+  const auto type = CS101_ASDU_getTypeID(selected);
+  if (type != CS101_ASDU_getTypeID(execute) ||
+      CS101_ASDU_getNumberOfElements(selected) != 1 ||
+      CS101_ASDU_getNumberOfElements(execute) != 1) {
+    return false;
+  }
+  const int size = CS101_ASDU_getPayloadSize(selected);
+  if (size != CS101_ASDU_getPayloadSize(execute)) {
+    return false;
+  }
+  const bool timeTagged = type >= C_SC_TA_1 && type <= C_BO_TA_1;
+  // IOA, command value and the qualifier byte that carries S/E
+  const int compared = size - (timeTagged ? 7 : 0);
+  if (compared < 1) {
+    return false;
+  }
+  const uint8_t *a = CS101_ASDU_getPayload(selected);
+  const uint8_t *b = CS101_ASDU_getPayload(execute);
+  if (!a || !b) {
+    return false;
+  }
+  constexpr uint8_t SE_BIT = 0x80;
+  return std::memcmp(a, b, compared - 1) == 0 &&
+         ((a[compared - 1] ^ b[compared - 1]) & ~SE_BIT) == 0;
+}
+
+} // namespace
 
 // Define static members
 std::unordered_map<void *, std::weak_ptr<Server>> Server::instanceMap;
@@ -451,6 +496,16 @@ void Server::stopRunThread() {
 }
 
 void Server::stop() {
+  // stop() joins the run thread and every lib60870 server thread: from a
+  // callback on one of them it would wait for itself (SECURITY.md M2)
+  if (Module::ScopedThreadOwner::isCurrentThreadOwnedBy(this) ||
+      Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey)) {
+    throw std::runtime_error(
+        "Server.stop() cannot be called from a callback of this server, it "
+        "would wait for the thread the callback is running on; call it from "
+        "another thread");
+  }
+
   Module::ScopedGilRelease const scoped("Server.stop");
   std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
   bool expected = true;
@@ -789,6 +844,13 @@ Server::execute(IMasterConnection connection,
       DEBUG_PRINT(Debug::Server, "execute] Cannot execute command on point "
                                  "in SELECT_AND_EXECUTE command mode without "
                                  "selection");
+      return RESPONSE_STATE_FAILURE;
+    }
+    if (!executeMatchesSelect(it->asdu, message->getAsdu())) {
+      // a different value/qualifier than the selected one is refused; the
+      // selection stays until the matching EXECUTE, a cancel or its timeout
+      DEBUG_PRINT(Debug::Server, "execute] EXECUTE does not match the "
+                                 "selected command, rejected");
       return RESPONSE_STATE_FAILURE;
     }
     // consume the selection right here, under selection_mutex: a pipelined

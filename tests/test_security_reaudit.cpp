@@ -31,8 +31,10 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <pybind11/chrono.h>
 #include <pybind11/eval.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 #include <atomic>
 #include <chrono>
@@ -40,6 +42,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -50,6 +53,7 @@
 #include "mock_helpers.h"
 #include "module/Callback.h"
 #include "module/Shutdown.h"
+#include "module/ThreadOwner.h"
 #include "object/DataPoint.h"
 #include "object/Information.h"
 #include "object/Station.h"
@@ -842,4 +846,178 @@ def _sec37_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, code
 
   Module::resetShutdownForTesting();
   py::delattr(main, "_sec37_on_event");
+}
+
+// ------------------------------------------------------------------- M2 rest
+TEST_CASE("M2: stop() from an own callback thread raises instead of "
+          "self-joining",
+          "[security][reaudit][lifecycle][m2]") {
+  auto server = Server::create("127.0.0.1", 2540, 100);
+  auto client = Client::create(100, 1000);
+  auto connection = client->addConnection("127.0.0.1", 2540, INIT_NONE);
+  {
+    py::gil_scoped_release const release;
+    server->start();
+    client->start();
+  }
+
+  // a lib60870 server handler (connection or listening thread)
+  {
+    Module::ScopedThreadOwner const owner(server->getCallbackKey());
+    REQUIRE_THROWS_AS(server->stop(), std::runtime_error);
+  }
+  // the server's run thread (on_receive_raw, on_send_raw)
+  {
+    Module::ScopedThreadOwner const owner(server.get());
+    REQUIRE_THROWS_AS(server->stop(), std::runtime_error);
+  }
+  // a TLS event thread names no owner
+  {
+    Module::ScopedThreadOwner const owner(Module::ScopedThreadOwner::ANY);
+    REQUIRE_THROWS_AS(server->stop(), std::runtime_error);
+    REQUIRE_THROWS_AS(client->stop(), std::runtime_error);
+  }
+  REQUIRE(server->isRunning());
+
+  // the client's run thread and a connection's receive thread
+  {
+    Module::ScopedThreadOwner const owner(client.get());
+    REQUIRE_THROWS_AS(client->stop(), std::runtime_error);
+  }
+  {
+    Module::ScopedThreadOwner const owner(connection->getCallbackKey());
+    REQUIRE_THROWS_AS(client->stop(), std::runtime_error);
+  }
+  REQUIRE(client->isRunning());
+
+  // a foreign owner does not block: the server's thread may stop the client
+  {
+    Module::ScopedThreadOwner const owner(server->getCallbackKey());
+    client->stop();
+  }
+  REQUIRE_FALSE(client->isRunning());
+  server->stop();
+  REQUIRE_FALSE(server->isRunning());
+}
+
+namespace {
+
+/**
+ * Real loopback: periodic data of an unknown station raises on_new_station on
+ * the receive thread of the client connection, which runs `body` once with
+ * `client` and `connection` bound. A hang aborts the process, like SEC-24.
+ */
+void runOnReceiveThread(
+    const std::uint_fast16_t port, const char *tag, const std::string &body,
+    const std::function<bool(Client &, Remote::Connection &)> &settled) {
+  auto server = Server::create("127.0.0.1", port, 100);
+  server->addStation(1)->addPoint(11, M_ME_NC_1, 100);
+  auto client = Client::create(100, 1000);
+  auto connection = client->addConnection("127.0.0.1", port, INIT_NONE);
+  connection->getParameters()->setConnectionTimeout(1);
+
+  py::module_ main = py::module_::import("__main__");
+  py::exec(std::string(R"(
+import c104
+_m2_fired = False
+_m2_done = False
+_m2_error = None
+
+def _m2_new_station(client: c104.Client, connection: c104.Connection, common_address: int) -> None:
+    global _m2_fired, _m2_done, _m2_error
+    if _m2_fired:
+        return
+    _m2_fired = True
+    try:
+)") + body +
+           R"(
+    except Exception as e:
+        _m2_error = repr(e)
+    _m2_done = True
+)");
+  py::object cb = main.attr("_m2_new_station");
+  client->setOnNewStationCallback(cb);
+  cb = py::object();
+
+  bool done = false;
+  bool ok = false;
+  {
+    py::gil_scoped_release const release;
+    server->start();
+    client->start();
+    done = waitFor(
+        [&] {
+          py::gil_scoped_acquire const gil;
+          return py::cast<bool>(main.attr("_m2_done"));
+        },
+        std::chrono::milliseconds(10000));
+    if (!done) {
+      std::cerr << "[" << tag << "] callback deadlocked, aborting the test run"
+                << std::endl;
+      std::_Exit(3); // a hung process would block the whole suite
+    }
+    ok = waitFor([&] { return settled(*client, *connection); },
+                 std::chrono::milliseconds(10000));
+  }
+  INFO(tag);
+  REQUIRE(main.attr("_m2_error").is_none());
+  REQUIRE(ok);
+  {
+    py::gil_scoped_release const release;
+    client->stop();
+    server->stop();
+  }
+  py::delattr(main, "_m2_new_station");
+}
+
+} // namespace
+
+TEST_CASE("M2: connection control from a callback on the receive thread",
+          "[security][reaudit][lifecycle][m2]") {
+  SECTION("Connection.disconnect() closes after the callback returned") {
+    runOnReceiveThread(
+        2541, "M2 disconnect", "        connection.disconnect()",
+        [](Client &, Remote::Connection &c) { return c.getState() == CLOSED; });
+  }
+
+  SECTION("Client.stop() raises RuntimeError") {
+    runOnReceiveThread(2542, "M2 stop",
+                       "        try:\n"
+                       "            client.stop()\n"
+                       "            raise AssertionError('no RuntimeError')\n"
+                       "        except RuntimeError:\n"
+                       "            pass",
+                       [](Client &client, Remote::Connection &c) {
+                         return client.isRunning() && c.isOpen();
+                       });
+  }
+
+  SECTION("Client.reconnect_all() reopens the connection") {
+    runOnReceiveThread(
+        2543, "M2 reconnect_all",
+        "        global _m2_before\n"
+        "        _m2_before = connection.connected_at\n"
+        "        client.reconnect_all()",
+        [](Client &, Remote::Connection &c) {
+          if (!c.isOpen()) {
+            return false;
+          }
+          // a new opening has a new timestamp
+          py::gil_scoped_acquire const gil;
+          py::module_ main = py::module_::import("__main__");
+          auto const before =
+              main.attr("_m2_before")
+                  .cast<std::optional<std::chrono::system_clock::time_point>>();
+          return before.has_value() && c.getConnectedAt() != before;
+        });
+  }
+
+  SECTION("Client.remove_connection() closes the removed connection") {
+    runOnReceiveThread(
+        2544, "M2 remove_connection",
+        "        assert client.remove_connection('127.0.0.1', 2544)",
+        [](Client &client, Remote::Connection &c) {
+          return !client.hasConnections() && c.getState() == CLOSED;
+        });
+  }
 }
