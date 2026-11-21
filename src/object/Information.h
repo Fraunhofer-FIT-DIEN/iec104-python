@@ -75,6 +75,14 @@ protected:
   /// to a string representation
   std::string base_toString() const;
 
+  /**
+   * @brief mutex guarding the value members of this instance and its child
+   * classes: setValue()/setQuality() write them under it, so every getter
+   * reads under it as well (encoders run on lib60870 threads while Python
+   * assigns values). Never call a locking getter while holding it.
+   */
+  std::mutex &stateMutex() const { return mtx; }
+
 public:
   // constructor
   explicit Information(std::optional<std::chrono::system_clock::time_point>
@@ -143,8 +151,9 @@ public:
   virtual void setReadonly();
   [[nodiscard]] bool isReadonly() const { return readonly; }
 
-  /// @brief name of the Information type - must be implemented by child classes
-  [[nodiscard]] static std::string name() { return "Information"; }
+  /// @brief name of the concrete Information type, overridden by every child
+  /// class (virtual so diagnostics name the dynamic type)
+  [[nodiscard]] virtual std::string name() const { return "Information"; }
 
   /// @brief converts the current Information instance to a string
   /// representation
@@ -160,7 +169,7 @@ public:
   [[nodiscard]] virtual bool isSelectable() const { return false; }
   [[nodiscard]] virtual bool isSelect() const { return false; }
 
-  [[nodiscard]] static std::string name() { return "Command"; }
+  [[nodiscard]] std::string name() const override { return "Command"; }
 
   [[nodiscard]] std::string toString() const override;
 };
@@ -195,9 +204,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), on(on), quality(quality){};
 
-  [[nodiscard]] bool isOn() const { return on; }
+  [[nodiscard]] bool isOn() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return on;
+  }
 
-  [[nodiscard]] static std::string name() { return "SingleInfo"; }
+  [[nodiscard]] std::string name() const override { return "SingleInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -240,17 +252,21 @@ public:
       : Command(recorded_at, readonly), on(on), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] bool isOn() const { return on; }
+  [[nodiscard]] bool isOn() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return on;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
   [[nodiscard]] CS101_QualifierOfCommand getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
     return qualifier;
   }
 
-  [[nodiscard]] static std::string name() { return "SingleCmd"; }
+  [[nodiscard]] std::string name() const override { return "SingleCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -289,9 +305,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), state(state), quality(quality){};
 
-  [[nodiscard]] DoublePointValue getState() const { return state; }
+  [[nodiscard]] DoublePointValue getState() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return state;
+  }
 
-  [[nodiscard]] static std::string name() { return "DoubleInfo"; }
+  [[nodiscard]] std::string name() const override { return "DoubleInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -334,17 +353,21 @@ public:
       : Command(recorded_at, readonly), state(state), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] DoublePointValue getState() const { return state; }
+  [[nodiscard]] DoublePointValue getState() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return state;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
   [[nodiscard]] CS101_QualifierOfCommand getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
     return qualifier;
   }
 
-  [[nodiscard]] static std::string name() { return "DoubleCmd"; }
+  [[nodiscard]] std::string name() const override { return "DoubleCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -389,11 +412,17 @@ public:
       : Information(recorded_at, readonly), position(position),
         transient(transient), quality(quality){};
 
-  [[nodiscard]] const LimitedInt7 &getPosition() const { return position; }
+  [[nodiscard]] LimitedInt7 getPosition() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return position;
+  }
 
-  [[nodiscard]] bool isTransient() const { return transient; }
+  [[nodiscard]] bool isTransient() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return transient;
+  }
 
-  [[nodiscard]] static std::string name() { return "StepInfo"; }
+  [[nodiscard]] std::string name() const override { return "StepInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -436,17 +465,21 @@ public:
       : Command(recorded_at, readonly), step(direction), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] StepCommandValue getStep() const { return step; }
+  [[nodiscard]] StepCommandValue getStep() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return step;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
   [[nodiscard]] CS101_QualifierOfCommand getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
     return qualifier;
   }
 
-  [[nodiscard]] static std::string name() { return "StepCmd"; }
+  [[nodiscard]] std::string name() const override { return "StepCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -485,9 +518,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), blob(blob), quality(quality){};
 
-  [[nodiscard]] const Byte32 &getBlob() const { return blob; }
+  [[nodiscard]] Byte32 getBlob() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return blob;
+  }
 
-  [[nodiscard]] static std::string name() { return "BinaryInfo"; }
+  [[nodiscard]] std::string name() const override { return "BinaryInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -521,9 +557,12 @@ public:
       bool readonly)
       : Command(recorded_at, readonly), blob(blob){};
 
-  [[nodiscard]] const Byte32 &getBlob() const { return blob; }
+  [[nodiscard]] Byte32 getBlob() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return blob;
+  }
 
-  [[nodiscard]] static std::string name() { return "BinaryCmd"; }
+  [[nodiscard]] std::string name() const override { return "BinaryCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -563,9 +602,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), actual(actual), quality(quality){};
 
-  [[nodiscard]] const NormalizedFloat &getActual() const { return actual; }
+  [[nodiscard]] NormalizedFloat getActual() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return actual;
+  }
 
-  [[nodiscard]] static std::string name() { return "NormalizedInfo"; }
+  [[nodiscard]] std::string name() const override { return "NormalizedInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -608,15 +650,21 @@ public:
       : Command(recorded_at, readonly), target(target), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] const NormalizedFloat &getTarget() const { return target; }
+  [[nodiscard]] NormalizedFloat getTarget() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return target;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
-  [[nodiscard]] const LimitedUInt7 &getQualifier() const { return qualifier; }
+  [[nodiscard]] LimitedUInt7 getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return qualifier;
+  }
 
-  [[nodiscard]] static std::string name() { return "NormalizedCmd"; }
+  [[nodiscard]] std::string name() const override { return "NormalizedCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -655,9 +703,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), actual(actual), quality(quality){};
 
-  [[nodiscard]] const LimitedInt16 &getActual() const { return actual; }
+  [[nodiscard]] LimitedInt16 getActual() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return actual;
+  }
 
-  [[nodiscard]] static std::string name() { return "ScaledInfo"; }
+  [[nodiscard]] std::string name() const override { return "ScaledInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -699,15 +750,21 @@ public:
       : Command(recorded_at, readonly), target(target), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] const LimitedInt16 &getTarget() const { return target; }
+  [[nodiscard]] LimitedInt16 getTarget() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return target;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
-  [[nodiscard]] const LimitedUInt7 &getQualifier() const { return qualifier; }
+  [[nodiscard]] LimitedUInt7 getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return qualifier;
+  }
 
-  [[nodiscard]] static std::string name() { return "ScaledCmd"; }
+  [[nodiscard]] std::string name() const override { return "ScaledCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -746,9 +803,12 @@ public:
       bool readonly)
       : Information(recorded_at, readonly), actual(actual), quality(quality){};
 
-  [[nodiscard]] float getActual() const { return actual; }
+  [[nodiscard]] float getActual() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return actual;
+  }
 
-  [[nodiscard]] static std::string name() { return "ShortInfo"; }
+  [[nodiscard]] std::string name() const override { return "ShortInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -789,15 +849,21 @@ public:
       : Command(recorded_at, readonly), target(target), select(select),
         qualifier(qualifier){};
 
-  [[nodiscard]] float getTarget() const { return target; }
+  [[nodiscard]] float getTarget() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return target;
+  }
 
   [[nodiscard]] bool isSelectable() const override { return true; }
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
-  [[nodiscard]] const LimitedUInt7 &getQualifier() const { return qualifier; }
+  [[nodiscard]] LimitedUInt7 getQualifier() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return qualifier;
+  }
 
-  [[nodiscard]] static std::string name() { return "ShortCmd"; }
+  [[nodiscard]] std::string name() const override { return "ShortCmd"; }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -843,11 +909,19 @@ public:
       : Information(recorded_at, readonly), counter(counter),
         sequence(sequence), quality(quality){};
 
-  [[nodiscard]] int32_t getCounter() const { return counter; }
+  [[nodiscard]] int32_t getCounter() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return counter;
+  }
 
-  [[nodiscard]] const LimitedUInt5 &getSequence() const { return sequence; }
+  [[nodiscard]] LimitedUInt5 getSequence() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return sequence;
+  }
 
-  [[nodiscard]] static std::string name() { return "BinaryCounterInfo"; }
+  [[nodiscard]] std::string name() const override {
+    return "BinaryCounterInfo";
+  }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -893,11 +967,19 @@ public:
       : Information(recorded_at, readonly), state(state),
         elapsed_ms(elapsed_ms), quality(quality){};
 
-  [[nodiscard]] EventState getState() const { return state; }
+  [[nodiscard]] EventState getState() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return state;
+  }
 
-  [[nodiscard]] LimitedUInt16 getElapsed_ms() const { return elapsed_ms; }
+  [[nodiscard]] LimitedUInt16 getElapsed_ms() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return elapsed_ms;
+  }
 
-  [[nodiscard]] static std::string name() { return "ProtectionEventInfo"; }
+  [[nodiscard]] std::string name() const override {
+    return "ProtectionEventInfo";
+  }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -944,13 +1026,19 @@ public:
       : Information(recorded_at, readonly), events(events),
         relay_duration_ms(relay_duration_ms), quality(quality){};
 
-  [[nodiscard]] StartEvents getEvents() const { return events; }
+  [[nodiscard]] StartEvents getEvents() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return events;
+  }
 
   [[nodiscard]] LimitedUInt16 getRelayDuration_ms() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
     return relay_duration_ms;
   }
 
-  [[nodiscard]] static std::string name() { return "ProtectionStartInfo"; }
+  [[nodiscard]] std::string name() const override {
+    return "ProtectionStartInfo";
+  }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -997,13 +1085,19 @@ public:
       : Information(recorded_at, readonly), circuits(circuits),
         relay_operating_ms(relay_operating_ms), quality(quality){};
 
-  [[nodiscard]] OutputCircuits getCircuits() const { return circuits; }
+  [[nodiscard]] OutputCircuits getCircuits() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return circuits;
+  }
 
   [[nodiscard]] LimitedUInt16 getRelayOperating_ms() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
     return relay_operating_ms;
   }
 
-  [[nodiscard]] static std::string name() { return "ProtectionCircuitInfo"; }
+  [[nodiscard]] std::string name() const override {
+    return "ProtectionCircuitInfo";
+  }
 
   [[nodiscard]] std::string toString() const override;
 
@@ -1048,11 +1142,17 @@ public:
       : Information(recorded_at, readonly), status(status), changed(changed),
         quality(quality){};
 
-  [[nodiscard]] FieldSet16 getStatus() const { return status; }
+  [[nodiscard]] FieldSet16 getStatus() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return status;
+  }
 
-  [[nodiscard]] FieldSet16 getChanged() const { return changed; }
+  [[nodiscard]] FieldSet16 getChanged() const {
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    return changed;
+  }
 
-  [[nodiscard]] static std::string name() { return "StatusAndChanged"; }
+  [[nodiscard]] std::string name() const override { return "StatusAndChanged"; }
 
   [[nodiscard]] std::string toString() const override;
 

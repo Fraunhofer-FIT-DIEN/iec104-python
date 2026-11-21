@@ -3805,6 +3805,7 @@ class TransportSecurity:
     """
     This class is responsible for configuring transport layer security (TLS) for both servers and clients.
     Once an instance is assigned to a client or server, it becomes read-only and cannot be modified further.
+    An instance can be shared by several servers or by several clients, but not by a server and a client (ValueError).
     """
     def __init__(self, validate: bool = True, only_known: bool = True) -> None:
         """

@@ -42,6 +42,7 @@
 #include <pybind11/eval.h>
 #include <pybind11/pybind11.h>
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -659,6 +660,32 @@ TEST_CASE("Connection awaitCommandSuccess sees a result delivered before "
   conn->prepareCommandSuccess("7-M_SP_NA_1-503", COMMAND_AWAIT_CON);
   conn->cancelCommandSuccess("7-M_SP_NA_1-503");
   REQUIRE(conn->awaitCommandSuccess("7-M_SP_NA_1-503") == false);
+}
+
+TEST_CASE("SEC-17: awaitCommandSuccess ignores intermediate wake-ups",
+          "[connection][command][security][reaudit]") {
+  // An intermediate ACT_CON of a select-and-execute EXECUTE notifies the
+  // waiter without a final state; that wake-up must neither report success
+  // nor end the wait. The final ACT_TERM then completes it.
+  auto client = Client::create(100, 2000);
+  auto conn = client->addConnection("127.0.0.1", 2404);
+  conn->addStation(7);
+  conn->prepareCommandSuccess("7-M_SP_NA_1-510", COMMAND_AWAIT_CON_TERM);
+
+  std::atomic<int> result{-1};
+  std::thread waiter(
+      [&] { result = conn->awaitCommandSuccess("7-M_SP_NA_1-510") ? 1 : 0; });
+  {
+    py::gil_scoped_release const release;
+    conn->setCommandSuccess(
+        makeSinglePointMessage(7, 510, CS101_COT_ACTIVATION_CON));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(result.load() == -1);
+    conn->setCommandSuccess(
+        makeSinglePointMessage(7, 510, CS101_COT_ACTIVATION_TERMINATION));
+    waiter.join();
+  }
+  REQUIRE(result.load() == 1);
 }
 
 TEST_CASE("Client reconnectAll does not spawn sockets when closed",

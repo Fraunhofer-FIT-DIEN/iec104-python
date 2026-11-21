@@ -107,7 +107,7 @@ bool Batch::hasPoints() const {
   return !pointMap.empty();
 }
 
-std::uint_fast8_t Batch::getNumberOfObjects() const {
+std::size_t Batch::getNumberOfObjects() const {
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
   return pointMap.size();
 }

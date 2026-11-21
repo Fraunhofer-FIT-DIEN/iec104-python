@@ -490,7 +490,7 @@ void IncomingMessage::extractInformation() {
           EventOfProtectionEquipmentWithCP56Time2a_getEvent(
               reinterpret_cast<EventOfProtectionEquipmentWithCP56Time2a>(io));
       info = std::make_shared<Object::ProtectionEquipmentEventInfo>(
-          static_cast<EventState>(*single_event & 0b00000111),
+          static_cast<EventState>(*single_event & 0b00000011),
           LimitedUInt16(CP16Time2a_getEplapsedTimeInMs(
               EventOfProtectionEquipmentWithCP56Time2a_getElapsedTime(
                   reinterpret_cast<EventOfProtectionEquipmentWithCP56Time2a>(
@@ -742,8 +742,10 @@ void IncomingMessage::extractInformation() {
        */
 
     default:
-      std::cerr << "[c104.IncomingMessage.extract] Unsupported type "
-                << TypeID_toString(type) << std::endl;
+      // peer-controlled: never write to stderr per frame (log flooding), the
+      // frame is ignored anyway; visible with c104.set_debug_mode(MESSAGE)
+      DEBUG_PRINT(Debug::Message, std::string("Unsupported type ") +
+                                      TypeID_toString(type) + " ignored");
     }
   }
 }

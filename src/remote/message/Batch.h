@@ -106,7 +106,7 @@ public:
    * @brief Get the number of information objects inside this message
    * @return count
    */
-  std::uint_fast8_t getNumberOfObjects() const;
+  std::size_t getNumberOfObjects() const;
 
   /**
    * @brief Get a list of all DataPoints

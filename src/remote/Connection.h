@@ -212,6 +212,14 @@ public:
   void setClosed();
 
   /**
+   * @brief close the socket of a connection that opened after disconnect()
+   * was requested while it was still connecting (OPEN_AWAIT_CLOSED)
+   * @details runs on a neutral thread started by setOpen(), so it neither
+   * depends on the client's run thread nor self-joins the receive thread
+   */
+  void closePendingOpen();
+
+  /**
    * @brief add command id to awaiting command result map
    * @param cmdId unique command id
    * @param state command process state
@@ -472,6 +480,9 @@ public:
    */
   static std::shared_ptr<Connection> getInstance(void *key);
 
+  /// @brief all live connections (c104 atexit hook)
+  static std::vector<std::shared_ptr<Connection>> getAllInstances();
+
   /**
    * @brief Key under which this instance is registered for the static lib60870
    * callbacks, see getInstance().
@@ -576,6 +587,29 @@ private:
 
   /// @brief current state of state machine behaviour
   std::atomic<ConnectionState> state{CLOSED};
+
+  /// @brief the user asked for this connection to stay closed: set by
+  /// disconnect(), cleared by connect(); a queued automatic reconnect honours
+  /// it
+  std::atomic_bool keepClosed{false};
+
+  /// @brief incremented by every close that schedules a reconnect, a queued
+  /// reconnect only runs if no newer close superseded it
+  std::atomic_uint_fast64_t closeGeneration{0};
+
+  /// @brief lib60870 sized its send buffer from k (first connect)
+  std::atomic_bool everConnected{false};
+
+  /// @brief serializes protocol parameter writes against the CLOSED ->
+  /// connecting transition in connect(); never held while acquiring the GIL
+  mutable std::mutex parameters_mutex;
+
+  /**
+   * @brief connect without touching keepClosed
+   * @param automatic true for a queued reconnect, which is skipped if the
+   * user asked the connection to stay closed
+   */
+  void connectImpl(bool automatic);
 
   /// @brief token of the initialization task claimed by setMuted(), 0 if no
   /// initialization is pending

@@ -51,6 +51,9 @@ namespace Remote {
 class TransportSecurity
     : public std::enable_shared_from_this<TransportSecurity> {
 public:
+  /// @brief role of the Server or Client that uses a configuration
+  enum class Role { SERVER, CLIENT };
+
   // noncopyable
   TransportSecurity(const TransportSecurity &) = delete;
   TransportSecurity &operator=(const TransportSecurity &) = delete;
@@ -193,12 +196,20 @@ public:
    * a readonly state. This transition is required because the client and server
    * will invoke setupComplete, after which modifications are no longer allowed.
    *
+   * The first caller binds the configuration to its role: lib60870 switches a
+   * configuration to client mode when a client connection is created
+   * (TLSConfiguration_setClientMode), so one instance can never serve a
+   * Server and a Client. Several users of the same role may share an
+   * instance.
+   *
+   * @param role the role of the caller
    * @return The current TLSConfiguration object containing the TLS security
    * settings.
    * @throws std::invalid_argument if loading the own certificate failed
-   * partway, the configuration would otherwise run with a broken identity
+   * partway, the configuration would otherwise run with a broken identity,
+   * or if the configuration is already used for the other role
    */
-  TLSConfiguration get();
+  TLSConfiguration get(Role role);
 
   /**
    * @brief test if a cipher suite offers no encryption (*_WITH_NULL_*)
@@ -206,6 +217,14 @@ public:
    * @return true if the suite transmits plaintext
    */
   static bool isNullCipherSuite(TLSCipherSuite cipher);
+
+  /**
+   * @brief test if a value is a declared TLSCipherSuite member (pybind11
+   * enums accept any integer, 0 terminates lib60870's cipher list)
+   * @param cipher cipher suite to test
+   * @return true if the value is a known cipher suite
+   */
+  static bool isKnownCipherSuite(TLSCipherSuite cipher);
 
 private:
   /**
@@ -231,6 +250,9 @@ private:
 
   /// @brief toggle, if this config can still be modified or not
   std::atomic_bool readonly{false};
+
+  /// @brief role bound by the first get(), guarded by config_mutex
+  std::optional<Role> boundRole;
 
   /// @brief progress of the one-shot own certificate + key load
   enum class OwnCertificateState { NONE, LOADED, FAILED };

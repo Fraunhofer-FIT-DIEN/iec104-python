@@ -166,6 +166,7 @@ set(c104_SOURCES
     src/module/ScopedGilAcquire.h
     src/module/ScopedGilRelease.h
     src/module/ThreadOwner.h
+    src/module/Shutdown.h
     src/module/TaskLimiter.h
     src/module/GilAwareMutex.h
     src/module/GilState.h
@@ -238,6 +239,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_enum_sweep.cpp
     tests/test_teardown.cpp
     tests/test_security_low.cpp
+    tests/test_security_reaudit.cpp
     tests/test_gil_state.cpp
     tests/main.cpp)
 

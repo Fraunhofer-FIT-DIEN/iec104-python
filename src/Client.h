@@ -400,9 +400,6 @@ private:
   /// @brief state that describes if the client component is enabled or not
   std::atomic_bool enabled{false};
 
-  /// @brief client thread state
-  std::atomic_bool running{false};
-
   /// @brief injected task scheduling failure state (testing)
   std::atomic_bool failTaskSchedulingForTesting{false};
 
@@ -412,7 +409,26 @@ private:
   /// @brief list of all created connections to remote servers
   Remote::ConnectionVector connections;
 
-  std::priority_queue<Task> tasks;
+  /**
+   * @brief state of the run loop, shared with the run thread
+   * @details the run thread only touches this object, never the Client: a
+   * ~Client() on a thread the run thread may be waiting for (a connection's
+   * receive thread) detaches the run thread instead of joining it, and the
+   * loop state stays alive as long as that thread needs it (SECURITY L20)
+   */
+  struct RunLoop {
+    /// @brief guards tasks
+    std::mutex mutex;
+    /// @brief wakes the run thread
+    std::condition_variable wait;
+    /// @brief scheduled tasks
+    std::priority_queue<Task> tasks;
+    /// @brief the run thread keeps running while true
+    std::atomic_bool active{false};
+  };
+
+  /// @brief run loop state, see RunLoop
+  const std::shared_ptr<RunLoop> loop{std::make_shared<RunLoop>()};
 
   /// @brief bounds tasks fed by peer frames (SECURITY)
   Module::TaskLimiter notificationLimiter{
@@ -421,12 +437,9 @@ private:
   /// @brief client thread to execute reconnects
   std::thread *runThread = nullptr;
 
-  /// @brief client thread mutex to not lock thread execution
-  mutable std::mutex runThread_mutex{};
-
-  /// @brief conditional variable to stop client thread without waiting for
-  /// another loop
-  mutable std::condition_variable runThread_wait{};
+  /// @brief serializes start() and stop() (run thread ownership). Taken
+  /// without the GIL and before connections_mutex, never from a callback.
+  std::mutex lifecycle_mutex{};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onNewStation{
@@ -444,9 +457,23 @@ private:
       "(client: c104.Client, station: c104.Station, "
       "cause: c104.Coi) -> None"};
 
-  /// @brief client thread function
-  void thread_run();
+  /**
+   * @brief client thread function
+   * @param ownerKey thread owner marker key (the client address, never
+   * dereferenced)
+   * @param loop run loop state, the only object the thread touches
+   */
+  static void thread_run(const void *ownerKey, std::shared_ptr<RunLoop> loop);
 
+public:
+  /**
+   * @brief stop every client that owns a live connection, called by the c104
+   * atexit hook (run threads joined, connections closed while the interpreter
+   * is still fully alive). Must not be called from a callback.
+   */
+  static void stopAllForShutdown();
+
+private:
   /// @brief stop and join the client thread, must not be called from it
   void stopRunThread();
 

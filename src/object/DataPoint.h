@@ -135,6 +135,12 @@ private:
   /// while other threads read it
   mutable std::mutex info_mutex;
 
+  /// @brief serializes onReceive() per point: swap, callback and restore of
+  /// one incoming message must not interleave with another one, otherwise a
+  /// rejected command could restore over (or install) another master's value.
+  /// Lock order: receive_mutex, then GIL, then info_mutex.
+  Module::GilAwareMutex receive_mutex{"DataPoint::receive_mutex"};
+
   /// @brief steady clock to calculate nextReportAt
   std::atomic<std::chrono::steady_clock::time_point> lastSentAt;
 

@@ -37,7 +37,13 @@ Information::Information(
     const std::optional<std::chrono::system_clock::time_point> recorded_at,
     const bool readonly)
     : recorded_at(recorded_at), readonly(readonly) {
-  if (recorded_at.has_value()) {
+  // Only user-provided timestamps are range checked. Read-only information is
+  // decoded from a peer frame: lib60870 yields 1999-11-30 for an all-zero
+  // CP56Time2a and 2100+ for a year byte >= 100. Throwing here used to abort
+  // the whole ASDU and skip the remaining elements; the value is kept as
+  // received instead and only rejected if it is ever encoded again
+  // (from_time_point).
+  if (recorded_at.has_value() && !readonly) {
     Assert_CP56Time2a(recorded_at.value());
   }
   processed_at = std::chrono::system_clock::now();

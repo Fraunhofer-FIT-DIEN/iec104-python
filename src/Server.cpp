@@ -88,7 +88,8 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
   // create a new slave/server instance with default connection parameters and
   // default message queue size
   if (security) {
-    slave = CS104_Slave_createSecure(100, 100, security->get());
+    slave = CS104_Slave_createSecure(
+        100, 100, security->get(Remote::TransportSecurity::Role::SERVER));
   } else {
     slave = CS104_Slave_create(100, 100);
   }
@@ -204,6 +205,28 @@ std::shared_ptr<Server> Server::getInstance(void *key) {
   return {nullptr};
 }
 
+void Server::stopAllForShutdown() {
+  std::vector<std::shared_ptr<Server>> live;
+  {
+    std::lock_guard<std::mutex> lock(instanceMapMutex);
+    for (auto &entry : instanceMap) {
+      if (auto server = entry.second.lock()) {
+        live.push_back(std::move(server));
+      }
+    }
+  }
+  for (auto &server : live) {
+    try {
+      server->stop();
+    } catch (...) {
+      // best effort at exit
+    }
+  }
+  // releasing the references may destroy servers, with the GIL released
+  Module::ScopedGilRelease const scoped("Server.stopAllForShutdown");
+  live.clear();
+}
+
 std::string Server::getIP() const { return ip; }
 
 std::uint_fast16_t Server::getPort() const { return port; }
@@ -220,13 +243,16 @@ std::uint_fast8_t Server::getMaxOpenConnections() const {
 }
 
 void Server::start() {
+  Module::ScopedGilRelease const scoped("Server.start");
+  // a concurrent stop() must not interleave: it could leave a running slave
+  // without run thread or join/delete the same std::thread twice
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+
   bool expected = false;
   if (!enabled.compare_exchange_strong(expected, true)) {
     DEBUG_PRINT(Debug::Server, "start] Already running");
     return;
   }
-
-  Module::ScopedGilRelease const scoped("Server.start");
 
   CS104_Slave_setMaxOpenConnections(slave, maxOpenConnections.load());
   CS104_Slave_start(slave);
@@ -426,6 +452,7 @@ void Server::stopRunThread() {
 
 void Server::stop() {
   Module::ScopedGilRelease const scoped("Server.stop");
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
   bool expected = true;
   if (!enabled.compare_exchange_strong(expected, false)) {
     DEBUG_PRINT(Debug::Server, "stop] Already stopped");
@@ -598,18 +625,6 @@ void Server::clearSelections() {
   selectionVector.clear();
 }
 
-void Server::cleanupSelection(uint16_t ca, uint32_t ioa) {
-  std::lock_guard<Module::GilAwareMutex> const lock(selection_mutex);
-  std::erase_if(selectionVector, [this, ca, ioa](const Selection &s) {
-    if (s.ca == ca && s.ioa == ioa) {
-      unselect(s);
-      return true;
-    } else {
-      return false;
-    }
-  });
-}
-
 std::optional<uint8_t> Server::getSelector(const uint16_t ca,
                                            const uint32_t ioa) {
   auto now = std::chrono::steady_clock::now();
@@ -686,7 +701,8 @@ bool Server::select(
   return true;
 }
 
-void Server::unselect(const Selection &selection) {
+void Server::unselect(const Selection &selection,
+                      const std::int_fast32_t delay) {
   std::weak_ptr<Server> weakSelf =
       shared_from_this(); // Weak reference to `this`
 
@@ -697,15 +713,17 @@ void Server::unselect(const Selection &selection) {
   IMasterConnection const connection = selection.connection;
   std::uint64_t const connectionId = selection.connectionId;
 
-  scheduleTask([weakSelf, asdu, connection, connectionId]() {
-    auto self = weakSelf.lock();
-    if (!self)
-      return; // Prevent running if `this` was destroyed
+  scheduleTask(
+      [weakSelf, asdu, connection, connectionId]() {
+        auto self = weakSelf.lock();
+        if (!self)
+          return; // Prevent running if `this` was destroyed
 
-    // only the peer that selected may receive the termination, not a new
-    // peer that lib60870 handed the same connection object to
-    self->sendActivationTermination(connection, asdu.get(), connectionId);
-  });
+        // only the peer that selected may receive the termination, not a new
+        // peer that lib60870 handed the same connection object to
+        self->sendActivationTermination(connection, asdu.get(), connectionId);
+      },
+      delay);
 }
 
 bool Server::cancelSelection(
@@ -745,7 +763,8 @@ CommandResponseState
 Server::execute(IMasterConnection connection,
                 std::shared_ptr<Remote::Message::IncomingMessage> message,
                 std::shared_ptr<Object::DataPoint> point) {
-  bool selected = false;
+  // the selection this EXECUTE consumes, owns the selection ASDU
+  std::optional<Selection> consumed;
   const uint16_t ca = message->getCommonAddress();
   const uint32_t ioa = message->getIOA();
 
@@ -761,32 +780,38 @@ Server::execute(IMasterConnection connection,
         });
 
     // selection must exist, be owned by this very connection and be valid
-    selected = (it != selectionVector.end() && connectionId.has_value() &&
-                (it->connectionId == connectionId.value()) &&
-                (now - it->created) < selectTimeout_ms);
+    const bool selected =
+        (it != selectionVector.end() && connectionId.has_value() &&
+         (it->connectionId == connectionId.value()) &&
+         (now - it->created) < selectTimeout_ms);
     if (!selected) {
-      std::cerr << "[c104.Server] Cannot execute command on point in "
-                   "SELECT_AND_EXECUTE "
-                   "command mode without selection"
-                << std::endl;
+      // peer-triggerable: no unconditional stderr output (log flooding)
+      DEBUG_PRINT(Debug::Server, "execute] Cannot execute command on point "
+                                 "in SELECT_AND_EXECUTE command mode without "
+                                 "selection");
       return RESPONSE_STATE_FAILURE;
     }
+    // consume the selection right here, under selection_mutex: a pipelined
+    // second EXECUTE finds no selection anymore, and the termination below can
+    // never delete a fresh selection made at the same CA/IOA in the meantime
+    consumed = *it;
+    selectionVector.erase(it);
   }
 
-  auto res = point->onReceive(std::move(message));
+  CommandResponseState res = RESPONSE_STATE_FAILURE;
+  try {
+    res = point->onReceive(std::move(message));
+  } catch (...) {
+    if (consumed.has_value()) {
+      unselect(consumed.value(), 1);
+    }
+    throw;
+  }
 
-  if (selected) {
-    std::weak_ptr<Server> weakSelf =
-        shared_from_this(); // Weak reference to Server
-    scheduleTask(
-        [weakSelf, ca, ioa]() {
-          auto self = weakSelf.lock();
-          if (!self)
-            return; // Prevent running if `this` was destroyed
-
-          self->cleanupSelection(ca, ioa);
-        },
-        1);
+  if (consumed.has_value()) {
+    // delayed, so the activation termination follows the command response
+    // (ACT_CON) sent by the caller; unselect() takes over the ASDU
+    unselect(consumed.value(), 1);
   }
 
   return res;
@@ -797,7 +822,10 @@ std::shared_ptr<ProtocolParameters> Server::getParameters() const {
   return std::make_shared<ProtocolParameters>(
       CS104_Slave_getConnectionParameters(slave), shared_from_this(),
       [this]() { return isRunning(); },
-      "while the server is running, call Server.stop() first");
+      "while the server is running, call Server.stop() first",
+      // writes hold the lifecycle mutex: isRunning() turns false at the
+      // beginning of stop() while lib60870 threads still read the block
+      &lifecycle_mutex);
 }
 
 void Server::setOnReceiveRawCallback(py::object &callable) {
@@ -1577,8 +1605,13 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
 
   if (auto message = instance->getValidMessage(connection, asdu)) {
 
-    // todo support GROUPS
-    if (IEC60870_QOI_STATION == qoi) {
+    if (message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
+      // lib60870 also passes DEACTIVATION: the interrogation is answered
+      // synchronously, so there is nothing left to cancel. Never treat it as
+      // a new activation. The negative DEACT_CON is the complete answer.
+      instance->sendDeactivationConfirmation(connection, asdu, true);
+    } else if (IEC60870_QOI_STATION == qoi) {
+      // todo support GROUPS
 
       // confirm activation
       instance->sendActivationConfirmation(connection, asdu, false);
@@ -1681,9 +1714,13 @@ bool Server::counterInterrogationHandler(void *parameter,
     const auto frz = static_cast<CS101_FreezeOfCounterInterrogation>(
         (qcc >> 6) & 0b00000011);
 
-    // todo support GROUPS and FREEZE/RESET
-    if (rqt == CS101_QualifierOfCounterInterrogation::GENERAL ||
-        frz != CS101_FreezeOfCounterInterrogation::READ) {
+    if (message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
+      // see interrogationHandler: a DEACTIVATION is never a new activation
+      instance->sendDeactivationConfirmation(connection, asdu, true);
+    } else if (rqt == CS101_QualifierOfCounterInterrogation::GENERAL &&
+               frz == CS101_FreezeOfCounterInterrogation::READ) {
+      // todo support GROUPS and FREEZE/RESET: only a plain general read is
+      // implemented, everything else (incl. reserved qualifiers) is refused
 
       // confirm activation
       instance->sendActivationConfirmation(connection, asdu, false);
@@ -1734,7 +1771,7 @@ bool Server::counterInterrogationHandler(void *parameter,
       // Notify Master of command finalization
       instance->sendActivationTermination(connection, asdu);
     } else {
-      // special groups not supported
+      // special groups, freeze and reset are not supported
       instance->sendActivationConfirmation(connection, asdu, true);
 
       instance->onUnexpectedMessage(connection, message, UNIMPLEMENTED_GROUP);

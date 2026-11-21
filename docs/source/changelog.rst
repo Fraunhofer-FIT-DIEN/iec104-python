@@ -59,6 +59,16 @@ Breaking changes
   Such a message is answered with a negative ``UNKNOWN_COT`` confirmation, reported to **Server.on_unexpected_message** and leaves every point and selection
   untouched (previously: both flags were ignored and the command reached ``select()``, ``execute()`` or ``cancelSelection()``).
   Test-mode commands are not supported by ``c104`` and a negative activation is not a request, so neither is treated as one.
+- **BC a TransportSecurity serves either servers or clients** \
+  Passing the same **TransportSecurity** instance to a **c104.Server** and a **c104.Client** raises ``ValueError`` (previously: lib60870 switched the shared configuration to client mode, so every later server handshake failed).
+  Several servers or several clients may still share one instance.
+- **BC TLS setters validate their input** \
+  **TransportSecurity.set_version** raises ``ValueError`` for values that are not a **c104.TlsVersion** member (an unknown minimum used to remove the version floor),
+  **TransportSecurity.set_ciphers** for values that are not a **c104.TlsCipher** member (``0`` used to terminate the list and silently drop the following suites)
+  and **TransportSecurity.set_hostname_verification** for hostnames longer than 255 bytes (UTF-8) or containing a NUL character. The whole input is validated before anything is changed.
+- **BC Connection.protocol_parameters.send_window_size is fixed after the first connect** \
+  lib60870 sizes the send buffer of a connection from ``send_window_size`` (k) at its first connect and ignored every later change.
+  Changing it afterwards now raises ``RuntimeError``; configure it before the first ``connect()`` or create a new connection. The other parameters stay writable while the connection is closed.
 
 Fixes
 ^^^^^^
@@ -112,6 +122,24 @@ Fixes
 - **c104.Server** validates the bind address (IPv4) and port; port 65535 is accepted for servers and connections
 - fix process abort if a callback argument cannot be converted to Python, if releasing a callback fails, or if a callback is released on a background thread while the interpreter shuts down
 - document that ``TransportSecurity(validate=False, only_known=False)`` performs no peer authentication, that **TransportSecurity.set_renegotiation_time(None)** only disables locally initiated renegotiation, and recommend **TransportSecurity.set_hostname_verification** with CA based validation
+- fix deadlock when a replaced callback's ``__del__`` registers or queries the same callback (the previous callable is now released outside the internal lock)
+- fix an incoming ASDU being cut off when the peer sends a timestamp outside 2000..2099 (e.g. the all-zero CP56Time2a of a device without time sync): the remaining elements were dropped and **Connection.read()** or commands waited for the timeout; received timestamps are now kept as received, only timestamps that are sent are range checked
+- fix select-before-operate: an EXECUTE consumes the selection immediately, so pipelined EXECUTEs after one SELECT run at most once, and the delayed activation termination can no longer delete a newer selection of the same point
+- fix counter interrogation answering every request with a positive confirmation and a general counter dump: only a general request with freeze mode READ is supported, groups, freeze, reset and reserved qualifiers are now refused with a negative ACT_CON
+- fix a station interrogation DEACTIVATION being processed as a new interrogation, it is answered with a negative DEACT_CON
+- fix command responses near the command timeout: a result stored right at the deadline is evaluated instead of reported as timeout
+- fix concurrent **Server.start()** / **Server.stop()** and **Client.start()** / **Client.stop()** calls leaving a running server without its run loop or joining the run thread twice
+- fix **Connection.disconnect()** not sticking while a reconnect was pending (the reconnect reopened the connection), and **Client.stop()** during a pending connect leaving the connection with an open socket in ``OPEN_AWAIT_CLOSED`` after the next ``start()``
+- fix protocol parameter writes racing with **Server.stop()** and **Connection.connect()**, and concurrent window size writes breaking ``receive_window_size <= send_window_size``
+- fix a possible deadlock when the last reference to a **Client** is dropped in a callback on a connection's receive thread while the client's run thread is connecting, disconnecting or waiting for a response on that connection
+- fix two masters commanding the same point concurrently: a rejected command could restore over the other master's accepted value or leave its own value behind (**Point.on_receive** runs for one message at a time per point)
+- fix data races between assigning an information value in Python and encoding it on a background thread (values could tear); messages are encoded from a consistent copy
+- fix **Connection.originator_address** rewriting the whole live application layer parameter block of the connection
+- fix undefined behaviour for protection events with the reserved bit set (``ProtectionEventInfo.state``)
+- unsupported message types from a peer are no longer written to stderr for every frame (log flooding); they are reported in debug mode ``c104.Debug.Message``, as are SELECT_AND_EXECUTE commands without selection
+- fix **Batch.number_of_objects** wrapping at 256 points
+- error messages about mismatching information objects name the concrete type instead of ``Information``
+- fix possible hang at interpreter exit while **TransportSecurity.on_event** is set and peers are handshaking: an ``atexit`` hook stops all live servers and clients and suppresses further TLS event callbacks. Peers that open a TLS handshake and then stay silent still delay **Server.stop()** (no handshake timeout in lib60870)
 
 
 v2.2.1

@@ -677,22 +677,6 @@ private:
   void clearSelections();
 
   /**
-   * @brief Cleans up a selection associated with the specified common address
-   * (CA) and information object address (IOA).
-   *
-   * This method removes a selection from the selection vector based on the
-   * provided CA and IOA. If a matching selection is found, it is unselected and
-   * removed. Removed selections will trigger an unselect operation. This method
-   * is used to delay the activation termination message after the actual
-   * command response.
-   *
-   * @param ca The common address (CA) of the selection to be cleaned up.
-   * @param ioa The information object address (IOA) of the selection to be
-   * cleaned up.
-   */
-  void cleanupSelection(uint16_t ca, uint32_t ioa);
-
-  /**
    * @brief Selects a control point for execution in the server.
    *
    * The select method identifies a specific control point based on the details
@@ -726,8 +710,11 @@ private:
    *
    * @param selection The `Selection` object representing the active selection
    * to be canceled, including information about the master connection and ASDU.
+   * The task takes over the selection ASDU.
+   * @param delay delay of the termination task in milliseconds, see
+   * scheduleTask()
    */
-  void unselect(const Selection &selection);
+  void unselect(const Selection &selection, std::int_fast32_t delay = 0);
 
   /**
    * @brief Cancels the requesting connection's own selection.
@@ -856,6 +843,12 @@ private:
   /// @brief server thread mutex to not lock thread execution
   mutable std::mutex runThread_mutex{};
 
+  /// @brief serializes start() and stop() (run thread ownership and the
+  /// lib60870 slave start/stop) and protocol parameter writes against them.
+  /// Taken without the GIL and before any other server mutex, never from a
+  /// callback.
+  mutable std::mutex lifecycle_mutex{};
+
   /// @brief conditional variable to stop server thread without waiting for
   /// another loop
   mutable std::condition_variable_any runThread_wait{};
@@ -934,6 +927,14 @@ public:
    * been deallocated.
    */
   static std::shared_ptr<Server> getInstance(void *key);
+
+  /**
+   * @brief stop every live server, called by the c104 atexit hook
+   * @details joins the lib60870 threads (handshakes, connections) while the
+   * interpreter is still fully alive, so no thread is left waiting for the GIL
+   * during finalization. Must not be called from a callback.
+   */
+  static void stopAllForShutdown();
 
   /**
    * @brief Key under which this instance is registered for the static lib60870

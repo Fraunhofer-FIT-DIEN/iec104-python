@@ -1124,6 +1124,10 @@ CommandResponseState DataPoint::onReceive(
                                   std::to_string(informationObjectAddress));
     return RESPONSE_STATE_FAILURE;
   }
+  // one message at a time per point (two masters may command the same point
+  // from separate lib60870 connection threads); waits without the GIL
+  std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
+  auto const incoming = prev;
   {
     std::lock_guard<std::mutex> const lock(info_mutex);
     info.swap(prev);
@@ -1155,7 +1159,11 @@ CommandResponseState DataPoint::onReceive(
                               "information at IOA " +
                                   std::to_string(informationObjectAddress));
     std::lock_guard<std::mutex> const lock(info_mutex);
-    info.swap(prev);
+    // only if the received information is still installed: a Point.info
+    // assigned meanwhile (e.g. by the handler) is kept
+    if (info == incoming) {
+      info.swap(prev);
+    }
   }
 
   return res;

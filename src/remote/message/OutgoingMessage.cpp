@@ -51,7 +51,6 @@ OutgoingMessage::OutgoingMessage(
   io = nullptr;
 
   type = point->getType();
-  info = point->getInfo();
 
   causeOfTransmission = CS101_COT_UNKNOWN_COT;
 
@@ -64,6 +63,13 @@ OutgoingMessage::OutgoingMessage(
 
   // updated locally processed timestamp before transmission
   point->setProcessedAt(std::chrono::system_clock::now());
+
+  // encode from a private snapshot: Python may assign the point's value while
+  // a lib60870 or run thread encodes it, value, quality and timestamps must
+  // come from one consistent state (clone() copies under the info mutex)
+  if (auto const current = point->getInfo()) {
+    info = current->clone();
+  }
 
   informationObjectAddress = point->getInformationObjectAddress();
   DEBUG_PRINT(Debug::Message,

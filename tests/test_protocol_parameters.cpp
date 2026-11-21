@@ -366,8 +366,20 @@ TEST_CASE("ProtocolParameters: writes are rejected unless connection is CLOSED",
   }
   REQUIRE(connection->getState() == CLOSED);
 
-  setAllFields(*params);
-  requireAllFields(*raw);
+  // k was used to size lib60870's send buffer at the first connect: a change
+  // would be ignored silently and is refused (SEC-22), the rest is writable
+  REQUIRE_THROWS_AS(params->setSendWindowSize(kSendWindow), std::runtime_error);
+  REQUIRE(raw->k == before.k);
+  params->setReceiveWindowSize(before.k < kReceiveWindow ? before.k
+                                                         : kReceiveWindow);
+  params->setConnectionTimeout(kConnectionTimeout);
+  params->setMessageTimeout(kMessageTimeout);
+  params->setConfirmInterval(kConfirmInterval);
+  params->setKeepAliveInterval(kKeepAliveInterval);
+  REQUIRE(raw->t0 == kConnectionTimeout);
+  REQUIRE(raw->t1 == kMessageTimeout);
+  REQUIRE(raw->t2 == kConfirmInterval);
+  REQUIRE(raw->t3 == kKeepAliveInterval);
 }
 
 // ---------------------------------------------------------------------------

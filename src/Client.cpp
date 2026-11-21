@@ -52,7 +52,7 @@ Client::Client(const std::uint_fast16_t tick_rate_ms,
   if (security) {
     // freeze the configuration now, as documented, instead of at the first
     // add_connection(); also rejects a half-loaded own certificate early
-    security->get();
+    security->get(Remote::TransportSecurity::Role::CLIENT);
   }
   DEBUG_PRINT(Debug::Client, "Created");
 }
@@ -64,14 +64,34 @@ Client::~Client() {
   // joined from itself, see Module::ScopedThreadOwner.
   bool const onRunThread =
       runThread && runThread->get_id() == std::this_thread::get_id();
+  // On a connection's receive thread (or a TLS event thread) the run thread
+  // must not be joined either: it may be inside that connection's close()
+  // (connect/disconnect task), which joins this very thread -> deadlock, or
+  // inside interrogation()/clockSync() waiting for a response this thread
+  // would deliver.
+  bool onConnectionThread = false;
+  if (!onRunThread) {
+    for (auto &c : getConnections()) {
+      if (Module::ScopedThreadOwner::isCurrentThreadOwnedBy(
+              c->getCallbackKey())) {
+        onConnectionThread = true;
+        break;
+      }
+    }
+  }
 
   enabled.store(false);
-  if (onRunThread) {
-    // thread_run() returns right after the current task, see ownerDestroyed()
-    Module::ScopedThreadOwner::markDestroyed(this);
-    runThread->detach();
-    delete runThread;
-    runThread = nullptr;
+  if (onRunThread || onConnectionThread) {
+    // thread_run() only uses the shared loop state: it finishes the current
+    // task, sees the inactive loop and leaves without touching this client
+    loop->active.store(false);
+    { std::lock_guard<std::mutex> const lock(loop->mutex); }
+    loop->wait.notify_all();
+    if (runThread) {
+      runThread->detach();
+      delete runThread;
+      runThread = nullptr;
+    }
   } else {
     // the run thread may be waiting for the GIL inside a python callback, so
     // it must be joined without holding it (pybind11 destroys with the GIL)
@@ -110,16 +130,21 @@ Client::~Client() {
 }
 
 void Client::start() {
+  Module::ScopedGilRelease const scoped("Client.start");
+  // a concurrent stop() must not interleave: it could join/delete the same
+  // std::thread twice or leave the client enabled without run thread
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+
   bool expected = false;
   if (!enabled.compare_exchange_strong(expected, true)) {
     DEBUG_PRINT(Debug::Client, "start] Already running");
     return;
   }
 
-  Module::ScopedGilRelease const scoped("Client.start");
-
   if (!runThread) {
-    runThread = new std::thread(&Client::thread_run, this);
+    loop->active.store(true);
+    runThread = new std::thread(&Client::thread_run,
+                                static_cast<const void *>(this), loop);
   }
 
   std::weak_ptr<Client> weakSelf =
@@ -145,11 +170,12 @@ void Client::start() {
 }
 
 void Client::stopRunThread() {
-  // enabled is already false: pass through the mutex so that the run thread is
-  // either before its predicate check or blocked in wait(), then wake it.
-  // Notify unconditionally, running may not be set yet by a fresh thread.
-  { std::lock_guard<std::mutex> const lock(runThread_mutex); }
-  runThread_wait.notify_all();
+  loop->active.store(false);
+  // pass through the mutex so that the run thread is either before its
+  // predicate check or blocked in wait(), then wake it. Notify
+  // unconditionally, a fresh thread may not have reached its loop yet.
+  { std::lock_guard<std::mutex> const lock(loop->mutex); }
+  loop->wait.notify_all();
 
   if (runThread) {
     runThread->join();
@@ -160,6 +186,7 @@ void Client::stopRunThread() {
 
 void Client::stop() {
   Module::ScopedGilRelease const scoped("Client.stop");
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
 
   // stop active connection management first
   bool expected = true;
@@ -174,6 +201,26 @@ void Client::stop() {
   disconnectAll();
 
   DEBUG_PRINT(Debug::Client, "stop] Stopped");
+}
+
+void Client::stopAllForShutdown() {
+  std::vector<std::shared_ptr<Client>> clients;
+  for (auto &connection : Remote::Connection::getAllInstances()) {
+    if (auto client = connection->getClient()) {
+      if (std::find(clients.begin(), clients.end(), client) == clients.end()) {
+        clients.push_back(std::move(client));
+      }
+    }
+  }
+  for (auto &client : clients) {
+    try {
+      client->stop();
+    } catch (...) {
+      // best effort at exit
+    }
+  }
+  Module::ScopedGilRelease const scoped("Client.stopAllForShutdown");
+  clients.clear();
 }
 
 bool Client::isRunning() { return enabled; }
@@ -470,12 +517,12 @@ void Client::schedulePeriodicTask(const std::function<void()> &task,
   // Schedule first execution
   scheduleTask(periodicCallback, interval);
 
-  runThread_wait.notify_one();
+  loop->wait.notify_one();
 }
 
 std::size_t Client::getPendingTaskCount() const {
-  std::lock_guard<std::mutex> const lock(runThread_mutex);
-  return tasks.size();
+  std::lock_guard<std::mutex> const lock(loop->mutex);
+  return loop->tasks.size();
 }
 
 std::size_t Client::runPendingTasksForTesting() {
@@ -483,13 +530,13 @@ std::size_t Client::runPendingTasksForTesting() {
   while (true) {
     std::function<void()> task;
     {
-      std::unique_lock<std::mutex> lock(runThread_mutex);
-      if (tasks.empty() ||
-          std::chrono::steady_clock::now() < tasks.top().schedule_time) {
+      std::unique_lock<std::mutex> lock(loop->mutex);
+      if (loop->tasks.empty() ||
+          std::chrono::steady_clock::now() < loop->tasks.top().schedule_time) {
         break; // nothing due, scheduled tasks stay queued
       }
-      task = tasks.top().function;
-      tasks.pop();
+      task = loop->tasks.top().function;
+      loop->tasks.pop();
     }
 
     // same containment as thread_run(): a throwing task must not abort the
@@ -506,13 +553,13 @@ std::size_t Client::runPendingTasksForTesting() {
 }
 
 std::size_t Client::discardPendingTasksForTesting() {
-  std::lock_guard<std::mutex> const lock(runThread_mutex);
-  std::size_t const discarded = tasks.size();
+  std::lock_guard<std::mutex> const lock(loop->mutex);
+  std::size_t const discarded = loop->tasks.size();
   if (discarded > 0) {
     // same discard as thread_run() on stop: the destroyed std::functions
     // release the notification tokens they captured
     std::priority_queue<Task> empty;
-    std::swap(tasks, empty);
+    std::swap(loop->tasks, empty);
   }
   return discarded;
 }
@@ -528,36 +575,38 @@ void Client::scheduleTask(const std::function<void()> &task,
     throw std::bad_alloc();
   }
   {
-    std::lock_guard<std::mutex> lock(runThread_mutex);
+    std::lock_guard<std::mutex> lock(loop->mutex);
     if (delay < 0) {
-      tasks.push({task, std::chrono::steady_clock::time_point::min()});
+      loop->tasks.push({task, std::chrono::steady_clock::time_point::min()});
     } else {
-      tasks.push({task, std::chrono::steady_clock::now() +
-                            std::chrono::milliseconds(delay)});
+      loop->tasks.push({task, std::chrono::steady_clock::now() +
+                                  std::chrono::milliseconds(delay)});
     }
   }
 
-  runThread_wait.notify_one();
+  loop->wait.notify_one();
 }
 
-void Client::thread_run() {
-  // lets ~Client() detect that it runs on this thread, see ownerDestroyed()
-  Module::ScopedThreadOwner const owner(this);
+void Client::thread_run(const void *ownerKey, std::shared_ptr<RunLoop> loop) {
+  // marks this thread as the client's (the key is never dereferenced)
+  Module::ScopedThreadOwner const owner(ownerKey);
   bool const debug = DEBUG_TEST(Debug::Client);
-  running.store(true);
-  while (enabled.load()) {
+  // Only `loop` is used below, never the Client: ~Client() may detach this
+  // thread and free the client while a task runs or while this thread waits.
+  while (loop->active.load()) {
     std::function<void()> task;
 
     {
-      std::unique_lock<std::mutex> lock(runThread_mutex);
+      std::unique_lock<std::mutex> lock(loop->mutex);
       // predicates re-check the state under the lock: a notify_all() from
       // stopRunThread() that fires before wait() is entered is not lost
-      if (tasks.empty()) {
-        runThread_wait.wait(
-            lock, [this] { return !enabled.load() || !tasks.empty(); });
+      if (loop->tasks.empty()) {
+        loop->wait.wait(lock, [&loop] {
+          return !loop->active.load() || !loop->tasks.empty();
+        });
         continue;
       }
-      const auto top = tasks.top();
+      const auto top = loop->tasks.top();
 
       auto now = std::chrono::steady_clock::now();
       if (now >= top.schedule_time) {
@@ -579,11 +628,11 @@ void Client::thread_run() {
                   " ms");
         }
         task = top.function;
-        tasks.pop();
+        loop->tasks.pop();
       } else {
-        runThread_wait.wait_until(lock, top.schedule_time, [this, &top] {
-          return !enabled.load() ||
-                 tasks.top().schedule_time < top.schedule_time;
+        loop->wait.wait_until(lock, top.schedule_time, [&loop, &top] {
+          return !loop->active.load() ||
+                 loop->tasks.top().schedule_time < top.schedule_time;
         });
         continue;
       }
@@ -596,21 +645,18 @@ void Client::thread_run() {
                 << std::endl;
     }
 
-    if (owner.ownerDestroyed()) {
-      // the task dropped the last reference to this client: ~Client()
-      // detached this thread, the object is gone, leave without touching it
-      return;
-    }
+    // release what the task captured before waiting again; if it dropped
+    // the last reference to the client, ~Client() cleared loop->active
+    task = nullptr;
   }
   {
-    std::unique_lock<std::mutex> lock(runThread_mutex);
-    if (!tasks.empty()) {
+    std::unique_lock<std::mutex> lock(loop->mutex);
+    if (!loop->tasks.empty()) {
       DEBUG_PRINT_CONDITION(debug, Debug::Client,
                             "loop] Tasks dropped due to stop: " +
-                                std::to_string(tasks.size()));
+                                std::to_string(loop->tasks.size()));
       std::priority_queue<Task> empty;
-      std::swap(tasks, empty);
+      std::swap(loop->tasks, empty);
     }
   }
-  running.store(false);
 }

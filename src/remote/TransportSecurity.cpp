@@ -33,6 +33,8 @@
 #include "Helper.h"
 #include "module/ThreadOwner.h"
 
+#include "module/Shutdown.h"
+
 using namespace Remote;
 
 static void debug_handler(void *ctx, int level, const char *file, int line,
@@ -65,6 +67,10 @@ bool TransportSecurity::isNullCipherSuite(const TLSCipherSuite cipher) {
   default:
     return false;
   }
+}
+
+bool TransportSecurity::isKnownCipherSuite(const TLSCipherSuite cipher) {
+  return TLSCipherSuite_toString(cipher) != "UNKNOWN";
 }
 
 void TransportSecurity::eventHandler(void *parameter, TLSEventLevel eventLevel,
@@ -109,6 +115,13 @@ void TransportSecurity::eventHandler(void *parameter, TLSEventLevel eventLevel,
     printf("[c104.TransportSecurity] %s (t: %i, c: %i, version: %s remote-ip: "
            "%s)\n",
            msg, eventLevel, eventCode, tlsVersion, peerAddr);
+  }
+
+  // no python once the shutdown began: PyGILState_Ensure() would block this
+  // lib60870 thread forever during finalization while the interpreter (or a
+  // destructor) joins it
+  if (Module::isShuttingDown()) {
+    return;
   }
 
   if (instance->py_onEvent.is_set()) {
@@ -242,7 +255,14 @@ void TransportSecurity::setCipherSuites(
   if (ciphers.empty()) {
     throw std::invalid_argument("Missing value for allowed ciphers");
   }
+  // validate the complete list before touching the configuration
   for (const auto &cipher : ciphers) {
+    if (!isKnownCipherSuite(cipher)) {
+      // 0 would terminate lib60870's list and silently drop later suites
+      throw std::invalid_argument("Unknown cipher suite " +
+                                  std::to_string(static_cast<int>(cipher)) +
+                                  ", use a member of c104.TlsCipher");
+    }
     if (isNullCipherSuite(cipher)) {
       throw std::invalid_argument(
           "Cipher suites without encryption (*_WITH_NULL_*) are not allowed");
@@ -316,6 +336,16 @@ void TransportSecurity::setHostnameVerification(
       throw std::invalid_argument("Provided hostname is empty, please provide "
                                   "explicitly None to disable verification");
     }
+    // c_str() would truncate at an embedded NUL and verify a different name
+    if (hostname.value().find('\0') != std::string::npos) {
+      throw std::invalid_argument("Provided hostname contains a NUL character");
+    }
+    // DNS limit: mbedtls_ssl_set_hostname() rejects longer names and lib60870
+    // ignores that failure (the handshake then reports WITHOUT_HOSTNAME)
+    if (hostname.value().size() > 255) {
+      throw std::invalid_argument(
+          "Provided hostname is longer than 255 bytes (UTF-8)");
+    }
     if (!TLSConfiguration_setHostnameVerification(config,
                                                   hostname.value().c_str())) {
       throw std::invalid_argument(
@@ -333,6 +363,21 @@ void TransportSecurity::setVersion(const TLSConfigVersion min,
   // SSL 3.0, TLS 1.0 and TLS 1.1 do not exist in mbedtls 3.x, such a config
   // can never complete a handshake
   for (const auto version : {min, max}) {
+    // pybind11 enums accept any integer: as minimum an unknown value removed
+    // the version floor in lib60870, as maximum it broke every handshake
+    switch (version) {
+    case TLS_VERSION_NOT_SELECTED:
+    case TLS_VERSION_SSL_3_0:
+    case TLS_VERSION_TLS_1_0:
+    case TLS_VERSION_TLS_1_1:
+    case TLS_VERSION_TLS_1_2:
+    case TLS_VERSION_TLS_1_3:
+      break;
+    default:
+      throw std::invalid_argument("Unknown TLS version " +
+                                  std::to_string(static_cast<int>(version)) +
+                                  ", use a member of c104.TlsVersion");
+    }
     if (version != TLS_VERSION_NOT_SELECTED && version < TLS_VERSION_TLS_1_2) {
       throw std::invalid_argument(
           "TLS versions below 1.2 are not supported, use TLS_1_2 or TLS_1_3");
@@ -350,7 +395,7 @@ void TransportSecurity::setVersion(const TLSConfigVersion min,
   TLSConfiguration_setMaxTlsVersion(config, max);
 }
 
-TLSConfiguration TransportSecurity::get() {
+TLSConfiguration TransportSecurity::get(const Role role) {
   {
     std::lock_guard<std::mutex> const lock(config_mutex);
     if (ownCertificateState == OwnCertificateState::FAILED) {
@@ -358,6 +403,17 @@ TLSConfiguration TransportSecurity::get() {
           "Loading the own certificate failed, the TransportSecurity "
           "configuration is unusable.");
     }
+    // checked before anything touches the native configuration: a client
+    // connection switches it to client mode for every server handshake too
+    if (boundRole.has_value() && boundRole.value() != role) {
+      throw std::invalid_argument(
+          role == Role::SERVER
+              ? "This TransportSecurity is already used by a Client, create a "
+                "separate instance for the Server"
+              : "This TransportSecurity is already used by a Server, create a "
+                "separate instance for the Client");
+    }
+    boundRole = role;
     readonly.store(true);
   }
   // set the debug handler for the whole lifetime of this configuration

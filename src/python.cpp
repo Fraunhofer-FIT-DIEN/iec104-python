@@ -35,6 +35,7 @@
 #include "Client.h"
 #include "ProtocolParameters.h"
 #include "Server.h"
+#include "module/Shutdown.h"
 #include "remote/message/Batch.h"
 
 #include <pybind11/chrono.h>
@@ -256,6 +257,17 @@ py::dict explain_bytes_dict(std::string_view obj) {
 
 PY_MODULE(m) {
   enableUtf8ConsoleOutput();
+
+  // Coordinated shutdown: atexit handlers run while the interpreter is still
+  // fully alive (registered at import, so after the user's own handlers).
+  // Mark the shutdown first, so lib60870 threads stop calling into python,
+  // then stop live clients and servers, joining their threads before
+  // finalization could leave them blocked in PyGILState_Ensure().
+  py::module_::import("atexit").attr("register")(py::cpp_function([]() {
+    Module::beginShutdown();
+    Client::stopAllForShutdown();
+    Server::stopAllForShutdown();
+  }));
 
   py::options options;
   options.disable_function_signatures();
@@ -1167,7 +1179,9 @@ convert to native bytes (little-endian, least significant byte first) matching t
       m, "TransportSecurity",
       "This class is responsible for configuring transport layer security "
       "(TLS) for both servers and clients. Once an instance is assigned to a "
-      "client or server, it becomes read-only and cannot be modified further.")
+      "client or server, it becomes read-only and cannot be modified further. "
+      "An instance can be shared by several servers or by several clients, but "
+      "not by a server and a client (ValueError).")
       .def(
           py::init(&Remote::TransportSecurity::create),
           R"def(__init__(self: c104.TransportSecurity, validate: bool = True, only_known: bool = True) -> None

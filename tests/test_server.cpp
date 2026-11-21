@@ -30,7 +30,9 @@
 #include <pybind11/pybind11.h>
 
 #include <algorithm>
+#include <chrono>
 #include <future>
+#include <thread>
 
 #include "Server.h"
 #include "mock_helpers.h"
@@ -875,11 +877,12 @@ TEST_CASE("Server: counterInterrogationHandler branches", "[server][counter]") {
   // GENERAL request (qcc rqt=GENERAL, frz=READ) -> confirm + batch + term
   CS101_ASDU b = Test::makeASDU(IEC60870_5_TypeID::C_CI_NA_1, 11,
                                 CS101_COT_ACTIVATION, 3, 1);
-  InformationObject io =
-      (InformationObject)CounterInterrogationCommand_create(nullptr, 11, 0);
+  InformationObject io = (InformationObject)CounterInterrogationCommand_create(
+      nullptr, 11, IEC60870_QCC_RQT_GENERAL);
   CS101_ASDU_addInformationObject(b, io);
   REQUIRE(Server::counterInterrogationHandler(server->getCallbackKey(), mock, b,
-                                              0) == true);
+                                              IEC60870_QCC_RQT_GENERAL) ==
+          true);
   REQUIRE(state.sendASDU_count >= 1);
   CS101_ASDU_destroy(b);
 }
@@ -1910,4 +1913,54 @@ TEST_CASE("Server: on_clock_sync raising or ill-typed handler fails closed",
   auto good = getCallable("_srv_clock");
   server->setOnClockSyncCallback(good);
   REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_SUCCESS);
+}
+
+TEST_CASE("SEC-14: EXECUTE consumes the selection synchronously",
+          "[server][asdu][security][reaudit]") {
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+
+  auto server = Server::create("127.0.0.1", 2531);
+  auto station = server->addStation(1);
+  auto point = station->addPoint(11, IEC60870_5_TypeID::C_SC_NA_1);
+  point->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  auto send = [&](const bool select) {
+    CS101_ASDU asdu = makeCommandAsdu(params, IEC60870_5_TypeID::C_SC_NA_1, 11,
+                                      1, CS101_COT_ACTIVATION, 1, select);
+    REQUIRE(Server::asduHandler(server->getCallbackKey(), mock, asdu));
+    CS101_ASDU_destroy(asdu);
+  };
+
+  // SELECT + pipelined EXECUTE, EXECUTE, EXECUTE before the run thread ran:
+  // only the first EXECUTE may pass
+  send(true);
+  REQUIRE(server->getSelector(1, 11).has_value());
+  send(false);
+  REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+  REQUIRE_FALSE(state.negative.back());
+  REQUIRE_FALSE(server->getSelector(1, 11).has_value());
+  for (int i = 0; i < 2; ++i) {
+    send(false);
+    REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+    REQUIRE(state.negative.back());
+  }
+
+  // the owner re-selects before the delayed termination of the first EXECUTE
+  // ran; that termination must not delete the fresh selection
+  send(true);
+  REQUIRE(server->getSelector(1, 11).has_value());
+  server->start();
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  REQUIRE(server->getSelector(1, 11).has_value());
+  server->stop();
 }

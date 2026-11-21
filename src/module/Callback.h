@@ -39,6 +39,7 @@
 #include "module/GilAwareMutex.h"
 #include "module/GilState.h"
 #include "module/ScopedGilAcquire.h"
+#include "module/Shutdown.h"
 #include "types.h"
 
 using namespace pybind11::literals;
@@ -99,6 +100,12 @@ public:
       // If the call cannot be queued (queue full, interpreter shutting down),
       // leak it.
       PyObject *const obj = callback.release().ptr();
+      if (Module::isShuttingDown()) {
+        // the c104 atexit hook ran: Py_Finalize() may complete at any time,
+        // a pending call queued now could be run against a dead interpreter.
+        // Leaking at exit is harmless.
+        return;
+      }
       if (Py_AddPendingCall(&CallbackBase::releasePending, obj) != 0) {
         DEBUG_PRINT(Debug::Callback,
                     name + "] could not queue release, reference leaked");
@@ -154,9 +161,12 @@ public:
       throw std::invalid_argument("Invalid callback signature, expected: " +
                                   signature + ", got: " + callable_signature);
     }
+    // Drop the previous callable only after callback_mutex is released: its
+    // __del__ may re-register or query this very callback.
+    py::object previous;
     {
       std::lock_guard<Module::GilAwareMutex> const lock(callback_mutex);
-      callback = callable;
+      previous = std::exchange(callback, callable);
     }
   }
 

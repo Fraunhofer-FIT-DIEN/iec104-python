@@ -30,6 +30,7 @@
  */
 
 #include <new>
+#include <thread>
 
 #include "Client.h"
 #include "Connection.h"
@@ -92,8 +93,8 @@ Connection::Connection(
   Assert_Port(_port);
 
   if (security) {
-    connection =
-        CS104_Connection_createSecure(ip.c_str(), _port, security->get());
+    connection = CS104_Connection_createSecure(
+        ip.c_str(), _port, security->get(TransportSecurity::Role::CLIENT));
   } else {
     connection = CS104_Connection_create(ip.c_str(), _port);
   }
@@ -159,6 +160,17 @@ std::shared_ptr<Connection> Connection::getInstance(void *key) {
   return {nullptr};
 }
 
+std::vector<std::shared_ptr<Connection>> Connection::getAllInstances() {
+  std::vector<std::shared_ptr<Connection>> live;
+  std::lock_guard<std::mutex> lock(instanceMapMutex);
+  for (auto &entry : instanceMap) {
+    if (auto connection = entry.second.lock()) {
+      live.push_back(std::move(connection));
+    }
+  }
+  return live;
+}
+
 std::string Connection::getConnectionString() const { return connectionString; }
 
 std::string Connection::getIP() const { return ip; }
@@ -222,10 +234,14 @@ void Connection::setOriginatorAddress(uint_fast8_t address) {
   if (prev != address) {
     originatorAddress.store(address);
 
+    // a single byte store instead of copying the whole live parameter block
+    // onto itself while the receive thread reads it. lib60870 reads
+    // alParameters without a lock, so this remains a formal (benign, single
+    // byte) race inside lib60870; the other parameters are no longer
+    // rewritten.
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
-    auto parameters = CS104_Connection_getAppLayerParameters(connection);
-    parameters->originatorAddress = address;
-    CS104_Connection_setAppLayerParameters(connection, parameters);
+    CS104_Connection_setOriginatorAddress(connection,
+                                          static_cast<uint8_t>(address));
   }
 }
 
@@ -244,6 +260,18 @@ void Connection::connect() {
     throw std::runtime_error("Cannot connect: connection was removed from "
                              "its client");
   }
+  // an explicit connect revokes an earlier explicit disconnect
+  keepClosed.store(false);
+  connectImpl(false);
+}
+
+void Connection::connectImpl(const bool automatic) {
+  if (automatic && keepClosed.load()) {
+    DEBUG_PRINT(Debug::Connection,
+                "connect] Skip reconnect, disconnected by the user: " +
+                    getConnectionString());
+    return;
+  }
 
   ConnectionState const current = state.load();
   if (current == OPEN || current == OPEN_MUTED || CLOSED_AWAIT_OPEN == current)
@@ -260,8 +288,13 @@ void Connection::connect() {
   DEBUG_PRINT(Debug::Connection,
               "connect] Asynchronous connect to " + getConnectionString());
 
-  // connect
-  setState(CLOSED_AWAIT_OPEN);
+  // connect: leave CLOSED under parameters_mutex, so a protocol parameter
+  // write either completes before lib60870 reads the block or is refused
+  {
+    std::lock_guard<std::mutex> const params_lock(parameters_mutex);
+    everConnected.store(true);
+    setState(CLOSED_AWAIT_OPEN);
+  }
 
   // close joins the receive thread, which may be waiting for the GIL
   Module::ScopedGilRelease const scoped("Connection.connect");
@@ -275,12 +308,19 @@ void Connection::connect() {
 }
 
 void Connection::disconnect() {
+  // sticks: a reconnect queued by an earlier connection loss must not undo it
+  keepClosed.store(true);
+
   ConnectionState const current = state.load();
   if (CLOSED == current || OPEN_AWAIT_CLOSED == current) {
     return;
   }
 
   if (current == CLOSED_AWAIT_OPEN) {
+    // closing now would block up to t0 in the pending socket connect; the
+    // connection is closed by setClosed() if the attempt fails, or by
+    // closePendingOpen() on a neutral thread once it opened (independent of
+    // the client's run thread, which may be stopped by then)
     DEBUG_PRINT(Debug::Connection,
                 "connect] Wait for opening before closing to " +
                     getConnectionString());
@@ -291,9 +331,8 @@ void Connection::disconnect() {
   // a pending initialization of this opening is pointless from now on
   cancelInit();
 
-  if (CLOSED_AWAIT_RECONNECT == current) {
-    setState(CLOSED);
-  } else {
+  bool const awaitingReconnect = CLOSED_AWAIT_RECONNECT == current;
+  if (!awaitingReconnect) {
     setState(OPEN_AWAIT_CLOSED);
   }
 
@@ -303,6 +342,10 @@ void Connection::disconnect() {
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
     CS104_Connection_close(connection);
   }
+  if (awaitingReconnect) {
+    // CLOSED (parameters writable) only once the receive thread is gone
+    setState(CLOSED);
+  }
 
   // print
   DEBUG_PRINT(Debug::Connection,
@@ -310,6 +353,7 @@ void Connection::disconnect() {
 }
 
 void Connection::detach() {
+  keepClosed.store(true);
   // release the client first, so the close below cannot schedule a reconnect
   {
     std::lock_guard<std::mutex> const lock(client_mutex);
@@ -545,28 +589,25 @@ void Connection::setOpen() {
   }
 
   if (OPEN_AWAIT_CLOSED == current) {
-    if (auto c = getClient()) {
-      std::weak_ptr<Connection> weakSelf =
-          shared_from_this(); // Weak reference to `this`
-      try {
-        c->scheduleTask(
-            [weakSelf]() {
-              auto self = weakSelf.lock();
-              if (!self)
-                return; // Prevent running if `this` was destroyed
-
-              self->disconnect();
-            },
-            -1);
-      } catch (const std::exception &e) {
-        // a dropped disconnect keeps the connection in OPEN_AWAIT_CLOSED: the
-        // reopen below recovers it, so no guard has to be released here
-        printContainedFailure("set_open", "Cannot schedule disconnect",
-                              e.what());
-      } catch (...) {
-        printContainedFailure("set_open", "Cannot schedule disconnect",
-                              nullptr);
-      }
+    // disconnect() was requested while connecting: close on a neutral thread.
+    // Not on this receive thread (CS104_Connection_close() would self-join)
+    // and not via the client's run thread: it may be stopped already
+    // (Client.stop() during CLOSED_AWAIT_OPEN), which used to leave the
+    // connection wedged in OPEN_AWAIT_CLOSED with an open socket.
+    // disconnect() would return early in OPEN_AWAIT_CLOSED, hence a
+    // dedicated close.
+    std::weak_ptr<Connection> weakSelf =
+        shared_from_this(); // Weak reference to `this`
+    try {
+      std::thread([weakSelf]() {
+        if (auto self = weakSelf.lock()) {
+          self->closePendingOpen();
+        }
+      }).detach();
+    } catch (const std::exception &e) {
+      printContainedFailure("set_open", "Cannot close pending open", e.what());
+    } catch (...) {
+      printContainedFailure("set_open", "Cannot close pending open", nullptr);
     }
     return;
   }
@@ -607,6 +648,27 @@ void Connection::setOpen() {
               "set_open] Opened connection to " + getConnectionString());
 }
 
+void Connection::closePendingOpen() {
+  if (state.load() != OPEN_AWAIT_CLOSED) {
+    return; // connect() or another close took over meanwhile
+  }
+  cancelInit();
+  {
+    Module::ScopedGilRelease const scoped("Connection.closePendingOpen");
+    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+    // joins the receive thread once its setOpen() handler returned; the
+    // CLOSED event it raises completes the transition (setClosed)
+    CS104_Connection_close(connection);
+  }
+  // normally the CLOSED event already moved the state on; a handler that
+  // could not run (instance gone, shutdown) must not leave it wedged
+  if (state.load() == OPEN_AWAIT_CLOSED) {
+    setState(CLOSED);
+  }
+  DEBUG_PRINT(Debug::Connection,
+              "close_pending_open] Closed " + getConnectionString());
+}
+
 void Connection::setClosed() {
   // DO NOT LOCK connection_mutex: disconnect locks
   ConnectionState const current = state.load();
@@ -636,14 +698,18 @@ void Connection::setClosed() {
 
       std::weak_ptr<Connection> weakSelf =
           shared_from_this(); // Weak reference to `this`
+      std::uint_fast64_t const generation = ++closeGeneration;
       try {
         c->scheduleTask(
-            [weakSelf]() {
+            [weakSelf, generation]() {
               auto self = weakSelf.lock();
               if (!self)
                 return; // Prevent running if `this` was destroyed
+              if (self->closeGeneration.load() != generation)
+                return; // superseded by a newer close
 
-              self->connect();
+              // skipped if disconnect() was called meanwhile
+              self->connectImpl(true);
             },
             1000);
       } catch (const std::exception &e) {
@@ -696,6 +762,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
     // failure. Holding the map lock while checking closes the race: the setter
     // either got the lock first (and the state below already shows the result)
     // or it is still blocked, so wait_until() is entered before it notifies.
+    bool timedOut = false;
     while (true) {
       auto const _it = expectedResponseMap.find(cmdId);
 
@@ -717,14 +784,19 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
         break; // result
       }
 
+      if (timedOut) {
+        DEBUG_PRINT(Debug::Connection,
+                    "await_command_success] Timeout " + cmdId);
+        break; // timeout, the state was re-checked once more above
+      }
+
       DEBUG_PRINT(Debug::Connection,
                   "await_command_success] Non-topic " + cmdId);
 
-      if (response_wait.wait_until(map_lock, end) == std::cv_status::timeout) {
-        DEBUG_PRINT(Debug::Connection,
-                    "await_command_success] Timeout " + cmdId);
-        break; // timeout
-      }
+      // spurious and unrelated wake-ups loop back to the state check; a
+      // result stored right at the deadline is still evaluated once
+      timedOut =
+          response_wait.wait_until(map_lock, end) == std::cv_status::timeout;
     }
 
     // delete cmd if still valid
@@ -944,7 +1016,8 @@ std::shared_ptr<ProtocolParameters> Connection::getParameters() const {
       CS104_Connection_getAPCIParameters(connection), shared_from_this(),
       [this]() { return state.load() != CLOSED; },
       "while the connection is not closed, call Connection.disconnect() "
-      "first");
+      "first",
+      &parameters_mutex, [this]() { return everConnected.load(); });
 }
 
 void Connection::onReceiveRaw(unsigned char *msg, int msgSize) {
