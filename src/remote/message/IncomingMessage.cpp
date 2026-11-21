@@ -877,12 +877,10 @@ bool IncomingMessage::isValidCauseOfTransmission() const {
     }
   } break;
   case C_RD_NA_1: {
-    // Read commands are sent with COT=REQUEST (5) per IEC 60870-5.
-    // The server responds with the value (COT=REQUEST) and ACT_CON
-    // (COT=ACTIVATION_CON=7).
-    // Error responses use the range [UNKNOWN_TYPE_ID..UNKNOWN_IOA] = [44..47].
+    // IEC 60870-5-101 7.3.4.3: control direction COT 5 (request), monitor
+    // direction only the mirrored request with COT 44..47; there is no
+    // confirmation (the answer is the requested object with COT 5)
     if (causeOfTransmission != CS101_COT_REQUEST &&
-        causeOfTransmission != CS101_COT_ACTIVATION_CON &&
         (causeOfTransmission < CS101_COT_UNKNOWN_TYPE_ID ||
          causeOfTransmission > CS101_COT_UNKNOWN_IOA)) {
       result = false;

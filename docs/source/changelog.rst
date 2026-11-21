@@ -18,6 +18,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC the server no longer confirms read commands** \
+  ``C_RD_NA_1`` has no confirmation in IEC 60870-5-101/104: the answer is the requested object with COT 5 (request), a rejected read is answered by the mirrored request with P/N=1 and COT 44..47 only.
+  The server used to send an additional mirrored ``C_RD_NA_1`` with COT 7 (activation confirmation) after every read. ``Connection.read()`` of c104 completes on the object as before; clients that waited for that confirmation must not.
 - **BC BinaryCounterQuality.Carry and BinaryCounterQuality.Adjusted swapped their bit values** \
   The enum had ``Adjusted = 0x20`` and ``Carry = 0x40``, the opposite of the BCR layout of IEC 60870-5-101 7.2.6.9 (CY = bit 6, CA = bit 7).
   Received counter values therefore reported a carry as "adjusted" and vice versa; sending was correct. Code that compares the flags by name is unaffected, code that used the integer values must swap them.

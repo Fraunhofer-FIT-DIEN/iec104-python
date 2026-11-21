@@ -994,8 +994,8 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
   eval(C_CI_NA_1, CS101_COT_ACTIVATION, NO_BAD);
   // M_EI_NA_1 (only initialized valid)
   eval(M_EI_NA_1, CS101_COT_INITIALIZED, CS101_COT_ACTIVATION);
-  // C_RD_NA_1 (request) (never returns false)
-  eval(C_RD_NA_1, CS101_COT_REQUEST, NO_BAD);
+  // C_RD_NA_1: request, mirrors 44..47; no confirmation (101 7.3.4.3)
+  eval(C_RD_NA_1, CS101_COT_REQUEST, CS101_COT_ACTIVATION_CON);
   // C_CS_NA_1 (never returns false)
   eval(C_CS_NA_1, CS101_COT_ACTIVATION, NO_BAD);
   // C_RP_NA_1 / C_TS_TA_1 (never returns false)

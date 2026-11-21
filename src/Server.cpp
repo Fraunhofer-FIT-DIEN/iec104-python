@@ -1916,9 +1916,9 @@ bool Server::readHandler(void *parameter, IMasterConnection connection,
       cause = UNKNOWN_CA;
     }
 
-    instance->sendActivationConfirmation(connection, asdu, !success);
-
-    // report error cause
+    // C_RD_NA_1 has no confirmation (IEC 60870-5-101 7.3.4.3, 7.4.14; 104
+    // table 4): the reply is the object itself with COT 5, a rejected read is
+    // answered by the mirrored request with COT 44..47 only
     if (cause != NO_ERROR_CAUSE) {
       instance->onUnexpectedMessage(connection, message, cause);
     }

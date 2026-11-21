@@ -948,12 +948,11 @@ void Connection::setCommandSuccess(
                                            : COMMAND_FAILURE;
           break;
         case COMMAND_AWAIT_REQUEST:
-          // The server responds to a read command with TWO ASDUs: the value
-          // (COT=REQUEST, low-priority queue) and ACT_CON (COT=ACTIVATION_CON,
-          // high-priority queue).  ACT_CON can arrive first.  Only the value
-          // (COT=REQUEST) completes the read; a positive ACT_CON is an
-          // intermediate confirmation, not success.  A negative ACT_CON is an
-          // error.
+          // A read is answered by the object with COT=REQUEST (success) or by
+          // the mirrored request with P/N=1 and COT 44..47 (failure, handled
+          // above). Servers before c104 3.0 also sent a positive ACT_CON,
+          // which is not defined for C_RD (IEC 60870-5-101 7.3.4.3): ignore
+          // it and keep waiting for the object.
           if (message->getCauseOfTransmission() == CS101_COT_REQUEST) {
             expectedResponseMap[cmdId] = COMMAND_SUCCESS;
           } else if (message->isNegative()) {

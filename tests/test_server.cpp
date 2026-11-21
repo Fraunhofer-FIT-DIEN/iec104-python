@@ -2038,3 +2038,58 @@ TEST_CASE("L15: EXECUTE must repeat the selected command",
     REQUIRE_FALSE(server->getSelector(1, 13).has_value());
   }
 }
+
+TEST_CASE("A3: read command is answered without a confirmation",
+          "[server][read][conformance]") {
+  // IEC 60870-5-101 7.3.4.3 / 7.4.14: the answer to C_RD_NA_1 is the object
+  // with COT 5; a rejected read gets exactly one mirror with P/N=1 and COT
+  // 44..47. There is no ACT_CON (COT 7) for C_RD.
+  auto server = Server::create("127.0.0.1", 2546, 50);
+  auto station = server->addStation(1);
+  station->addPoint(11, IEC60870_5_TypeID::M_ME_NC_1);
+  station->addPoint(12, IEC60870_5_TypeID::M_IT_NA_1); // not readable
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  server->start();
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+  auto read = [&](const uint16_t ca, const int ioa) {
+    state.cot.clear();
+    state.negative.clear();
+    CS101_ASDU asdu = CS101_ASDU_create(&params, false, CS101_COT_REQUEST, 0,
+                                        ca, false, false);
+    CS101_ASDU_setTypeID(asdu, C_RD_NA_1);
+    InformationObject io = (InformationObject)ReadCommand_create(nullptr, ioa);
+    CS101_ASDU_addInformationObject(asdu, io);
+    InformationObject_destroy(io);
+    REQUIRE(Server::readHandler(server->getCallbackKey(), mock, asdu, ioa));
+    CS101_ASDU_destroy(asdu);
+  };
+
+  SECTION("known point: only the object with COT 5") {
+    read(1, 11);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_REQUEST});
+    REQUIRE(state.negative == std::vector<bool>{false});
+  }
+  SECTION("type that cannot be read: one mirror, COT 44") {
+    read(1, 12);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_TYPE_ID});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  SECTION("unknown IOA: one mirror, COT 47") {
+    read(1, 999);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_IOA});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  SECTION("unknown CA: one mirror, COT 46") {
+    read(7, 11);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_CA});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  server->stop();
+}
