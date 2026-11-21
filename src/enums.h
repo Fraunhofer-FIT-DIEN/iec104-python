@@ -477,8 +477,10 @@ std::string Quality_toString(const Quality &quality);
  */
 enum class BinaryCounterQuality {
   None = 0,
-  Adjusted = 0x20,
-  Carry = 0x40,
+  // bits of the BCR sequence octet (IEC 60870-5-101 7.2.6.9):
+  // SQ bits 1..5, CY bit 6, CA bit 7, IV bit 8
+  Carry = 0x20,
+  Adjusted = 0x40,
   Invalid = 0x80
 };
 constexpr bool enum_bitmask(BinaryCounterQuality &&);

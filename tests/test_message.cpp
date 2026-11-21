@@ -1565,3 +1565,51 @@ TEST_CASE("Batch isSequence stays sequential after expiry",
   // branches) without crashing.
   REQUIRE_NOTHROW(batch->isSequence());
 }
+
+TEST_CASE("A2: counter quality flags map to the BCR bits of IEC 60870-5-101",
+          "[remote::message::incoming][remote::message::pointmessage]") {
+  // 101 7.2.6.9: CY is bit 6 (0x20), CA is bit 7 (0x40), IV is bit 8 (0x80)
+  // of the sequence octet; lib60870 sets them via hasCarry / isAdjusted /
+  // isInvalid. Each flag must survive decode and encode on its own.
+  struct FlagCase {
+    bool carry, adjusted, invalid;
+    BinaryCounterQuality expected;
+    uint8_t bit;
+  };
+  const FlagCase cases[] = {
+      {true, false, false, BinaryCounterQuality::Carry, 0x20},
+      {false, true, false, BinaryCounterQuality::Adjusted, 0x40},
+      {false, false, true, BinaryCounterQuality::Invalid, 0x80},
+  };
+  for (const auto &c : cases) {
+    INFO("bit " << static_cast<int>(c.bit));
+    REQUIRE(static_cast<uint8_t>(c.expected) == c.bit);
+
+    // decode: a frame built by lib60870 with exactly one flag
+    auto m = makeIncoming(M_IT_NA_1, 1, CS101_COT_SPONTANEOUS, 1, [&c] {
+      BinaryCounterReading bcr = BinaryCounterReading_create(
+          nullptr, 77, 3, c.carry, c.adjusted, c.invalid);
+      auto io = (InformationObject)IntegratedTotals_create(nullptr, 1, bcr);
+      BinaryCounterReading_destroy(bcr);
+      return io;
+    });
+    m->first();
+    auto info =
+        std::dynamic_pointer_cast<Object::BinaryCounterInfo>(m->getInfo());
+    REQUIRE(info != nullptr);
+    REQUIRE(std::get<BinaryCounterQuality>(info->getQuality()) == c.expected);
+    REQUIRE(info->getSequence().get() == 3);
+
+    // encode: a point with exactly one flag produces exactly that bit
+    auto point = makeAttachedPoint(M_IT_NA_1, 10, 300 + c.bit);
+    point->setInfo(
+        Object::BinaryCounterInfo::create(77, LimitedUInt5(3), c.expected));
+    auto msg = PointMessage::create(point);
+    auto bcr = IntegratedTotals_getBCR(
+        reinterpret_cast<IntegratedTotals>(msg->getInformationObject()));
+    REQUIRE(BinaryCounterReading_hasCarry(bcr) == c.carry);
+    REQUIRE(BinaryCounterReading_isAdjusted(bcr) == c.adjusted);
+    REQUIRE(BinaryCounterReading_isInvalid(bcr) == c.invalid);
+    REQUIRE((bcr->encodedValue[4] & 0xe0) == c.bit);
+  }
+}

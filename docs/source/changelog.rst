@@ -18,6 +18,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC BinaryCounterQuality.Carry and BinaryCounterQuality.Adjusted swapped their bit values** \
+  The enum had ``Adjusted = 0x20`` and ``Carry = 0x40``, the opposite of the BCR layout of IEC 60870-5-101 7.2.6.9 (CY = bit 6, CA = bit 7).
+  Received counter values therefore reported a carry as "adjusted" and vice versa; sending was correct. Code that compares the flags by name is unaffected, code that used the integer values must swap them.
 - **BC callbacks fail closed instead of being removed** \
   A callback that raises an exception or returns a value of the wrong type is no longer unregistered after the first error.
   The exception (a ``TypeError`` for an invalid return value) is passed to ``sys.unraisablehook`` with the callable as ``object``, the handler stays active and the triggering request is rejected:
