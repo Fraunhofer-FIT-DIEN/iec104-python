@@ -351,7 +351,8 @@ TEST_CASE("ConnectionState_toString", "[enums]") {
   REQUIRE(ConnectionState_toString(OPEN_MUTED) == "OPEN_MUTED");
   REQUIRE(ConnectionState_toString(OPEN) == "OPEN");
   REQUIRE(ConnectionState_toString(OPEN_AWAIT_CLOSED) == "OPEN_AWAIT_CLOSED");
-  REQUIRE(ConnectionState_toString(static_cast<ConnectionState>(99)) ==
+  // 7: inside the value range 0..7 of the enum (no UB), but not named
+  REQUIRE(ConnectionState_toString(static_cast<ConnectionState>(7)) ==
           "UNKNOWN");
 }
 
@@ -363,7 +364,7 @@ TEST_CASE("ConnectionEvent_toString", "[enums]") {
   REQUIRE(ConnectionEvent_toString(CS104_CONNECTION_STOPDT_CON_RECEIVED) ==
           "DEACTIVATED");
   REQUIRE(ConnectionEvent_toString(CS104_CONNECTION_FAILED) == "FAILED");
-  REQUIRE(ConnectionEvent_toString(static_cast<CS104_ConnectionEvent>(99)) ==
+  REQUIRE(ConnectionEvent_toString(static_cast<CS104_ConnectionEvent>(7)) ==
           "UNKNOWN");
 }
 
@@ -376,8 +377,9 @@ TEST_CASE("PeerConnectionEvent_toString", "[enums]") {
           "ACTIVATED");
   REQUIRE(PeerConnectionEvent_toString(CS104_CON_EVENT_DEACTIVATED) ==
           "DEACTIVATED");
-  REQUIRE(PeerConnectionEvent_toString(
-              static_cast<CS104_PeerConnectionEvent>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("DoublePointValue_toString", "[enums]") {
@@ -387,8 +389,9 @@ TEST_CASE("DoublePointValue_toString", "[enums]") {
   REQUIRE(DoublePointValue_toString(IEC60870_DOUBLE_POINT_ON) == "ON");
   REQUIRE(DoublePointValue_toString(IEC60870_DOUBLE_POINT_INTERMEDIATE) ==
           "INTERMEDIATE");
-  REQUIRE(DoublePointValue_toString(static_cast<DoublePointValue>(99)) ==
-          "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("StepCommandValue_toString", "[enums]") {
@@ -396,8 +399,9 @@ TEST_CASE("StepCommandValue_toString", "[enums]") {
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_LOWER) == "LOWER");
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_HIGHER) == "HIGHER");
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_INVALID_3) == "INVALID_3");
-  REQUIRE(StepCommandValue_toString(static_cast<StepCommandValue>(99)) ==
-          "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("EventState_toString", "[enums]") {
@@ -407,15 +411,18 @@ TEST_CASE("EventState_toString", "[enums]") {
   REQUIRE(EventState_toString(IEC60870_EVENTSTATE_ON) == "ON");
   REQUIRE(EventState_toString(IEC60870_EVENTSTATE_INDETERMINATE_3) ==
           "INDETERMINATE_3");
-  REQUIRE(EventState_toString(static_cast<EventState>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("CommandTransmissionMode_toString", "[enums]") {
   REQUIRE(CommandTransmissionMode_toString(DIRECT_COMMAND) == "DIRECT");
   REQUIRE(CommandTransmissionMode_toString(SELECT_AND_EXECUTE_COMMAND) ==
           "SELECT_AND_EXECUTE");
-  REQUIRE(CommandTransmissionMode_toString(
-              static_cast<CommandTransmissionMode>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("UnexpectedMessageCause_toString", "[enums]") {
@@ -433,7 +440,7 @@ TEST_CASE("UnexpectedMessageCause_toString", "[enums]") {
   REQUIRE(UnexpectedMessageCause_toString(UNIMPLEMENTED_GROUP) ==
           "UNIMPLEMENTED_GROUP");
   REQUIRE(UnexpectedMessageCause_toString(
-              static_cast<UnexpectedMessageCause>(99)) == "UNKNOWN");
+              static_cast<UnexpectedMessageCause>(15)) == "UNKNOWN");
 }
 
 TEST_CASE("CauseOfInitialization_toString", "[enums]") {
