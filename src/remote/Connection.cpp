@@ -1340,6 +1340,13 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
 
 bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
                       const bool wait_for_response) {
+  if (!with_time) {
+    // type 104 is struck out in the interoperability list of IEC 60870-5-104
+    // (9.5): a conforming server can never confirm it
+    throw std::invalid_argument(
+        "C_TS_NA_1 (test command without time tag) is not part of "
+        "IEC 60870-5-104, use with_time=True");
+  }
   Module::ScopedGilRelease const scoped("Connection.test");
 
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
@@ -1351,28 +1358,12 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
     prepareCommandSuccess(cmdId);
   }
 
-  if (with_time) {
-    sCP56Time2a time{};
-    from_time_point(&time, std::chrono::system_clock::now());
-
-    std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-    bool const result = CS104_Connection_sendTestCommandWithTimestamp(
-        connection, commonAddress, testSequenceCounter++, &time);
-    lock.unlock();
-
-    if (wait_for_response) {
-      if (result) {
-        return awaitCommandSuccess(cmdId);
-      }
-      // result not required anymore, because no message was sent
-      cancelCommandSuccess(cmdId);
-    }
-    return result;
-  }
+  sCP56Time2a time{};
+  from_time_point(&time, std::chrono::system_clock::now());
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-  bool const result =
-      CS104_Connection_sendTestCommand(connection, commonAddress);
+  bool const result = CS104_Connection_sendTestCommandWithTimestamp(
+      connection, commonAddress, testSequenceCounter++, &time);
   lock.unlock();
 
   if (wait_for_response) {

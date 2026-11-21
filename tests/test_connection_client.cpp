@@ -566,7 +566,8 @@ TEST_CASE("Connection send commands return false when not open",
   REQUIRE(conn->counterInterrogation(1) == false);
   REQUIRE(conn->clockSync(1) == false);
   REQUIRE(conn->test(1, true) == false);
-  REQUIRE(conn->test(1, false) == false);
+  // A5: C_TS_NA_1 is not part of IEC 60870-5-104
+  REQUIRE_THROWS_AS(conn->test(1, false), std::invalid_argument);
   REQUIRE(conn->mute() == false);
   REQUIRE(conn->unmute() == false);
 }

@@ -18,6 +18,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC Connection.test(with_time=False) raises ValueError** \
+  The test command without time tag (``C_TS_NA_1``, type 104) is struck out in the interoperability list of IEC 60870-5-104; a conforming server can never confirm it.
+  ``with_time`` is deprecated and must be ``True``, the default.
 - **BC no user data on a stopped connection** \
   **Connection.interrogation()**, **counter_interrogation()**, **clock_sync()**, **test()**, **read()** and command transmissions return ``False`` without sending when data transfer is not started (before STARTDT was confirmed, e.g. with ``c104.Init.MUTED``, or after **Connection.mute()**).
   IEC 60870-5-104 5.3 allows user data only on a started connection; a conforming server closes the connection when it receives an I frame in the stopped state. Call **Connection.unmute()** first.

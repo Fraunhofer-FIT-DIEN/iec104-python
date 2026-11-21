@@ -1008,14 +1008,19 @@ class Connection:
         common_address: int
             station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
         with_time: bool
-            send with or without a timestamp
+            deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
         wait_for_response: bool
             block call until command success or failure response received?
 
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True, if the command was confirmed (or sent, without wait_for_response), False otherwise
+
+        Raises
+        ------
+        ValueError
+            if with_time is False
 
         Example
         -------

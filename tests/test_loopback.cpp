@@ -376,8 +376,9 @@ TEST_CASE("Loopback: client clockSync, test, interrogation commands",
   // what we are covering here — so we do not hard-require `true` (that would
   // be flaky depending on the server's point set).
   bool tc = conn->test(ca, true, true);
-  bool tc2 = conn->test(ca, false, true);
-  CAPTURE(tc, tc2);
+  // A5: C_TS_NA_1 is not part of IEC 60870-5-104 and is refused locally
+  REQUIRE_THROWS_AS(conn->test(ca, false, true), std::invalid_argument);
+  CAPTURE(tc);
 
   // a fresh interrogation over the open connection
   bool gi = conn->interrogation(ca, CS101_COT_ACTIVATION, QOI_STATION, true);

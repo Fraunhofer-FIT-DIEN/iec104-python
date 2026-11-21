@@ -540,6 +540,9 @@ class ConnectionRoundTripTestCase(unittest.TestCase):
     def test_test_command(self):
         self._start_roundtrip(82, [(1, c104.Type.M_SP_NA_1)])
         self.assertTrue(self.connection.test(common_address=82))
+        # C_TS_NA_1 is not part of IEC 60870-5-104 (A5)
+        with self.assertRaises(ValueError):
+            self.connection.test(common_address=82, with_time=False)
 
 
 # ---------------------------------------------------------------------------
