@@ -41,6 +41,15 @@
 
 using namespace Remote::Message;
 
+namespace {
+
+/// decode a peer time tag: flags kept, no range check, read-only (SEC-13)
+Object::DateTime decodeTime(const CP56Time2a time) {
+  return Object::DateTime::fromCP56Time2a(*time, std::chrono::seconds(0), true);
+}
+
+} // namespace
+
 IncomingMessage::IncomingMessage(CS101_ASDU packet,
                                  CS101_AppLayerParameters app_layer_parameters)
     : IMessageInterface(), asdu(nullptr), position(0), positionReset(true),
@@ -336,7 +345,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<SinglePointInformation>(io)),
           static_cast<Quality>(SinglePointInformation_getQuality(
               reinterpret_cast<SinglePointInformation>(io))),
-          to_time_point(SinglePointWithCP56Time2a_getTimestamp(
+          decodeTime(SinglePointWithCP56Time2a_getTimestamp(
               reinterpret_cast<SinglePointWithCP56Time2a>(io))),
           true);
     } break;
@@ -356,7 +365,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<DoublePointInformation>(io)),
           static_cast<Quality>(DoublePointInformation_getQuality(
               reinterpret_cast<DoublePointInformation>(io))),
-          to_time_point(DoublePointWithCP56Time2a_getTimestamp(
+          decodeTime(DoublePointWithCP56Time2a_getTimestamp(
               reinterpret_cast<DoublePointWithCP56Time2a>(io))),
           true);
     } break;
@@ -380,7 +389,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<StepPositionInformation>(io)),
           static_cast<Quality>(StepPositionInformation_getQuality(
               reinterpret_cast<StepPositionInformation>(io))),
-          to_time_point(StepPositionWithCP56Time2a_getTimestamp(
+          decodeTime(StepPositionWithCP56Time2a_getTimestamp(
               reinterpret_cast<StepPositionWithCP56Time2a>(io))),
           true);
     } break;
@@ -398,7 +407,7 @@ void IncomingMessage::extractInformation() {
           Byte32(BitString32_getValue(reinterpret_cast<BitString32>(io))),
           static_cast<Quality>(
               BitString32_getQuality(reinterpret_cast<BitString32>(io))),
-          to_time_point(Bitstring32WithCP56Time2a_getTimestamp(
+          decodeTime(Bitstring32WithCP56Time2a_getTimestamp(
               reinterpret_cast<Bitstring32WithCP56Time2a>(io))),
           true);
     } break;
@@ -418,7 +427,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<MeasuredValueNormalized>(io))),
           static_cast<Quality>(MeasuredValueNormalized_getQuality(
               reinterpret_cast<MeasuredValueNormalized>(io))),
-          to_time_point(MeasuredValueNormalizedWithCP56Time2a_getTimestamp(
+          decodeTime(MeasuredValueNormalizedWithCP56Time2a_getTimestamp(
               reinterpret_cast<MeasuredValueNormalizedWithCP56Time2a>(io))),
           true);
     } break;
@@ -438,7 +447,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<MeasuredValueScaled>(io))),
           static_cast<Quality>(MeasuredValueScaled_getQuality(
               reinterpret_cast<MeasuredValueScaled>(io))),
-          to_time_point(MeasuredValueScaledWithCP56Time2a_getTimestamp(
+          decodeTime(MeasuredValueScaledWithCP56Time2a_getTimestamp(
               reinterpret_cast<MeasuredValueScaledWithCP56Time2a>(io))),
           true);
     } break;
@@ -456,7 +465,7 @@ void IncomingMessage::extractInformation() {
           MeasuredValueShort_getValue(reinterpret_cast<MeasuredValueShort>(io)),
           static_cast<Quality>(MeasuredValueShort_getQuality(
               reinterpret_cast<MeasuredValueShort>(io))),
-          to_time_point(MeasuredValueShortWithCP56Time2a_getTimestamp(
+          decodeTime(MeasuredValueShortWithCP56Time2a_getTimestamp(
               reinterpret_cast<MeasuredValueShortWithCP56Time2a>(io))),
           true);
     } break;
@@ -480,7 +489,7 @@ void IncomingMessage::extractInformation() {
           LimitedUInt5(static_cast<uint32_t>(
               BinaryCounterReading_getSequenceNumber(bcr1))),
           static_cast<BinaryCounterQuality>(bcr1->encodedValue[4] & 0b11100000),
-          to_time_point(IntegratedTotalsWithCP56Time2a_getTimestamp(
+          decodeTime(IntegratedTotalsWithCP56Time2a_getTimestamp(
               reinterpret_cast<IntegratedTotalsWithCP56Time2a>(io))),
           true);
     } break;
@@ -496,7 +505,7 @@ void IncomingMessage::extractInformation() {
                   reinterpret_cast<EventOfProtectionEquipmentWithCP56Time2a>(
                       io)))),
           static_cast<Quality>(*single_event & 0b11111000),
-          to_time_point(EventOfProtectionEquipmentWithCP56Time2a_getTimestamp(
+          decodeTime(EventOfProtectionEquipmentWithCP56Time2a_getTimestamp(
               reinterpret_cast<EventOfProtectionEquipmentWithCP56Time2a>(io))),
           true);
     } break;
@@ -519,7 +528,7 @@ void IncomingMessage::extractInformation() {
                   reinterpret_cast<
                       PackedStartEventsOfProtectionEquipmentWithCP56Time2a>(
                       io))),
-          to_time_point(
+          decodeTime(
               PackedStartEventsOfProtectionEquipmentWithCP56Time2a_getTimestamp(
                   reinterpret_cast<
                       PackedStartEventsOfProtectionEquipmentWithCP56Time2a>(
@@ -539,7 +548,7 @@ void IncomingMessage::extractInformation() {
                       io)))),
           static_cast<Quality>(PackedOutputCircuitInfoWithCP56Time2a_getQuality(
               reinterpret_cast<PackedOutputCircuitInfoWithCP56Time2a>(io))),
-          to_time_point(PackedOutputCircuitInfoWithCP56Time2a_getTimestamp(
+          decodeTime(PackedOutputCircuitInfoWithCP56Time2a_getTimestamp(
               reinterpret_cast<PackedOutputCircuitInfoWithCP56Time2a>(io))),
           true);
     } break;
@@ -585,7 +594,7 @@ void IncomingMessage::extractInformation() {
           SingleCommand_isSelect(reinterpret_cast<SingleCommand>(io)),
           static_cast<CS101_QualifierOfCommand>(
               SingleCommand_getQU(reinterpret_cast<SingleCommand>(io))),
-          to_time_point(SingleCommandWithCP56Time2a_getTimestamp(
+          decodeTime(SingleCommandWithCP56Time2a_getTimestamp(
               reinterpret_cast<SingleCommandWithCP56Time2a>(io))),
           true);
     } break;
@@ -607,7 +616,7 @@ void IncomingMessage::extractInformation() {
           DoubleCommand_isSelect(reinterpret_cast<DoubleCommand>(io)),
           static_cast<CS101_QualifierOfCommand>(
               DoubleCommand_getQU(reinterpret_cast<DoubleCommand>(io))),
-          to_time_point(DoubleCommandWithCP56Time2a_getTimestamp(
+          decodeTime(DoubleCommandWithCP56Time2a_getTimestamp(
               reinterpret_cast<DoubleCommandWithCP56Time2a>(io))),
           true);
     } break;
@@ -629,7 +638,7 @@ void IncomingMessage::extractInformation() {
           StepCommand_isSelect(reinterpret_cast<StepCommand>(io)),
           static_cast<CS101_QualifierOfCommand>(
               StepCommand_getQU(reinterpret_cast<StepCommand>(io))),
-          to_time_point(StepCommandWithCP56Time2a_getTimestamp(
+          decodeTime(StepCommandWithCP56Time2a_getTimestamp(
               reinterpret_cast<StepCommandWithCP56Time2a>(io))),
           true);
     } break;
@@ -653,7 +662,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<SetpointCommandNormalized>(io)),
           LimitedUInt7(static_cast<uint32_t>(SetpointCommandNormalized_getQL(
               reinterpret_cast<SetpointCommandNormalized>(io)))),
-          to_time_point(SetpointCommandNormalizedWithCP56Time2a_getTimestamp(
+          decodeTime(SetpointCommandNormalizedWithCP56Time2a_getTimestamp(
               reinterpret_cast<SetpointCommandNormalizedWithCP56Time2a>(io))),
           true);
     } break;
@@ -677,7 +686,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<SetpointCommandScaled>(io)),
           LimitedUInt7(static_cast<uint32_t>(SetpointCommandScaled_getQL(
               reinterpret_cast<SetpointCommandScaled>(io)))),
-          to_time_point(SetpointCommandScaledWithCP56Time2a_getTimestamp(
+          decodeTime(SetpointCommandScaledWithCP56Time2a_getTimestamp(
               reinterpret_cast<SetpointCommandScaledWithCP56Time2a>(io))),
           true);
     } break;
@@ -701,7 +710,7 @@ void IncomingMessage::extractInformation() {
               reinterpret_cast<SetpointCommandShort>(io)),
           LimitedUInt7(static_cast<uint32_t>(SetpointCommandShort_getQL(
               reinterpret_cast<SetpointCommandShort>(io)))),
-          to_time_point(SetpointCommandShortWithCP56Time2a_getTimestamp(
+          decodeTime(SetpointCommandShortWithCP56Time2a_getTimestamp(
               reinterpret_cast<SetpointCommandShortWithCP56Time2a>(io))),
           true);
     } break;
@@ -717,13 +726,13 @@ void IncomingMessage::extractInformation() {
       info = std::make_shared<Object::BinaryCmd>(
           Byte32(Bitstring32Command_getValue(
               reinterpret_cast<Bitstring32Command>(io))),
-          to_time_point(Bitstring32CommandWithCP56Time2a_getTimestamp(
+          decodeTime(Bitstring32CommandWithCP56Time2a_getTimestamp(
               reinterpret_cast<Bitstring32CommandWithCP56Time2a>(io))),
           true);
     } break;
     case C_CS_NA_1: {
       info = std::make_shared<Object::Command>(
-          to_time_point(ClockSynchronizationCommand_getTime(
+          decodeTime(ClockSynchronizationCommand_getTime(
               reinterpret_cast<ClockSynchronizationCommand>(io))),
           true);
     } break;

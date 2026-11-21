@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- add **c104.DateTime**: CP56Time2a time tag with timezone offset and the time quality flags invalid (IV), substituted (RES1) and daylight saving time (SU); the flags are transmitted and received, they used to be dropped
 - add **TransportSecurity.set_hostname_verification(hostname: str)** to verify the peer’s hostname in its certificate.
 - server and client debug modes now enable SSL/TLS debug message output to stderr to help identify handshake issues.
 - allow setting **Batch.originator_address** to manually send a batch to a specific originator.
@@ -18,6 +19,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC timestamps are c104.DateTime** \
+  ``recorded_at`` and ``processed_at`` of **Information** and **Point** return the new **c104.DateTime** (instant, timezone, and the CP56Time2a flags ``invalid``, ``substituted`` and ``daylight_saving_time``) instead of ``datetime.datetime``; ``.value`` gives the timezone-aware datetime.
+  Constructors accept ``c104.DateTime`` or ``datetime.datetime``; a naive ``datetime.datetime`` is now interpreted as UTC (v2: local time). The **Server.on_clock_sync** callback receives a ``c104.DateTime``. See :doc:`migrate_v3`.
 - **BC IEC 60870-5-104 default for t0 and enforced t2 < t1** \
   ``connection_timeout`` (t0) now defaults to 30 s as specified in IEC 60870-5-104 9.6 (lib60870 used 10 s); t1 15 s, t2 10 s, t3 20 s, k 12 and w 8 are unchanged.
   ``confirm_interval`` (t2) must be smaller than ``message_timeout`` (t1), otherwise the peer's t1 expires before the acknowledgement is due; a violating write raises ``ValueError``. When changing both, set t1 first when increasing and t2 first when decreasing.
@@ -97,6 +101,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- fix received time tags with the summer time bit (SU) set: the wall clock is converted to the correct UTC instant (one hour earlier) instead of being taken as UTC
 - fix a data race between reading and writing ``Server.protocol_parameters`` / ``Connection.protocol_parameters`` from different threads (found by ThreadSanitizer)
 - document on every callback setter which lifecycle methods may be called from within a callback (see the breaking change on **Server.stop()** / **Client.stop()**)
 - fix process abort when an internal mutex was contended for more than 100 ms inside a lib60870 callback (the mutex now blocks instead of throwing)

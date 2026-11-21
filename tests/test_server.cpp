@@ -62,7 +62,7 @@ import c104
 from datetime import datetime
 def _srv_void(server: c104.Server, data: bytes) -> None:
     pass
-def _srv_clock(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     return c104.ResponseState.SUCCESS
 def _srv_unexpected(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) -> None:
     pass
@@ -1847,10 +1847,10 @@ def _srv_connect_raising(server: c104.Server, ip: str) -> bool:
 def _srv_connect_bad_return(server: c104.Server, ip: str) -> bool:
     return object()
 
-def _srv_clock_raising(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock_raising(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     raise ValueError("clock rejected")
 
-def _srv_clock_none(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock_none(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     return None
 )");
 }

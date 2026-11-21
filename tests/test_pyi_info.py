@@ -42,9 +42,11 @@ class InformationBaseTest(unittest.TestCase):
 
     def _check_base(self, info):
         self.assertIsInstance(info.is_readonly, bool)
-        self.assertIsInstance(info.processed_at, datetime.datetime)
+        # timestamps are c104.DateTime since 3.0 (value: datetime.datetime)
+        self.assertIsInstance(info.processed_at, c104.DateTime)
+        self.assertIsInstance(info.processed_at.value, datetime.datetime)
         self.assertTrue(info.recorded_at is None or
-                        isinstance(info.recorded_at, datetime.datetime))
+                        isinstance(info.recorded_at, c104.DateTime))
         self.assertIsNotNone(repr(info))
         self.assertIsNotNone(str(info))
 

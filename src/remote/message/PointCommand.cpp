@@ -52,7 +52,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_SC_TA_1: {
     auto i = std::dynamic_pointer_cast<Object::SingleCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(SingleCommandWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->isOn(), select,
         static_cast<uint8_t>(i->getQualifier()), &time));
@@ -68,7 +68,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_DC_TA_1: {
     auto i = std::dynamic_pointer_cast<Object::DoubleCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(DoubleCommandWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->getState(), select,
         static_cast<uint8_t>(i->getQualifier()), &time));
@@ -84,7 +84,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_RC_TA_1: {
     auto i = std::dynamic_pointer_cast<Object::StepCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(StepCommandWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->getStep(), select,
         static_cast<uint8_t>(i->getQualifier()), &time));
@@ -99,7 +99,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_BO_TA_1: {
     auto i = std::dynamic_pointer_cast<Object::BinaryCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         Bitstring32CommandWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getBlob().get(), &time));
@@ -115,7 +115,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_SE_TA_1: {
     auto i = std::dynamic_pointer_cast<Object::NormalizedCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         SetpointCommandNormalizedWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getTarget().get(), select,
@@ -132,7 +132,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_SE_TB_1: {
     auto i = std::dynamic_pointer_cast<Object::ScaledCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         SetpointCommandScaledWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getTarget().get(), select,
@@ -151,7 +151,7 @@ PointCommand::PointCommand(std::shared_ptr<Object::DataPoint> point,
   case C_SE_TC_1: {
     auto i = std::dynamic_pointer_cast<Object::ShortCmd>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         SetpointCommandShortWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getTarget(), select,

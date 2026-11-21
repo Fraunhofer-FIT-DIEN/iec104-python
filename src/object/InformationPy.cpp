@@ -49,15 +49,15 @@ The setter is available via point.value=xyz)def")
 
 The setter is available via point.quality=xyz)def")
       .def_property_readonly(
-          "processed_at", &Object::Information::getProcessedAt,
-          "datetime.datetime: timestamp with milliseconds of last local "
-          "information processing "
-          "(read-only)")
-      .def_property_readonly("recorded_at", &Object::Information::getRecordedAt,
-                             "datetime.datetime | None : timestamp with "
-                             "milliseconds transported with the "
-                             "value "
-                             "itself or None (read-only)")
+          "processed_at", &Object::Information::getProcessedAtDateTime,
+          "c104.DateTime: timestamp of last local information processing "
+          "(read-only)",
+          py::return_value_policy::copy)
+      .def_property_readonly(
+          "recorded_at", &Object::Information::getRecordedAtDateTime,
+          "c104.DateTime | None : timestamp transported with the value itself "
+          "including its time quality flags, or None (read-only)",
+          py::return_value_policy::copy)
       .def_property_readonly("is_readonly", &Object::Information::isReadonly,
                              "bool: test if the information is read-only")
       .def("__repr__", &Object::Information::toString);
@@ -68,7 +68,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific single point information")
       .def(
           py::init(&Object::SingleInfo::create),
-          R"def(__init__(self: c104.SingleInfo, on: bool, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.SingleInfo, on: bool, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create single information
 
@@ -78,7 +78,7 @@ on: bool
     Single status value
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -104,7 +104,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific single command information")
       .def(
           py::init(&Object::SingleCmd::create),
-          R"def(__init__(self: c104.SingleCmd, on: bool, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.SingleCmd, on: bool, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a single command
 
@@ -114,7 +114,7 @@ on: bool
     Single command value
 qualifier: c104.Qoc
     Qualifier of command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -143,7 +143,7 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific double point information")
       .def(
           py::init(&Object::DoubleInfo::create),
-          R"def(__init__(self: c104.DoubleInfo, state: c104.Double, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.DoubleInfo, state: c104.Double, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create double information
 
@@ -153,7 +153,7 @@ state: c104.Double
     Double point status value
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -180,7 +180,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific double command information")
       .def(
           py::init(&Object::DoubleCmd::create),
-          R"def(__init__(self: c104.DoubleCmd, state: c104.Double, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.DoubleCmd, state: c104.Double, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a double command
 
@@ -190,7 +190,7 @@ state: c104.Double
     Double command value
 qualifier: c104.Qoc
     Qualifier of command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -220,7 +220,7 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific step point information")
       .def(
           py::init(&Object::StepInfo::create),
-          R"def(__init__(self: c104.StepInfo, position: c104.Int7, transient: bool, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.StepInfo, position: c104.Int7, transient: bool, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create step information
 
@@ -232,7 +232,7 @@ transient: bool
     Indicator, if transformer is currently in step change procedure
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -262,7 +262,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific step command information")
       .def(
           py::init(&Object::StepCmd::create),
-          R"def(__init__(self: c104.StepCmd, direction: c104.Step, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.StepCmd, direction: c104.Step, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a step command
 
@@ -272,7 +272,7 @@ direction: c104.Step
     Step command direction value
 qualifier: c104.Qoc
     Qualifier of Command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -302,7 +302,7 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific binary point information")
       .def(
           py::init(&Object::BinaryInfo::create),
-          R"def(__init__(self: c104.BinaryInfo, blob: c104.Byte32, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.BinaryInfo, blob: c104.Byte32, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary information
 
@@ -312,7 +312,7 @@ blob: c104.Byte32
     Binary status value
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -339,7 +339,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific binary command information")
       .def(
           py::init(&Object::BinaryCmd::create),
-          R"def(__init__(self: c104.BinaryCmd, blob: c104.Byte32, recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.BinaryCmd, blob: c104.Byte32, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a binary command
 
@@ -347,7 +347,7 @@ Parameters
 ----------
 blob: c104.Byte32
     Binary command value
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -374,7 +374,7 @@ The setter is available via point.value=xyz)def")
       "information")
       .def(
           py::init(&Object::NormalizedInfo::create),
-          R"def(__init__(self: c104.NormalizedInfo, actual: c104.NormalizedFloat, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.NormalizedInfo, actual: c104.NormalizedFloat, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create normalized measurement information
 
@@ -384,7 +384,7 @@ actual: c104.NormalizedFloat
     Actual measurement value [-1.f, 1.f]
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -412,7 +412,7 @@ The setter is available via point.quality=xyz)def")
       "information")
       .def(
           py::init(&Object::NormalizedCmd::create),
-          R"def(__init__(self: c104.NormalizedCmd, target: c104.NormalizedFloat, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.NormalizedCmd, target: c104.NormalizedFloat, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a normalized set point command
 
@@ -422,7 +422,7 @@ target: c104.NormalizedFloat
     Target set-point value [-1.f, 1.f]
 qualifier: c104.UInt7
     Qualifier of set-point command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -452,7 +452,7 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific scaled measurement point information")
       .def(
           py::init(&Object::ScaledInfo::create),
-          R"def(__init__(self: c104.ScaledInfo, actual: c104.Int16, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ScaledInfo, actual: c104.Int16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create scaled measurement information
 
@@ -462,7 +462,7 @@ actual: c104.Int16
     Actual measurement value [-32768, 32767]
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -489,7 +489,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific scaled set point command information")
       .def(
           py::init(&Object::ScaledCmd::create),
-          R"def(__init__(self: c104.ScaledCmd, target: c104.Int16, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ScaledCmd, target: c104.Int16, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a scaled set point command
 
@@ -499,7 +499,7 @@ target: c104.Int16
     Target set-point value [-32768, 32767]
 qualifier: c104.UInt7
     Qualifier of set-point command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -529,7 +529,7 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific short measurement point information")
       .def(
           py::init(&Object::ShortInfo::create),
-          R"def(__init__(self: c104.ShortInfo, actual: float, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ShortInfo, actual: float, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create short measurement information
 
@@ -539,7 +539,7 @@ actual: float
     Actual measurement value in 32-bit precision
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -571,7 +571,7 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific short set point command information")
       .def(
           py::init(&Object::ShortCmd::create),
-          R"def(__init__(self: c104.ShortCmd, target: float, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ShortCmd, target: float, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a short set point command
 
@@ -581,7 +581,7 @@ target: float
     Target set-point value in 32-bit precision
 qualifier: c104.UInt7
     Qualifier of set-point command
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -617,7 +617,7 @@ The setter is available via point.value=xyz)def")
       "information point")
       .def(
           py::init(&Object::BinaryCounterInfo::create),
-          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5, quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5, quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary counter information
 
@@ -629,7 +629,7 @@ sequence: c104.UInt5
     Counter info sequence number
 quality: c104.BinaryCounterQuality
     Binary counter quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -662,7 +662,7 @@ The setter is available via point.quality=xyz)def")
       "point information")
       .def(
           py::init(&Object::ProtectionEquipmentEventInfo::create),
-          R"def(__init__(self: c104.ProtectionEventInfo, state: c104.EventState, elapsed_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ProtectionEventInfo, state: c104.EventState, elapsed_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create event information raised by protection equipment
 
@@ -674,7 +674,7 @@ elapsed_ms: c104.UInt16
     Time in milliseconds elapsed
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -708,7 +708,7 @@ The setter is available via point.quality=xyz)def")
       "events point information")
       .def(
           py::init(&Object::ProtectionEquipmentStartEventsInfo::create),
-          R"def(__init__(self: c104.ProtectionStartInfo, events: c104.StartEvents, relay_duration_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ProtectionStartInfo, events: c104.StartEvents, relay_duration_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create packed event start information raised by protection equipment
 
@@ -720,7 +720,7 @@ relay_duration_ms: c104.UInt16
     Time in milliseconds of relay duration
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -755,7 +755,7 @@ The setter is available via point.quality=xyz)def")
       "point information")
       .def(
           py::init(&Object::ProtectionEquipmentOutputCircuitInfo::create),
-          R"def(__init__(self: c104.ProtectionCircuitInfo, circuits: c104.OutputCircuits, relay_operating_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.ProtectionCircuitInfo, circuits: c104.OutputCircuits, relay_operating_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create output circuits information raised by protection equipment
 
@@ -767,7 +767,7 @@ relay_operating_ms: c104.UInt16
     Time in milliseconds of relay operation
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example
@@ -803,7 +803,7 @@ The setter is available via point.quality=xyz)def")
       "change detection")
       .def(
           py::init(&Object::StatusWithChangeDetection::create),
-          R"def(__init__(self: c104.StatusAndChanged, status: c104.PackedSingle, changed: c104.PackedSingle, quality: c104.Quality = c104.Quality(), recorded_at: datetime.datetime = None) -> None
+          R"def(__init__(self: c104.StatusAndChanged, status: c104.PackedSingle, changed: c104.PackedSingle, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create event information raised by protection equipment
 
@@ -815,7 +815,7 @@ changed: c104.PackedSingle
     Set of changed single values
 quality: c104.Quality
     Quality information
-recorded_at: datetime.datetime, optional
+recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
 Example

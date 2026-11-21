@@ -320,7 +320,7 @@ class ServerRoundTripTestCase(unittest.TestCase):
             return True
 
         def on_clock_sync(server: c104.Server, ip: str,
-                          date_time: datetime.datetime) -> c104.ResponseState:
+                          date_time: c104.DateTime) -> c104.ResponseState:
             clock_syncs.append(ip)
             return c104.ResponseState.SUCCESS
 

@@ -381,13 +381,13 @@ Example
           "callable"_a)
       .def(
           "on_clock_sync", &Server::setOnClockSyncCallback,
-          R"def(on_clock_sync(self: c104.Server, callable: collections.abc.Callable[[c104.Server, str, datetime.datetime], c104.ResponseState]) -> None
+          R"def(on_clock_sync(self: c104.Server, callable: collections.abc.Callable[[c104.Server, str, c104.DateTime], c104.ResponseState]) -> None
 
 set python callback that will be executed on incoming clock sync command
 
 Parameters
 ----------
-callable: collections.abc.Callable[[c104.Server, str, datetime.datetime], c104.ResponseState]
+callable: collections.abc.Callable[[c104.Server, str, c104.DateTime], c104.ResponseState]
     callback function reference
 
 Returns
@@ -407,8 +407,8 @@ server: c104.Server
     server instance
 ip: str
     client connection request ip
-date_time: datetime.datetime
-    clients current clock time
+date_time: c104.DateTime
+    clients current clock time (time tag of the clock synchronization command, read-only)
 
 Callable Returns
 ----------------
@@ -426,10 +426,8 @@ thread after the call returned.
 
 Example
 -------
->>> import datetime
->>>
->>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: datetime.datetime) -> c104.ResponseState:
->>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time, ip, server.ip, server.port))
+>>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+>>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time.value, ip, server.ip, server.port))
 >>>     return c104.ResponseState.SUCCESS
 >>>
 >>> my_server.on_clock_sync(callable=sv_on_clock_sync)

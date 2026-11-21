@@ -53,7 +53,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_SP_TB_1: {
     auto i = std::dynamic_pointer_cast<Object::SingleInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(SinglePointWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->isOn(),
         static_cast<uint8_t>(std::get<Quality>(i->getQuality())), &time));
@@ -71,7 +71,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_DP_TB_1: {
     auto i = std::dynamic_pointer_cast<Object::DoubleInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(DoublePointWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->getState(),
         static_cast<uint8_t>(std::get<Quality>(i->getQuality())), &time));
@@ -90,7 +90,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_ST_TB_1: {
     auto i = std::dynamic_pointer_cast<Object::StepInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(StepPositionWithCP56Time2a_create(
         nullptr, informationObjectAddress, i->getPosition().get(),
         i->isTransient(),
@@ -107,7 +107,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_BO_TB_1: {
     auto i = std::dynamic_pointer_cast<Object::BinaryInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(Bitstring32WithCP56Time2a_createEx(
         nullptr, informationObjectAddress, i->getBlob().get(),
         static_cast<uint8_t>(std::get<Quality>(i->getQuality())), &time));
@@ -125,7 +125,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_ME_TD_1: {
     auto i = std::dynamic_pointer_cast<Object::NormalizedInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         MeasuredValueNormalizedWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getActual().get(),
@@ -144,7 +144,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_ME_TE_1: {
     auto i = std::dynamic_pointer_cast<Object::ScaledInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         MeasuredValueScaledWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getActual().get(),
@@ -163,7 +163,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
   case M_ME_TF_1: {
     auto i = std::dynamic_pointer_cast<Object::ShortInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     io = reinterpret_cast<InformationObject>(
         MeasuredValueShortWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getActual(),
@@ -190,7 +190,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
     auto i = std::dynamic_pointer_cast<Object::BinaryCounterInfo>(info);
     auto q = std::get<BinaryCounterQuality>(i->getQuality());
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     sBinaryCounterReading bcr{};
     BinaryCounterReading _value = BinaryCounterReading_create(
         &bcr, i->getCounter(), i->getSequence().get(),
@@ -206,7 +206,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
     auto i =
         std::dynamic_pointer_cast<Object::ProtectionEquipmentEventInfo>(info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     sCP16Time2a elapsed{};
     CP16Time2a_setEplapsedTimeInMs(&elapsed, i->getElapsed_ms().get());
     tSingleEvent event =
@@ -223,7 +223,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
         std::dynamic_pointer_cast<Object::ProtectionEquipmentStartEventsInfo>(
             info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     sCP16Time2a elapsed{};
     CP16Time2a_setEplapsedTimeInMs(&elapsed, i->getRelayDuration_ms().get());
     io = reinterpret_cast<InformationObject>(
@@ -239,7 +239,7 @@ PointMessage::PointMessage(std::shared_ptr<Object::DataPoint> point)
         std::dynamic_pointer_cast<Object::ProtectionEquipmentOutputCircuitInfo>(
             info);
     sCP56Time2a time{};
-    from_time_point(&time, i->getRecordedAt().value_or(i->getProcessedAt()));
+    i->getReportedAt().encode(time);
     sCP16Time2a elapsed{};
     CP16Time2a_setEplapsedTimeInMs(&elapsed, i->getRelayOperating_ms().get());
     io = reinterpret_cast<InformationObject>(

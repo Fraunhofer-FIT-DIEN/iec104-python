@@ -33,9 +33,8 @@
 
 using namespace Object;
 
-Information::Information(
-    const std::optional<std::chrono::system_clock::time_point> recorded_at,
-    const bool readonly)
+Information::Information(const std::optional<Object::DateTime> recorded_at,
+                         const bool readonly)
     : recorded_at(recorded_at), readonly(readonly) {
   // Only user-provided timestamps are range checked. Read-only information is
   // decoded from a peer frame: lib60870 yields 1999-11-30 for an all-zero
@@ -44,14 +43,13 @@ Information::Information(
   // received instead and only rejected if it is ever encoded again
   // (from_time_point).
   if (recorded_at.has_value() && !readonly) {
-    Assert_CP56Time2a(recorded_at.value());
+    Assert_CP56Time2a(recorded_at->getWallClock());
   }
-  processed_at = std::chrono::system_clock::now();
+  processed_at = Object::DateTime::now();
 };
 
-Command::Command(
-    const std::optional<std::chrono::system_clock::time_point> recorded_at,
-    const bool readonly)
+Command::Command(const std::optional<Object::DateTime> recorded_at,
+                 const bool readonly)
     : Information(recorded_at, readonly){};
 
 InfoValue Information::getValueImpl() const { return std::monostate{}; }
@@ -114,19 +112,18 @@ void Information::setReadonly() {
   readonly = true;
 };
 
-void Information::setRecordedAt(
-    std::optional<std::chrono::system_clock::time_point> val) {
+void Information::setRecordedAt(std::optional<Object::DateTime> val) {
   if (readonly) {
     return;
   }
   if (val.has_value()) {
-    Assert_CP56Time2a(val.value());
+    Assert_CP56Time2a(val->getWallClock());
   }
   std::lock_guard<std::mutex> lock(mtx);
   recorded_at = val;
 }
 
-void Information::setProcessedAt(std::chrono::system_clock::time_point val) {
+void Information::setProcessedAt(Object::DateTime val) {
   std::lock_guard<std::mutex> lock(mtx);
   processed_at = val;
 }

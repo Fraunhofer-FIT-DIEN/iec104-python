@@ -101,6 +101,8 @@ PY_MODULE(m) {
 
   init_numbers(m);
 
+  init_date_time(m);
+
   init_protocol_parameters(m);
 
   init_transport_security(m);

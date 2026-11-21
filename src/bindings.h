@@ -39,6 +39,8 @@
 #include "ProtocolParameters.h"
 #include "Server.h"
 #include "module/Shutdown.h"
+#include "object/DateTime.h"
+#include "object/DateTimeCaster.h"
 #include "remote/message/Batch.h"
 
 #include <pybind11/chrono.h>
@@ -52,6 +54,7 @@
 // pybind11 needs (bases and argument types first).
 void init_enums(py::module_ &m);
 void init_numbers(py::module_ &m);
+void init_date_time(py::module_ &m);
 void init_protocol_parameters(py::module_ &m);
 void init_transport_security(py::module_ &m);
 void init_client(py::module_ &m);

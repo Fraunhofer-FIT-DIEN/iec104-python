@@ -177,6 +177,7 @@ set(c104_SOURCES
     src/module/GilState.h
     src/object/DateTime.cpp
     src/object/DateTime.h
+    src/object/DateTimeCaster.h
     src/object/Information.h
     src/object/DataPoint.h
     src/object/Station.h
@@ -212,6 +213,7 @@ set(c104_SOURCES
     src/ClientPy.cpp
     src/ServerPy.cpp
     src/remote/ConnectionPy.cpp
+    src/object/DateTimePy.cpp
     src/object/StationPy.cpp
     src/object/DataPointPy.cpp
     src/object/InformationPy.cpp

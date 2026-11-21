@@ -2,7 +2,7 @@ from __future__ import annotations
 import collections.abc
 import datetime
 import typing
-__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
+__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
 class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
@@ -103,7 +103,7 @@ class BinaryCmd(Information):
     """
     This class represents all specific binary command information
     """
-    def __init__(self, blob: Byte32, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a binary command
 
@@ -111,7 +111,7 @@ class BinaryCmd(Information):
         ----------
         blob: c104.Byte32
             Binary command value
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -139,7 +139,7 @@ class BinaryCounterInfo(Information):
     """
     This class represents all specific integrated totals of binary counter information point
     """
-    def __init__(self, counter: int, sequence: UInt5, quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, counter: int, sequence: UInt5, quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary counter information
 
@@ -151,7 +151,7 @@ class BinaryCounterInfo(Information):
             Counter info sequence number
         quality: c104.BinaryCounterQuality
             Binary counter quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -208,7 +208,7 @@ class BinaryInfo(Information):
     """
     This class represents all specific binary point information
     """
-    def __init__(self, blob: Byte32, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary information
 
@@ -218,7 +218,7 @@ class BinaryInfo(Information):
             Binary status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1185,6 +1185,98 @@ class Cot:
     @property
     def value(self) -> int:
         ...
+class DateTime:
+    """
+    This class represents a CP56Time2a time tag: an instant in time with a timezone and the IEC 60870-5 time quality flags.
+    """
+    @staticmethod
+    def now() -> DateTime:
+        """
+        current UTC time without flags
+
+        Returns
+        -------
+        c104.DateTime
+            the current time
+        """
+    def __eq__(self, other: DateTime) -> bool:
+        ...
+    def __format__(self, spec: str) -> str:
+        ...
+    def __init__(self, value: datetime.datetime, substituted: bool = False, invalid: bool = False, daylight_saving_time: bool = False) -> None:
+        """
+        create a new time tag
+
+        A naive datetime is interpreted as UTC. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
+        time part reported by its tzinfo sets daylight_saving_time. The instant never changes when the timezone changes, only the
+        wall clock that is transmitted (CP56Time2a carries local wall-clock time).
+
+        Parameters
+        ----------
+        value: datetime.datetime
+            the instant, naive values are UTC
+        substituted: bool
+            the time tag was not taken at the source but substituted by an intermediate device (RES1 bit)
+        invalid: bool
+            the clock was not synchronized, the time may be inaccurate (IV bit)
+        daylight_saving_time: bool
+            the wall clock includes summer time (SU bit)
+
+        Raises
+        ------
+        ValueError
+            the wall clock is outside the CP56Time2a range 2000..2099
+
+        Example
+        -------
+        >>> import datetime
+        >>> tag = c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True)
+        """
+    def __ne__(self, other: DateTime) -> bool:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def __str__(self) -> str:
+        ...
+    @property
+    def daylight_saving_time(self) -> bool:
+        """
+        the wall clock includes summer time (SU bit), raises ValueError if read-only
+        """
+    @daylight_saving_time.setter
+    def daylight_saving_time(self, value: bool) -> None:
+        ...
+    @property
+    def invalid(self) -> bool:
+        """
+        the time may be inaccurate (IV bit), raises ValueError if read-only
+        """
+    @invalid.setter
+    def invalid(self, value: bool) -> None:
+        ...
+    @property
+    def readonly(self) -> bool:
+        """
+        True for time tags received from a peer, they cannot be modified
+        """
+    @property
+    def substituted(self) -> bool:
+        """
+        the time tag was substituted by an intermediate device (RES1 bit), raises ValueError if read-only
+        """
+    @substituted.setter
+    def substituted(self, value: bool) -> None:
+        ...
+    @property
+    def timezone_offset(self) -> datetime.timedelta:
+        """
+        offset of the wall clock from UTC, without summer time
+        """
+    @property
+    def value(self) -> datetime.datetime:
+        """
+        the instant as timezone-aware datetime in the timezone of this time tag
+        """
 class Debug:
     """
     This enum contains all valid debug bits to interpret and manipulate debug mode.
@@ -1231,7 +1323,7 @@ class DoubleCmd(Information):
     """
     This class represents all specific double command information
     """
-    def __init__(self, state: Double, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: Double, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a double command
 
@@ -1241,7 +1333,7 @@ class DoubleCmd(Information):
             Double command value
         qualifier: c104.Qoc
             Qualifier of command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1274,7 +1366,7 @@ class DoubleInfo(Information):
     """
     This class represents all specific double point information
     """
-    def __init__(self, state: Double, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: Double, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create double information
 
@@ -1284,7 +1376,7 @@ class DoubleInfo(Information):
             Double point status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1446,9 +1538,9 @@ class Information:
         test if the information is read-only
         """
     @property
-    def processed_at(self) -> datetime.datetime:
+    def processed_at(self) -> DateTime:
         """
-        timestamp with milliseconds of last local information processing
+        timestamp of last local information processing
         """
     @property
     def quality(self) -> typing.Union[None, Quality, BinaryCounterQuality]:
@@ -1458,9 +1550,9 @@ class Information:
         The setter is available via point.quality=xyz
         """
     @property
-    def recorded_at(self) -> datetime.datetime | None:
+    def recorded_at(self) -> DateTime | None:
         """
-        timestamp with milliseconds transported with the value itself or None
+        timestamp transported with the value itself including its time quality flags, or None
         """
     @property
     def value(self) -> None | bool | Double | Step | Int7 | Int16 | int | Byte32 | NormalizedFloat | float | EventState | StartEvents | OutputCircuits | PackedSingle:
@@ -1561,7 +1653,7 @@ class NormalizedCmd(Information):
     """
     This class represents all specific normalized set point command information
     """
-    def __init__(self, target: NormalizedFloat, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: NormalizedFloat, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a normalized set point command
 
@@ -1571,7 +1663,7 @@ class NormalizedCmd(Information):
             Target set-point value [-1.f, 1.f]
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1648,7 +1740,7 @@ class NormalizedInfo(Information):
     """
     This class represents all specific normalized measurement point information
     """
-    def __init__(self, actual: NormalizedFloat, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: NormalizedFloat, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create normalized measurement information
 
@@ -1658,7 +1750,7 @@ class NormalizedInfo(Information):
             Actual measurement value [-1.f, 1.f]
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2047,9 +2139,9 @@ class Point:
         information object address
         """
     @property
-    def processed_at(self) -> datetime.datetime:
+    def processed_at(self) -> DateTime:
         """
-        timestamp with milliseconds of last local information processing
+        timestamp of last local information processing
         """
     @property
     def quality(self) -> None | Quality | BinaryCounterQuality:
@@ -2078,9 +2170,9 @@ class Point:
             new quality type does not match current quality type
         """
     @property
-    def recorded_at(self) -> datetime.datetime | None:
+    def recorded_at(self) -> DateTime | None:
         """
-        timestamp with milliseconds transported with the value itself or None
+        timestamp transported with the value itself including its time quality flags, or None
         """
     @property
     def related_io_address(self) -> int | None:
@@ -2205,7 +2297,7 @@ class ProtectionCircuitInfo(Information):
     """
     This class represents all specific protection equipment output circuit point information
     """
-    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create output circuits information raised by protection equipment
 
@@ -2217,7 +2309,7 @@ class ProtectionCircuitInfo(Information):
             Time in milliseconds of relay operation
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2252,7 +2344,7 @@ class ProtectionEventInfo(Information):
     """
     This class represents all specific protection equipment single event point information
     """
-    def __init__(self, state: EventState, elapsed_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: EventState, elapsed_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create event information raised by protection equipment
 
@@ -2264,7 +2356,7 @@ class ProtectionEventInfo(Information):
             Time in milliseconds elapsed
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2299,7 +2391,7 @@ class ProtectionStartInfo(Information):
     """
     This class represents all specific protection equipment packed start events point information
     """
-    def __init__(self, events: StartEvents, relay_duration_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, events: StartEvents, relay_duration_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create packed event start information raised by protection equipment
 
@@ -2311,7 +2403,7 @@ class ProtectionStartInfo(Information):
             Time in milliseconds of relay duration
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2605,7 +2697,7 @@ class ScaledCmd(Information):
     """
     This class represents all specific scaled set point command information
     """
-    def __init__(self, target: Int16, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: Int16, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a scaled set point command
 
@@ -2615,7 +2707,7 @@ class ScaledCmd(Information):
             Target set-point value [-32768, 32767]
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2648,7 +2740,7 @@ class ScaledInfo(Information):
     """
     This class represents all specific scaled measurement point information
     """
-    def __init__(self, actual: Int16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: Int16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create scaled measurement information
 
@@ -2658,7 +2750,7 @@ class ScaledInfo(Information):
             Actual measurement value [-32768, 32767]
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2747,13 +2839,13 @@ class Server:
         -------
         >>> station_2 = my_server.get_connection(common_address=14)
         """
-    def on_clock_sync(self, callable: collections.abc.Callable[[Server, str, datetime.datetime], ResponseState]) -> None:
+    def on_clock_sync(self, callable: collections.abc.Callable[[Server, str, DateTime], ResponseState]) -> None:
         """
         set python callback that will be executed on incoming clock sync command
 
         Parameters
         ----------
-        callable: collections.abc.Callable[[c104.Server, str, datetime.datetime], c104.ResponseState]
+        callable: collections.abc.Callable[[c104.Server, str, c104.DateTime], c104.ResponseState]
             callback function reference
 
         Returns
@@ -2773,8 +2865,8 @@ class Server:
             server instance
         ip: str
             client connection request ip
-        date_time: datetime.datetime
-            clients current clock time
+        date_time: c104.DateTime
+            clients current clock time (time tag of the clock synchronization command, read-only)
 
         Callable Returns
         ----------------
@@ -2792,10 +2884,8 @@ class Server:
 
         Example
         -------
-        >>> import datetime
-        >>>
-        >>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: datetime.datetime) -> c104.ResponseState:
-        >>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time, ip, server.ip, server.port))
+        >>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+        >>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time.value, ip, server.ip, server.port))
         >>>     return c104.ResponseState.SUCCESS
         >>>
         >>> my_server.on_clock_sync(callable=sv_on_clock_sync)
@@ -3141,7 +3231,7 @@ class ShortCmd(Information):
     """
     This class represents all specific short set point command information
     """
-    def __init__(self, target: float, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: float, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a short set point command
 
@@ -3151,7 +3241,7 @@ class ShortCmd(Information):
             Target set-point value in 32-bit precision
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3188,7 +3278,7 @@ class ShortInfo(Information):
     """
     This class represents all specific short measurement point information
     """
-    def __init__(self, actual: float, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: float, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create short measurement information
 
@@ -3198,7 +3288,7 @@ class ShortInfo(Information):
             Actual measurement value in 32-bit precision
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3232,7 +3322,7 @@ class SingleCmd(Information):
     """
     This class represents all specific single command information
     """
-    def __init__(self, on: bool, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, on: bool, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a single command
 
@@ -3242,7 +3332,7 @@ class SingleCmd(Information):
             Single command value
         qualifier: c104.Qoc
             Qualifier of command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3275,7 +3365,7 @@ class SingleInfo(Information):
     """
     This class represents all specific single point information
     """
-    def __init__(self, on: bool, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, on: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create single information
 
@@ -3285,7 +3375,7 @@ class SingleInfo(Information):
             Single status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3469,7 +3559,7 @@ class StatusAndChanged(Information):
     """
     This class represents all specific packed status point information with change detection
     """
-    def __init__(self, status: PackedSingle, changed: PackedSingle, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, status: PackedSingle, changed: PackedSingle, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create event information raised by protection equipment
 
@@ -3481,7 +3571,7 @@ class StatusAndChanged(Information):
             Set of changed single values
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3531,7 +3621,7 @@ class StepCmd(Information):
     """
     This class represents all specific step command information
     """
-    def __init__(self, direction: Step, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, direction: Step, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a step command
 
@@ -3541,7 +3631,7 @@ class StepCmd(Information):
             Step command direction value
         qualifier: c104.Qoc
             Qualifier of Command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3574,7 +3664,7 @@ class StepInfo(Information):
     """
     This class represents all specific step point information
     """
-    def __init__(self, position: Int7, transient: bool, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, position: Int7, transient: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create step information
 
@@ -3586,7 +3676,7 @@ class StepInfo(Information):
             Indicator, if transformer is currently in step change procedure
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example

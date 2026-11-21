@@ -54,5 +54,6 @@ Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples fo
 
    install
    changelog
+   migrate_v3
    python/index
    core/index

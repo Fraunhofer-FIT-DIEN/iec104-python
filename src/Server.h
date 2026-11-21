@@ -33,6 +33,7 @@
 #define C104_SERVER_H
 
 #include "ProtocolParameters.h"
+#include "object/DateTime.h"
 #include "remote/Helper.h"
 #include "types.h"
 
@@ -380,7 +381,7 @@ public:
    *         - RESPONSE_STATE_NONE: No specific response was generated.
    */
   CommandResponseState onClockSync(std::string _ip,
-                                   std::chrono::system_clock::time_point time);
+                                   const Object::DateTime &time);
 
   /**
    * @brief set python callback that will be executed on unexpected incoming
@@ -870,7 +871,7 @@ private:
   /// @brief python callback function pointer
   Module::Callback<CommandResponseState> py_onClockSync{
       "Server.on_clock_sync", "(server: c104.Server, ip: str, date_time: "
-                              "datetime.datetime) -> c104.ResponseState"};
+                              "c104.DateTime) -> c104.ResponseState"};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onUnexpectedMessage{

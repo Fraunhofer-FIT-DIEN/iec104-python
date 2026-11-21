@@ -133,7 +133,7 @@ class PointServerTestCase(unittest.TestCase):
         self.assertEqual(p.io_address, 11)
         self.assertEqual(p.type, c104.Type.M_ME_NC_1)
         self.assertIs(p.station, self.station)
-        self.assertIsInstance(p.processed_at, datetime.datetime)
+        self.assertIsInstance(p.processed_at, c104.DateTime)
         self.assertIsNone(p.recorded_at)
         self.assertIsNone(p.selected_by)
         self.assertEqual(p.timer_ms, 0)

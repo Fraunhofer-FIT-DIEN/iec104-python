@@ -73,11 +73,13 @@ public:
    * @throws std::invalid_argument if offset is outside +-MAX_OFFSET or the
    * wall clock cannot be represented as CP56Time2a (years 2000..2099)
    */
-  explicit DateTime(std::chrono::system_clock::time_point instant =
-                        std::chrono::system_clock::now(),
-                    bool substituted = false, bool invalid = false,
-                    bool daylightSavingTime = false,
-                    std::chrono::seconds offset = std::chrono::seconds(0));
+  // implicit: a time_point is accepted wherever a DateTime is expected (no
+  // flags, offset 0, range checked)
+  DateTime(std::chrono::system_clock::time_point instant =
+               std::chrono::system_clock::now(),
+           bool substituted = false, bool invalid = false,
+           bool daylightSavingTime = false,
+           std::chrono::seconds offset = std::chrono::seconds(0));
 
   /**
    * @brief Decode a CP56Time2a value without range check, offset 0

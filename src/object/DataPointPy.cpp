@@ -95,17 +95,21 @@ void init_data_point(py::module_ &m) {
           "point.info.quality)",
           py::return_value_policy::copy)
       .def_property_readonly(
-          "processed_at", &Object::DataPoint::getProcessedAt,
-          "datetime.datetime : timestamp with milliseconds of last local "
-          "information processing "
+          "processed_at",
+          [](const Object::DataPoint &self) {
+            return self.getInfo()->getProcessedAtDateTime();
+          },
+          "c104.DateTime : timestamp of last local information processing "
           "(read-only)",
           py::return_value_policy::copy)
-      .def_property_readonly("recorded_at", &Object::DataPoint::getRecordedAt,
-                             "datetime.datetime | None : timestamp with "
-                             "milliseconds transported with the "
-                             "value "
-                             "itself or None (read-only)",
-                             py::return_value_policy::copy)
+      .def_property_readonly(
+          "recorded_at",
+          [](const Object::DataPoint &self) {
+            return self.getInfo()->getRecordedAtDateTime();
+          },
+          "c104.DateTime | None : timestamp transported with the value itself "
+          "including its time quality flags, or None (read-only)",
+          py::return_value_policy::copy)
       .def(
           "on_receive", &Object::DataPoint::setOnReceiveCallback,
           R"def(on_receive(self: c104.Point, callable: collections.abc.Callable[[c104.Point, c104.Information, c104.IncomingMessage], c104.ResponseState]) -> None

@@ -1613,3 +1613,99 @@ TEST_CASE("A2: counter quality flags map to the BCR bits of IEC 60870-5-101",
     REQUIRE((bcr->encodedValue[4] & 0xe0) == c.bit);
   }
 }
+
+TEST_CASE("B2: CP56Time2a flags survive decode and encode",
+          "[remote::message::incoming][remote::message::pointmessage]") {
+  // IEC 60870-5-101 7.2.6.18: IV, SU and RES1 (substituted) belong to the
+  // time tag. They used to be dropped on decode and written as 0 on encode.
+  using namespace std::chrono_literals;
+  const auto instant = std::chrono::system_clock::time_point(
+      std::chrono::milliseconds(1711111111000));
+  sCP56Time2a flagged{};
+  CP56Time2a_createFromMsTimestamp(&flagged, 1711111111000);
+  CP56Time2a_setInvalid(&flagged, true);
+  CP56Time2a_setSubstituted(&flagged, true);
+  CP56Time2a_setSummerTime(&flagged, true);
+
+  auto requireFlags = [](const std::shared_ptr<Object::Information> &info) {
+    REQUIRE(info != nullptr);
+    REQUIRE(info->isReadonly());
+    const auto dt = info->getRecordedAtDateTime();
+    REQUIRE(dt.has_value());
+    REQUIRE(dt->isInvalid());
+    REQUIRE(dt->isSubstituted());
+    REQUIRE(dt->isDaylightSavingTime());
+    REQUIRE(dt->isReadonly());
+  };
+
+  SECTION("decode: one type of every time-tagged family") {
+    auto sp = makeIncoming(M_SP_TB_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      return (InformationObject)SinglePointWithCP56Time2a_create(
+          nullptr, 1, true, IEC60870_QUALITY_GOOD, &flagged);
+    });
+    sp->first();
+    requireFlags(sp->getInfo());
+
+    auto me = makeIncoming(M_ME_TF_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      return (InformationObject)MeasuredValueShortWithCP56Time2a_create(
+          nullptr, 1, 1.5f, IEC60870_QUALITY_GOOD, &flagged);
+    });
+    me->first();
+    requireFlags(me->getInfo());
+
+    auto it = makeIncoming(M_IT_TB_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      BinaryCounterReading bcr =
+          BinaryCounterReading_create(nullptr, 5, 1, false, false, false);
+      auto io = (InformationObject)IntegratedTotalsWithCP56Time2a_create(
+          nullptr, 1, bcr, &flagged);
+      BinaryCounterReading_destroy(bcr);
+      return io;
+    });
+    it->first();
+    requireFlags(it->getInfo());
+
+    auto ep = makeIncoming(M_EP_TD_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      sCP16Time2a elapsed{};
+      CP16Time2a_setEplapsedTimeInMs(&elapsed, 50);
+      tSingleEvent event{0b00000001};
+      return (InformationObject)EventOfProtectionEquipmentWithCP56Time2a_create(
+          nullptr, 1, &event, &elapsed, &flagged);
+    });
+    ep->first();
+    requireFlags(ep->getInfo());
+
+    auto sc = makeIncoming(C_SC_TA_1, 1, CS101_COT_ACTIVATION, 1, [&] {
+      return (InformationObject)SingleCommandWithCP56Time2a_create(
+          nullptr, 1, true, false, 0, &flagged);
+    });
+    sc->first();
+    requireFlags(sc->getInfo());
+    // SU: the wall clock on the wire is one hour ahead of the UTC instant
+    REQUIRE(sc->getInfo()->getRecordedAt().value() == instant - 1h);
+  }
+
+  SECTION("encode: monitor direction and command direction") {
+    const Object::DateTime tag(instant, true, true, true);
+
+    auto sp = makeAttachedPoint(M_SP_TB_1, 10, 401);
+    sp->setInfo(Object::SingleInfo::create(true, Quality::None, tag));
+    auto msg = PointMessage::create(sp);
+    auto tm = SinglePointWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SinglePointWithCP56Time2a>(
+            msg->getInformationObject()));
+    REQUIRE(CP56Time2a_isInvalid(tm));
+    REQUIRE(CP56Time2a_isSubstituted(tm));
+    REQUIRE(CP56Time2a_isSummerTime(tm));
+
+    auto sc = makeAttachedPoint(C_SC_TA_1, 10, 402);
+    sc->setInfo(
+        Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, tag));
+    auto cmd = PointCommand::create(sc);
+    auto ct = SingleCommandWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SingleCommandWithCP56Time2a>(
+            cmd->getInformationObject()));
+    REQUIRE(CP56Time2a_isInvalid(ct));
+    REQUIRE(CP56Time2a_isSubstituted(ct));
+    REQUIRE(CP56Time2a_isSummerTime(ct));
+  }
+}
