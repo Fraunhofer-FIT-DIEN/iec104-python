@@ -33,86 +33,151 @@
 #define C104_OBJECT_DATETIME_H
 
 #include <chrono>
+#include <string>
+
 #include <iec60870_common.h>
 
+namespace Object {
+
+/**
+ * @brief Value type for a CP56Time2a time tag (IEC 60870-5-101 7.2.6.18)
+ *
+ * A DateTime holds the UTC instant of an event plus the information needed to
+ * express it as a CP56Time2a wall-clock value: a timezone offset, the summer
+ * time (SU) flag and the quality flags invalid (IV) and substituted (RES1).
+ *
+ * Model (V3-INTEGRATION-PLAN.md DEC-1):
+ * - the instant is always UTC and never changes when the timezone changes;
+ * - the wall clock on the wire is `instant + offset + (dst ? 1 h : 0)`, so a
+ *   time tag with SU set shows the same instant as one with SU reset and a
+ *   value one hour earlier;
+ * - read-only values (decoded from a peer) reject every mutation.
+ *
+ * The class is a plain copyable value without internal locking: an owning
+ * Information object protects it and hands out copies. Copy and assignment
+ * keep every field, including the read-only flag.
+ */
 class DateTime {
 public:
-  explicit DateTime(std::chrono::system_clock::time_point t =
-                        std::chrono::system_clock::now());
+  /// @brief smallest and largest timezone offset accepted (one day)
+  static constexpr std::chrono::seconds MAX_OFFSET{86400};
 
-  explicit DateTime(CP56Time2a t);
+  /**
+   * @brief Create a value for an instant
+   * @param instant UTC instant
+   * @param substituted RES1 flag: time tag was substituted by an intermediate
+   * device or the module (not taken at the source)
+   * @param invalid IV flag: time is not synchronized / not accurate
+   * @param daylightSavingTime SU flag: the wall clock includes summer time
+   * @param offset timezone offset of the wall clock, without summer time
+   * @throws std::invalid_argument if offset is outside +-MAX_OFFSET or the
+   * wall clock cannot be represented as CP56Time2a (years 2000..2099)
+   */
+  explicit DateTime(std::chrono::system_clock::time_point instant =
+                        std::chrono::system_clock::now(),
+                    bool substituted = false, bool invalid = false,
+                    bool daylightSavingTime = false,
+                    std::chrono::seconds offset = std::chrono::seconds(0));
+
+  /**
+   * @brief Decode a CP56Time2a value without range check, offset 0
+   * @deprecated kept for existing callers, use fromCP56Time2a()
+   */
+  explicit DateTime(CP56Time2a time);
+
+  /**
+   * @brief Decode a CP56Time2a wall-clock value
+   * @param time encoded value
+   * @param offset timezone offset the sender used, without summer time
+   * @param readonly mark the result read-only (peer data)
+   * @return the decoded value; the year is not range checked (peer data must
+   * not be rejected for a bad time tag, SECURITY.md L14)
+   */
+  [[nodiscard]] static DateTime
+  fromCP56Time2a(const sCP56Time2a &time,
+                 std::chrono::seconds offset = std::chrono::seconds(0),
+                 bool readonly = false);
+
+  /// @brief current UTC instant, no flags, offset 0
+  [[nodiscard]] static DateTime now();
 
   [[nodiscard]] std::chrono::system_clock::time_point getTime() const {
     return time;
+  }
+
+  [[nodiscard]] std::chrono::seconds getTimeZoneOffset() const {
+    return offset;
   }
 
   [[nodiscard]] bool isSubstituted() const { return substituted; }
 
   [[nodiscard]] bool isInvalid() const { return invalid; }
 
-  [[nodiscard]] bool isSummertime() const { return summertime; }
+  [[nodiscard]] bool isDaylightSavingTime() const { return dst; }
 
-protected:
-  std::chrono::system_clock::time_point time;
-  bool substituted;
-  bool invalid;
-  bool summertime;
-  /*
+  /// @deprecated alias of isDaylightSavingTime()
+  [[nodiscard]] bool isSummertime() const { return dst; }
 
-   month
-   get: >encodedValue[5] & 0x0f
-   set: encodedValue[5] = (uint8_t) ((encodedValue[5] & 0xf0) + (value & 0x0f))
+  [[nodiscard]] bool isReadonly() const { return readonly; }
 
+  /// @throws std::logic_error if read-only
+  void setSubstituted(bool value);
 
+  /// @throws std::logic_error if read-only
+  void setInvalid(bool value);
 
-   encodedValue[0] + (encodedValue[1] << 8)
-   -> SECOND in ms:
+  /// @throws std::logic_error if read-only
+  void setDaylightSavingTime(bool value);
 
-   encodedValue[2]
-   -> MINUTE lower 6 bits
-   -> Bit(6) = Substituted-Flag
-   -> Bit(7) = Invalid-Flag
-
-   encodedValue[3]
-   -> HOUR lower 5 bits
-   -> Bit(5) = ???
-   -> Bit(6) = ???
-   -> Bit(7) = SummerTime-Flag
-
-   encodedValue[4]
-   -> DAY-of-Month lower 5 bits
-   -> Day-of-Week upper 3 bits (0=unused, 1=monday ... 7=sunday)
-
-   encodedValue[5]
-   -> MONTH lower 4 bits
-   -> ??? upper 4 bits
-
-   encodedValue[6]
-   -> YEAR lower 7 bits
-   -> Bit(7) = ???
-
-   century?te
-
-   Das Bit RES1 darf in Überwachungsrichtung benutzt werden, um anzugeben, ob
-  dem INFORMATIONSOBJEKT die Zeitmarke beim Empfang durch die
-  Fernwirkeinrichtung einer Unterstation (RTU) angehängt wurde (Echt- zeit) oder
-  die Zeitmarke durch Zwischeneinrichtungen wie Konzentratorstationen oder durch
-  die Zentral- station selbst ersetzt wurde (Ersatzzeit).
-
-  add to docs
-       „Das Bit SU für die Sommerzeit darf wahlweise benutzt werden, dies wird
-  aber nicht empfohlen. Eine Zeitmarke mit ge- setzter SU-Markierung zeigt
-  denselben Zeitwert wie eine Zeitmarke mit rückgesetzter SU-Markierung und
-  Anzeige eines um genau eine Stunde früheren Zeitwerts. Dies kann hilfreich
-  sein, um INFORMATIONSOBJEKTEN, die während der ersten Stunde nach der
-  Umstellung von Sommerzeit auf Normalzeit erzeugt werden, die korrekte Stunde
-  anzuzeigen.“
-
-   add to docs
-      Bei Systemen, die Zeitgrenzen überschreiten, wird für alle Zeitmarken die
-  Übernahme von UTC empfohlen.
-
+  /**
+   * @brief Express the same instant in another timezone
+   * @throws std::logic_error if read-only
+   * @throws std::invalid_argument if offset is outside +-MAX_OFFSET
    */
+  void setTimeZone(std::chrono::seconds offset, bool daylightSavingTime);
+
+  /// @brief mark the value read-only (cannot be undone)
+  void setReadonly() { readonly = true; }
+
+  /// @brief the wall clock shown on the wire, as a UTC-based time point
+  [[nodiscard]] std::chrono::system_clock::time_point getWallClock() const;
+
+  /**
+   * @brief Encode as CP56Time2a
+   * @param out target
+   * @param dayOfWeek fill the day-of-week field (else 0 = not used)
+   * @param summerBit write the SU flag; when false the SU bit is 0 and summer
+   * time is only part of the wall clock
+   * @throws std::invalid_argument if the wall clock is outside 2000..2099
+   */
+  void encode(sCP56Time2a &out, bool dayOfWeek = false,
+              bool summerBit = true) const;
+
+  /// @brief ISO 8601 wall clock with offset and flags, for repr and logs
+  [[nodiscard]] std::string toString() const;
+
+  /// @brief same instant and same flags (the offset is not compared)
+  bool operator==(const DateTime &other) const;
+  bool operator!=(const DateTime &other) const { return !(*this == other); }
+
+private:
+  /// @brief tag for the unchecked constructor used by decoding
+  struct Unchecked {};
+  explicit DateTime(Unchecked) {}
+
+  void assertWritable() const;
+
+  std::chrono::system_clock::time_point time;
+  std::chrono::seconds offset{0};
+  bool substituted{false};
+  bool invalid{false};
+  bool dst{false};
+  bool readonly{false};
 };
+
+} // namespace Object
+
+/// @brief compatibility alias for code that used the global name
+using DateTime = Object::DateTime;
 
 #endif // C104_OBJECT_DATETIME_H

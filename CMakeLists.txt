@@ -259,6 +259,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_security_low.cpp
     tests/test_security_reaudit.cpp
     tests/test_gil_state.cpp
+    tests/test_object_datetime.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)

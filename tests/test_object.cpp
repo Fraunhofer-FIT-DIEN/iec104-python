@@ -1013,9 +1013,14 @@ TEST_CASE("DateTime: default + time_point constructor", "[object::datetime]") {
   REQUIRE(dt.isSummertime() == false);
 
   auto tp = std::chrono::system_clock::time_point(
-      std::chrono::milliseconds(1234567890));
+      std::chrono::milliseconds(1680517666000));
   ::DateTime dt2(tp);
   REQUIRE(dt2.getTime() == tp);
+
+  // B1: user values must be representable as CP56Time2a (2000..2099)
+  auto tp1970 = std::chrono::system_clock::time_point(
+      std::chrono::milliseconds(1234567890));
+  REQUIRE_THROWS_AS(::DateTime(tp1970), std::invalid_argument);
 }
 
 TEST_CASE("DateTime: CP56Time2a constructor", "[object::datetime]") {
