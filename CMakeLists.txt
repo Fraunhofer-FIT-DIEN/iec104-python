@@ -199,6 +199,19 @@ set(c104_SOURCES
     src/object/Information.cpp
     src/object/DataPoint.cpp
     src/object/Station.cpp
+    src/bindings.h
+    src/enumsPy.cpp
+    src/numbersPy.cpp
+    src/ProtocolParametersPy.cpp
+    src/remote/TransportSecurityPy.cpp
+    src/ClientPy.cpp
+    src/ServerPy.cpp
+    src/remote/ConnectionPy.cpp
+    src/object/StationPy.cpp
+    src/object/DataPointPy.cpp
+    src/object/InformationPy.cpp
+    src/remote/message/IncomingMessagePy.cpp
+    src/remote/message/BatchPy.cpp
     src/python.cpp)
 
 pybind11_add_module(_c104 MODULE OPT_SIZE ${c104_SOURCES})
