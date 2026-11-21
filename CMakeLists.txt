@@ -156,6 +156,10 @@ include_directories(
 
 set(c104_SOURCES
     src/numbers.h
+    src/bitflag.h
+    src/constants.h
+    src/debug.h
+    src/debug.cpp
     src/enums.h
     src/enums.cpp
     src/types.cpp
@@ -167,6 +171,7 @@ set(c104_SOURCES
     src/module/ScopedGilRelease.h
     src/module/ThreadOwner.h
     src/module/Shutdown.h
+    src/module/Tuple.h
     src/module/TaskLimiter.h
     src/module/GilAwareMutex.h
     src/module/GilState.h

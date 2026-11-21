@@ -56,74 +56,10 @@
 #include <variant>
 #include <vector>
 
+#include "constants.h"
+#include "debug.h"
 #include "enums.h"
 #include "numbers.h"
-
-#define DEBUG_PRINT_CONDITION(X, Y, Z)                                         \
-  ((X) ? printDebugMessage((Y), (Z)) : (void)0)
-#define DEBUG_PRINT(mode, Y)                                                   \
-  (::test(GLOBAL_DEBUG_MODE.load(), mode) ? printDebugMessage(mode, (Y))       \
-                                          : (void)0)
-#define DEBUG_TEST(mode) ::test(GLOBAL_DEBUG_MODE.load(), mode)
-#define DEBUG_ANY(mode) ::any_of(GLOBAL_DEBUG_MODE.load(), mode)
-
-#define MICRO_SEC_STR u8" \xc2\xb5s"
-#define DIFF_MS(begin, end)                                                    \
-  std::chrono::duration_cast<std::chrono::microseconds>((end) - (begin)).count()
-#define TICTOC(begin, end)                                                     \
-  (std::to_string(DIFF_MS(begin, end)) +                                       \
-   std::string(reinterpret_cast<const char *>(MICRO_SEC_STR)))
-#define TICTOCNOW(begin) TICTOC(begin, std::chrono::steady_clock::now())
-#define MAX_INFORMATION_OBJECT_ADDRESS 16777215
-#define UNDEFINED_INFORMATION_OBJECT_ADDRESS 16777216
-
-/**
- * @brief Global atomic variable storing the current debug mode configuration.
- *
- * This variable is used to manage and track the enabled debug settings across
- * the system. It is represented as a value from the Debug enum, supporting
- * bitwise operations for managing multiple debug modes simultaneously.
- *
- * The initial value is set to Debug::None, indicating that no debug mode
- * is enabled. This value can be modified using helper functions such as
- * setDebug, enableDebug, and disableDebug.
- *
- * Thread-safe operations on this variable ensure consistent behavior in
- * concurrent environments.
- */
-extern std::atomic<Debug> GLOBAL_DEBUG_MODE;
-
-/**
- * @brief Sets the global debug mode configuration.
- * @param mode The debug mode to be set, represented as a value of the Debug
- * enum.
- */
-void setDebug(Debug mode);
-
-/**
- * @brief Retrieves the current global debug mode configuration.
- * @return The current debug mode as a value of the Debug enum.
- */
-Debug getDebug();
-
-/**
- * @brief Enables the specified debug mode in the global debug configuration.
- * @param mode Debug mode to be enabled.
- */
-void enableDebug(Debug mode);
-
-/**
- * @brief Disables the specified debug mode in the global debug configuration.
- * @param mode Debug mode to be disabled.
- */
-void disableDebug(Debug mode);
-
-/**
- * @brief Prints a debug message if the specified debug mode is enabled.
- * @param mode Debug mode to check against the global debug mode.
- * @param message The message to be printed if the debug mode is enabled.
- */
-void printDebugMessage(Debug mode, const std::string &message);
 
 /**
  * @brief Validate and convert an ip address from string to in_addr struct
