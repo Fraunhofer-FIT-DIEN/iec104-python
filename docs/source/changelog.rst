@@ -1,7 +1,7 @@
 Change log
 ==========
 
-v2.3.0
+v3.0.0
 -------
 
 Features
