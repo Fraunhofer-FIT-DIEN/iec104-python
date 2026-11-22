@@ -838,6 +838,7 @@
     "__repr__": "callable:e3b0c44298fc1c14",
     "__str__": "callable:4b7758c20338cd49",
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
+    "cancel_selection": "callable:d96dde342e051ce9",
     "command_mode": "property:60c9505f9c8f71a6",
     "freeze": "callable:aee421dacdf84b7d",
     "groups": "property:834649fa7fd0e052",

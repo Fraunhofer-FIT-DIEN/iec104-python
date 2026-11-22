@@ -61,6 +61,7 @@
 #include "remote/Connection.h"
 #include "remote/Helper.h"
 #include "remote/TransportSecurity.h"
+#include "remote/message/OutgoingMessage.h"
 #include "types.h"
 
 #include <cs104_connection.h>
@@ -1516,4 +1517,61 @@ TEST_CASE("D6: activation termination of executed commands",
     CS104_Connection_destroy(con);
   }
   server->stop();
+}
+
+TEST_CASE("D7: client-side selection cancel", "[loopback][client][command]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26218;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto svCmd = server->addStation(5)->addPoint(1, C_SC_NA_1);
+  svCmd->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  REQUIRE_NOTHROW(server->start());
+
+  auto client = Client::create(50, 3000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_NONE);
+  auto point = conn->addStation(5)->addPoint(1, C_SC_NA_1);
+  point->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  auto other = Client::create(50, 3000);
+  auto otherConn = other->addConnection("127.0.0.1", port, INIT_NONE);
+  auto otherPoint = otherConn->addStation(5)->addPoint(1, C_SC_NA_1);
+  otherPoint->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  client->start();
+  other->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN; }, 8000));
+  REQUIRE(waitUntil([&]() { return otherConn->getState() == OPEN; }, 8000));
+
+  const auto select = [](const std::shared_ptr<Remote::Connection> &c,
+                         const std::shared_ptr<Object::DataPoint> &p) {
+    return c->command(Remote::Message::OutgoingMessage::create(p, true));
+  };
+  const auto execute = [](const std::shared_ptr<Remote::Connection> &c,
+                          const std::shared_ptr<Object::DataPoint> &p) {
+    return c->command(Remote::Message::OutgoingMessage::create(p, false), true,
+                      COMMAND_AWAIT_CON_TERM);
+  };
+
+  // select, cancel, the execute is refused
+  REQUIRE(select(conn, point));
+  REQUIRE(point->cancelSelection());
+  REQUIRE_FALSE(execute(conn, point));
+
+  // cancel without selection
+  REQUIRE_FALSE(point->cancelSelection());
+
+  // another master cannot cancel, the owner can still execute
+  REQUIRE(select(otherConn, otherPoint));
+  REQUIRE_FALSE(point->cancelSelection());
+  REQUIRE(execute(otherConn, otherPoint));
+
+  // only select-and-execute command points, only client side
+  point->setCommandMode(DIRECT_COMMAND);
+  REQUIRE_THROWS_AS(point->cancelSelection(), std::invalid_argument);
+  REQUIRE_THROWS_AS(svCmd->cancelSelection(), std::invalid_argument);
+  auto measured = conn->getStation(5)->addPoint(2, M_SP_NA_1);
+  REQUIRE_THROWS_AS(measured->cancelSelection(), std::invalid_argument);
+
+  REQUIRE_NOTHROW(client->stop());
+  REQUIRE_NOTHROW(other->stop());
+  REQUIRE_NOTHROW(server->stop());
 }

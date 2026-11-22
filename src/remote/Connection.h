@@ -456,6 +456,15 @@ public:
                  std::optional<Object::DateTime> dateTime = std::nullopt);
 
   /**
+   * @brief cancel the selection of a select-and-execute command point
+   * (DEACTIVATION, waits for DEACT_CON, V3 plan D7)
+   * @param point client command point in select-and-execute mode
+   * @return true if the server confirmed the cancel positively
+   * @throws std::invalid_argument for other points
+   */
+  bool cancelSelection(std::shared_ptr<Object::DataPoint> point);
+
+  /**
    * @brief send reset process command (C_RP_NA_1, V3 plan DEC-13)
    * @param commonAddress station address
    * @param qualifier kind of reset

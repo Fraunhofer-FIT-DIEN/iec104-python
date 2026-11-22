@@ -965,6 +965,13 @@ void Connection::setCommandSuccess(
                                            ? COMMAND_SUCCESS
                                            : COMMAND_FAILURE;
           break;
+        case COMMAND_AWAIT_DEACT_CON:
+          // a selection cancel is answered by DEACT_CON only (101 7.4.7)
+          expectedResponseMap[cmdId] =
+              (message->getCauseOfTransmission() == CS101_COT_DEACTIVATION_CON)
+                  ? COMMAND_SUCCESS
+                  : COMMAND_FAILURE;
+          break;
         case COMMAND_AWAIT_REQUEST:
           // A read is answered by the object with COT=REQUEST (success) or by
           // the mirrored request with P/N=1 and COT 44..47 (failure, handled
@@ -1523,6 +1530,19 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
   }
   return command(std::move(message), true,
                  awaitTermination ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
+}
+
+bool Connection::cancelSelection(std::shared_ptr<Object::DataPoint> point) {
+  if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND ||
+      point->getCommandMode() != SELECT_AND_EXECUTE_COMMAND) {
+    throw std::invalid_argument("Only command points in SELECT_AND_EXECUTE "
+                                "mode have a selection to cancel");
+  }
+  // the S/E bit is meaningless in DEACT frames (101 7.4.7); the message
+  // encodes a private copy of the point's information
+  auto message = Message::OutgoingMessage::create(point, false);
+  message->setCauseOfTransmission(CS101_COT_DEACTIVATION);
+  return command(std::move(message), true, COMMAND_AWAIT_DEACT_CON);
 }
 
 bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,

@@ -453,6 +453,28 @@ Example
 )def",
           "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
           "strict"_a = true, py::return_value_policy::copy)
+      .def("cancel_selection", &Object::DataPoint::cancelSelection,
+           R"def(cancel_selection(self: c104.Point) -> bool
+
+cancel the selection of a client command point in SELECT_AND_EXECUTE mode: send the command with cause DEACTIVATION and wait for the DEACTIVATION_CON (IEC 60870-5-101 7.4.7)
+
+A server answers positively only if this connection holds a valid selection of the point; the selected command can then no longer be executed.
+
+Returns
+-------
+bool
+    True if the server confirmed the cancel positively, False otherwise (no selection, foreign or expired selection, timeout)
+
+Raises
+------
+ValueError
+    the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
+
+Example
+-------
+>>> cl_single_command_point.cancel_selection()
+)def",
+           py::return_value_policy::copy)
       .def("freeze", &Object::DataPoint::freeze,
            R"def(freeze(self: c104.Point, reset: bool = False) -> None
 

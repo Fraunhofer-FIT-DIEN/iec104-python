@@ -324,7 +324,8 @@ enum CommandProcessState {
   COMMAND_AWAIT_CON,
   COMMAND_AWAIT_TERM,
   COMMAND_AWAIT_CON_TERM,
-  COMMAND_AWAIT_REQUEST
+  COMMAND_AWAIT_REQUEST,
+  COMMAND_AWAIT_DEACT_CON
 };
 std::string CommandProcessState_toString(const CommandProcessState &state);
 

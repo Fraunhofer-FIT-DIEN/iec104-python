@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Point.cancel_selection()** cancels the selection of a client command point in select-and-execute mode (DEACTIVATION, waits for DEACTIVATION_CON, IEC 60870-5-101 7.4.7)
 - **Server.send_activation_termination**, **Server.setpoint_activation_termination**, **Server.bitstring_activation_termination** select which executed commands get an activation termination; **Connection.await_activation_termination** (default False as in v2), **await_setpoint_termination** and **await_bitstring_termination** select which commands wait for it
 - Reset process (C_RP_NA_1, IEC 60870-5-104 7.1): **Connection.reset_process()** with **c104.Qrp** and **Server.on_reset_process**; after a positive confirmation of a general reset the server closes the requesting connection and sends an end of initialization (``c104.Coi.REMOTE_RESET``) for the reset stations on the next started connection
 - **Point.freeze()** freezes a server-sided counter locally and **Point.transmit_on_freeze** sends the frozen reading with cause SPONTANEOUS after every freeze, local or by command (IEC 60870-5-101 7.4.8 modes A and D); the time tag of a frozen reading is the time of the freeze

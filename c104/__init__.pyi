@@ -2000,6 +2000,26 @@ class Point:
     """
     This class represents command and measurement data point of a station and provides access to structured properties of points
     """
+    def cancel_selection(self) -> bool:
+        """
+        cancel the selection of a client command point in SELECT_AND_EXECUTE mode: send the command with cause DEACTIVATION and wait for the DEACTIVATION_CON (IEC 60870-5-101 7.4.7)
+
+        A server answers positively only if this connection holds a valid selection of the point; the selected command can then no longer be executed.
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the cancel positively, False otherwise (no selection, foreign or expired selection, timeout)
+
+        Raises
+        ------
+        ValueError
+            the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
+
+        Example
+        -------
+        >>> cl_single_command_point.cancel_selection()
+        """
     def freeze(self, reset: bool = False) -> None:
         """
         freeze a server-sided counter point locally: copy the running value to the frozen reading, which is transmitted from now on in counter interrogation responses and reports (IEC 60870-5-101 7.4.8)

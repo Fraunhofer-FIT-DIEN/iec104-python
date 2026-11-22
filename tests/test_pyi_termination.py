@@ -1,4 +1,4 @@
-"""Activation termination options of server and client (ticket D6 of the v3 plan)."""
+"""Activation termination options of server and client (tickets D6 and D7 of the v3 plan)."""
 
 import time
 import unittest
@@ -78,6 +78,12 @@ class TerminationLoopbackTest(unittest.TestCase):
 
     def test_select_and_execute_waits_for_termination(self):
         self.assertTrue(self.sbo.transmit(cause=c104.Cot.ACTIVATION))
+
+    def test_cancel_selection(self):
+        # D7: without a selection the server answers with a negative DEACT_CON
+        self.assertFalse(self.sbo.cancel_selection())
+        with self.assertRaises(ValueError):
+            self.single.cancel_selection()
 
 
 if __name__ == "__main__":

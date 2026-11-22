@@ -328,6 +328,14 @@ public:
    */
   void freeze(bool reset);
 
+  /**
+   * @brief cancel the selection of this client command point (D7)
+   * @return true if the server confirmed the cancel positively
+   * @throws std::invalid_argument for server-sided points, points other than
+   * select-and-execute command points or a deleted connection
+   */
+  bool cancelSelection();
+
   /// @brief test if a freeze transmits the frozen reading (D4)
   bool isTransmitOnFreeze() const;
 

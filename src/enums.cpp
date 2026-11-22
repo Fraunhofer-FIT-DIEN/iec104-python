@@ -474,6 +474,8 @@ std::string CommandProcessState_toString(const CommandProcessState &state) {
     return "COMMAND_AWAIT_CON_TERM";
   case CommandProcessState::COMMAND_AWAIT_REQUEST:
     return "COMMAND_AWAIT_REQUEST";
+  case CommandProcessState::COMMAND_AWAIT_DEACT_CON:
+    return "COMMAND_AWAIT_DEACT_CON";
   default:
     return "UNKNOWN";
   }

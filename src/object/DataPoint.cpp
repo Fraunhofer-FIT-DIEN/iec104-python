@@ -268,6 +268,21 @@ void DataPoint::freeze(const bool reset) {
   }
 }
 
+bool DataPoint::cancelSelection() {
+  auto _station = getStation();
+  if (!_station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  if (_station->isLocal()) {
+    throw std::invalid_argument("Cannot cancel a selection as server");
+  }
+  auto connection = _station->getConnection();
+  if (!connection) {
+    throw std::invalid_argument("Client connection reference deleted");
+  }
+  return connection->cancelSelection(shared_from_this());
+}
+
 bool DataPoint::isTransmitOnFreeze() const { return transmitOnFreeze.load(); }
 
 void DataPoint::setTransmitOnFreeze(const bool value) {
