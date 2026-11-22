@@ -671,6 +671,18 @@ private:
   void sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
                           CS101_CauseOfTransmission cause);
 
+  /**
+   * @brief send a copy of a request as reply of one station
+   * @param connection requesting connection
+   * @param asdu request
+   * @param commonAddress common address of the answering station
+   * @param cause cause of transmission of the reply
+   * @param negative P/N bit
+   */
+  void sendStationReply(IMasterConnection connection, CS101_ASDU asdu,
+                        std::uint_fast16_t commonAddress,
+                        CS101_CauseOfTransmission cause, bool negative);
+
   bool sendToConnection(IMasterConnection connection,
                         std::optional<std::uint64_t> connectionId,
                         CS101_ASDU asdu, bool expandGlobal = true);

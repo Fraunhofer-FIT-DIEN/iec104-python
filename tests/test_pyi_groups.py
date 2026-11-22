@@ -1,5 +1,7 @@
-"""Interrogation and counter interrogation groups (ticket D1 of the v3 plan)."""
+"""Interrogation and counter interrogation groups (tickets D1, D2 of the v3 plan)."""
 
+import threading
+import time
 import unittest
 
 import c104
@@ -54,6 +56,68 @@ class GroupTest(unittest.TestCase):
         self.assertFalse(point.interrogation_enabled)
         self.assertTrue(self.station.remove_point(io_address=1))
         self.assertEqual(self.station.get_group(2), ())
+
+
+def wait_for(predicate, timeout_s=10.0, interval_s=0.05):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval_s)
+    return False
+
+
+class GroupInterrogationLoopbackTest(unittest.TestCase):
+    def setUp(self):
+        self.received = []
+        self.lock = threading.Lock()
+        for port in range(25101, 25109):
+            self.server = c104.Server(ip="127.0.0.1", port=port, tick_rate_ms=100)
+            self.client = c104.Client(tick_rate_ms=100, command_timeout_ms=3000)
+            self.connection = self.client.add_connection(ip="127.0.0.1", port=port, init=c104.Init.NONE)
+            for ca in (5, 6):
+                sv_station = self.server.add_station(common_address=ca)
+                cl_station = self.connection.add_station(common_address=ca)
+                for ioa, groups in ((1, [2]), (2, [])):
+                    sv_station.add_point(io_address=ioa, info=c104.SingleInfo(True)).groups = groups
+                    cl_station.add_point(io_address=ioa, info=c104.SingleInfo(True)).on_receive(callable=self.record)
+            self.server.start()
+            self.client.start()
+            if wait_for(lambda: self.connection.is_connected, 3.0) and wait_for(
+                lambda: self.server.has_active_connections, 3.0
+            ):
+                return
+            self.client.stop()
+            self.server.stop()
+        self.fail("no loopback connection")
+
+    def record(self, point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage) -> c104.ResponseState:
+        with self.lock:
+            self.received.append((point.station.common_address, point.io_address, message.cot))
+        return c104.ResponseState.SUCCESS
+
+    def tearDown(self):
+        self.client.stop()
+        self.server.stop()
+
+    def take(self):
+        time.sleep(0.2)
+        with self.lock:
+            out = sorted(self.received)
+            self.received.clear()
+        return out
+
+    def test_group_interrogation(self):
+        self.assertTrue(self.connection.interrogation(common_address=5, qualifier=c104.Qoi.GROUP_2))
+        self.assertEqual(self.take(), [(5, 1, c104.Cot.INTERROGATED_BY_GROUP_2)])
+
+    def test_global_interrogation_waits_for_every_station(self):
+        self.assertTrue(self.connection.interrogation(common_address=0xFFFF))
+        # the command completes only after both stations terminated
+        with self.lock:
+            stations = {ca for ca, _, _ in self.received}
+        self.assertEqual(stations, {5, 6})
+        self.assertEqual(len(self.take()), 4)
 
 
 if __name__ == "__main__":

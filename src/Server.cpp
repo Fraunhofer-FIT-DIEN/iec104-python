@@ -1460,6 +1460,24 @@ void Server::markClockSynchronized(const std::uint_fast16_t commonAddress) {
   }
 }
 
+void Server::sendStationReply(IMasterConnection connection, CS101_ASDU asdu,
+                              const std::uint_fast16_t commonAddress,
+                              const CS101_CauseOfTransmission cause,
+                              const bool negative) {
+  CS101_ASDU cp = Remote::cloneAsdu(asdu, appLayerParameters);
+  if (!cp) {
+    return;
+  }
+  CS101_ASDU_setCA(cp, static_cast<int>(commonAddress));
+  CS101_ASDU_setCOT(cp, cause);
+  CS101_ASDU_setNegative(cp, negative);
+  if (!sendToConnection(connection, std::nullopt, cp, false)) {
+    DEBUG_PRINT(Debug::Server,
+                "send_station_reply] Connection not found, skip");
+  }
+  CS101_ASDU_destroy(cp);
+}
+
 void Server::sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
                                 const CS101_CauseOfTransmission cause) {
   // raw clone: the type octet may be unknown (above 127)
@@ -1732,64 +1750,64 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
       // synchronously, so there is nothing left to cancel. Never treat it as
       // a new activation. The negative DEACT_CON is the complete answer.
       instance->sendDeactivationConfirmation(connection, asdu, true);
-    } else if (IEC60870_QOI_STATION == qoi) {
-      // todo support GROUPS
-
-      // confirm activation
-      instance->sendActivationConfirmation(connection, asdu, false);
-
+    } else if (qoi >= IEC60870_QOI_STATION && qoi <= IEC60870_QOI_GROUP_16) {
+      // QOI 20: station interrogation, 21..36: group 1..16 (101 7.2.6.22,
+      // 7.4.5); the responses use COT = QOI and no time tag. With the global
+      // common address every station answers on its own: ACT_CON, data,
+      // ACT_TERM, each with its own common address (V3 plan D2)
       const auto commonAddress = CS101_ASDU_getCA(asdu);
-
-      // batch messages per station by type
-      std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
-          batchMap;
+      const auto cause = static_cast<CS101_CauseOfTransmission>(qoi);
+      const int group = qoi - IEC60870_QOI_STATION;
 
       for (const auto &station : instance->getStations()) {
-        if (isGlobalCommonAddress(commonAddress) ||
-            station->getCommonAddress() == commonAddress) {
-
-          for (const auto &point : station->getPoints()) {
-            // states and measured values: types 1, 3, 5, 7, 9, 11, 13, 20 and
-            // 21, always without time tag (101 7.4.5 table 17)
-            const auto pointInfo = point->getInfo();
-            // points with interrogation_enabled = False are skipped (DEC-8)
-            if (pointInfo->getCategory() !=
-                    Object::InfoCategory::MONITORING_STATUS ||
-                !point->isInterrogationEnabled())
-              continue;
-            const auto type = Transformer::asType(*pointInfo, false);
-
-            try {
-              // add message to group
-              auto g = batchMap.find(type);
-              if (g == batchMap.end()) {
-                auto b = Remote::Message::Batch::create(
-                    CS101_COT_INTERROGATED_BY_STATION);
-                b->setOriginatorAddress(message->getOriginatorAddress());
-                b->addPoint(point);
-                batchMap[type] = std::move(b);
-              } else {
-                g->second->addPoint(point);
-              }
-            } catch (const std::exception &e) {
-              DEBUG_PRINT(Debug::Server,
-                          "Invalid point message for interrogation: " +
-                              std::string(e.what()));
-            }
-          }
-
-          // send batched messages of current station
-          for (auto &batch : batchMap) {
-            instance->sendBatch(std::move(batch.second), connection);
-          }
-          batchMap.clear();
+        if (!isGlobalCommonAddress(commonAddress) &&
+            station->getCommonAddress() != commonAddress) {
+          continue;
         }
-      }
+        const auto stationAddress = station->getCommonAddress();
+        instance->sendStationReply(connection, asdu, stationAddress,
+                                   CS101_COT_ACTIVATION_CON, false);
 
-      // Notify Master of command finalization
-      instance->sendActivationTermination(connection, asdu);
+        // states and measured values: types 1, 3, 5, 7, 9, 11, 13, 20 and
+        // 21, always without time tag (101 7.4.5 table 17)
+        const auto members =
+            group == 0 ? station->getPoints() : station->getGroup(group);
+        std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
+            batchMap;
+        for (const auto &point : members) {
+          const auto pointInfo = point->getInfo();
+          // points with interrogation_enabled = False are skipped (DEC-8)
+          if (pointInfo->getCategory() !=
+                  Object::InfoCategory::MONITORING_STATUS ||
+              !point->isInterrogationEnabled())
+            continue;
+          try {
+            const auto type = Transformer::asType(*pointInfo, false);
+            auto g = batchMap.find(type);
+            if (g == batchMap.end()) {
+              auto b = Remote::Message::Batch::create(cause);
+              b->setOriginatorAddress(message->getOriginatorAddress());
+              b->addPoint(point);
+              batchMap[type] = std::move(b);
+            } else {
+              g->second->addPoint(point);
+            }
+          } catch (const std::exception &e) {
+            DEBUG_PRINT(Debug::Server,
+                        "Invalid point message for interrogation: " +
+                            std::string(e.what()));
+          }
+        }
+        for (auto &batch : batchMap) {
+          instance->sendBatch(std::move(batch.second), connection);
+        }
+
+        // an empty group still gets ACT_CON and ACT_TERM
+        instance->sendStationReply(connection, asdu, stationAddress,
+                                   CS101_COT_ACTIVATION_TERMINATION, false);
+      }
     } else {
-      // special groups not supported
+      // qualifiers other than 20..36 are not defined: refused (DEC-18)
       instance->sendActivationConfirmation(connection, asdu, true);
 
       instance->onUnexpectedMessage(connection, message, UNIMPLEMENTED_GROUP);

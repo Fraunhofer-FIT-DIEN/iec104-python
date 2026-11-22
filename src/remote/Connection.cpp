@@ -29,6 +29,7 @@
  *
  */
 
+#include <algorithm>
 #include <new>
 #include <thread>
 
@@ -809,6 +810,7 @@ void Connection::prepareCommandSuccess(
   }
   expectedResponseMap[cmdId] = process_state;
   expectedResponseMapCount[cmdId] = 0;
+  expectedTerminations.erase(cmdId);
 }
 
 bool Connection::awaitCommandSuccess(const std::string &cmdId) {
@@ -873,6 +875,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
       expectedResponseMap.erase(_it);
     }
     // delete cmd from count if still valid
+    expectedTerminations.erase(cmdId);
     auto const _countIt = expectedResponseMapCount.find(cmdId);
     if (_countIt != expectedResponseMapCount.end()) {
       expectedResponseMapCount.erase(_countIt);
@@ -933,7 +936,7 @@ void Connection::setCommandSuccess(
             // increase counter on new CON
             expectedResponseMapCount[cmdId]++;
             break;
-          case CS101_COT_ACTIVATION_TERMINATION:
+          case CS101_COT_ACTIVATION_TERMINATION: {
             // error, if TERM before CON
             if (expectedResponseMapCount[cmdId] < 1) {
               expectedResponseMap[cmdId] = COMMAND_FAILURE;
@@ -942,11 +945,16 @@ void Connection::setCommandSuccess(
             // decrease counter on new TERM
             expectedResponseMapCount[cmdId]--;
 
-            // all CONs have a TERM => Success
-            if (expectedResponseMapCount[cmdId] == 0) {
+            // all CONs have a TERM and, for the global common address, all
+            // known stations terminated => Success
+            std::size_t &remaining = expectedTerminations[cmdId];
+            if (remaining > 0) {
+              remaining--;
+            }
+            if (expectedResponseMapCount[cmdId] == 0 && remaining == 0) {
               expectedResponseMap[cmdId] = COMMAND_SUCCESS;
             }
-            break;
+          } break;
           default:
             expectedResponseMap[cmdId] = COMMAND_FAILURE;
           }
@@ -994,6 +1002,8 @@ void Connection::cancelCommandSuccess(const std::string &cmdId) {
   if (it != expectedResponseMap.end()) {
     expectedResponseMap.erase(it);
   }
+  expectedResponseMapCount.erase(cmdId);
+  expectedTerminations.erase(cmdId);
 }
 
 bool Connection::hasStations() const {
@@ -1252,7 +1262,18 @@ bool Connection::interrogation(std::uint_fast16_t commonAddress,
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_IC_NA_1-0";
   if (wait_for_response) {
+    // with the global common address every station answers with its own
+    // ACT_CON .. ACT_TERM (V3 plan D2): wait for all known stations
+    const std::size_t stations =
+        commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS
+            ? std::max<std::size_t>(1, getStations().size())
+            : 0;
     prepareCommandSuccess(cmdId, COMMAND_AWAIT_CON_TERM);
+    if (stations > 0) {
+      std::lock_guard<Module::GilAwareMutex> const map_lock(
+          expectedResponseMap_mutex);
+      expectedTerminations[cmdId] = stations;
+    }
   }
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);

@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- Group interrogation: a server answers QOI 21..36 with the members of interrogation group 1..16 (``Point.groups``), COT = QOI, without time tag; an empty group gets ACT_CON and ACT_TERM
 - **Point.groups**: membership in interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of server-sided points; **Station.get_group()** lists the members
 - **Point.interrogation_enabled** to exclude a point from station interrogation responses
 - ``report_ms`` is available for M_PS_NA_1 and M_ME_ND_1 points
@@ -32,6 +33,8 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- Interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn (v2 sent all ACT_CONs first and all ACT_TERMs last); **Connection.interrogation()** with the global common address waits for the ACT_TERM of every known station
+- Interrogation qualifiers 21..36 are answered (v2: negative ACT_CON and on_unexpected_message with UNIMPLEMENTED_GROUP); qualifiers outside 20..36 are still refused
 - A server answers a rejected ASDU with exactly one reply, the mirror with P/N = 1 and COT 44..47 (IEC 60870-5-101 7.2.3); v2 additionally sent a negative ACT_CON for unknown common address, information object address, cause or type. A negative ACT_CON is sent only for requests that were understood but refused
 - Types excluded by IEC 60870-5-104 or unknown to c104 (CP24Time2a types, C_CD_NA_1, type octet above 127, file transfer, parameters, reset process) are answered with COT 44, a global common address for other types than C_IC, C_CI, C_CS and C_RP with COT 46 (IEC 60870-5-101 7.2.4); v2 dropped them silently (C_RD_NA_1 with the global common address was accepted)
 - A refused deactivation is answered with a negative DEACT_CON (COT 9) instead of a negative ACT_CON

@@ -685,6 +685,10 @@ private:
   /// with expectedResponseMap_mutex)
   std::map<std::string, std::uint_fast16_t> expectedResponseMapCount{};
 
+  /// @brief terminations still expected before a command with several
+  /// answering stations succeeds (global interrogation, V3 plan D2)
+  std::map<std::string, std::size_t> expectedTerminations{};
+
   /// @brief Condition to wait for successfully command confirmation and success
   /// information or timeout
   std::condition_variable_any response_wait{};

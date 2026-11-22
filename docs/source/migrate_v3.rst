@@ -160,3 +160,13 @@ A server answers each rejected ASDU exactly once, with the mirrored ASDU, P/N = 
 negative ACT_CON in these cases. Masters that waited for that ACT_CON must accept the mirror instead; a c104 client
 already treats it as a failed command. Telegrams that v2 ignored, such as types IEC 60870-5-104 excludes or a command
 to the global common address, are now answered the same way.
+
+Interrogation groups
+--------------------
+
+A server answers group interrogations (``c104.Qoi.GROUP_1`` .. ``GROUP_16``) with the points of that group; assign
+groups with ``point.groups = [1, 3]``. In v2 group interrogations were refused and reported to
+**Server.on_unexpected_message** with ``UNIMPLEMENTED_GROUP``; that callback now only sees undefined qualifiers.
+
+With the global common address every station answers on its own, ACT_CON, data and ACT_TERM, one station after the
+other.
