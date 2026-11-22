@@ -137,3 +137,28 @@ std::string Information::toString() const {
   oss << "<c104." << name() << " " << Information::base_toString() << ">";
   return oss.str();
 }
+
+Quality Information::acceptQuality(const Quality quality, const Quality allowed,
+                                   const bool readonly, const char *className) {
+  const Quality foreign = quality & ~allowed;
+  if (foreign == Quality::None) {
+    return quality;
+  }
+  if (readonly) {
+    // peer data: reserved bits and bits of other types are dropped
+    return quality & allowed;
+  }
+  throw std::invalid_argument(std::string(className) +
+                              " does not support quality " +
+                              Quality_toString(foreign));
+}
+
+LimitedUInt16 Information::acceptCP16Time2a(const LimitedUInt16 value,
+                                            const bool readonly) {
+  if (!readonly && value.get() > 59999) {
+    throw std::overflow_error("CP16Time2a duration " +
+                              std::to_string(value.get()) +
+                              " ms exceeds 59999 ms");
+  }
+  return value;
+}

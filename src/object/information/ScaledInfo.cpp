@@ -47,7 +47,8 @@ void ScaledInfo::setValueImpl(const InfoValue val) {
 InfoQuality ScaledInfo::getQualityImpl() const { return quality; }
 
 void ScaledInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string ScaledInfo::toString() const {

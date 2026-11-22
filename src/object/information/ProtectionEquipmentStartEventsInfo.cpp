@@ -45,7 +45,8 @@ InfoQuality ProtectionEquipmentStartEventsInfo::getQualityImpl() const {
 }
 
 void ProtectionEquipmentStartEventsInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string ProtectionEquipmentStartEventsInfo::toString() const {

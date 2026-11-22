@@ -43,7 +43,8 @@ InfoQuality StatusWithChangeDetection::getQualityImpl() const {
 }
 
 void StatusWithChangeDetection::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string StatusWithChangeDetection::toString() const {

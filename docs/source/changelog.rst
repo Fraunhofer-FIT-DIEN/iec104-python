@@ -29,6 +29,10 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **DoubleCmd** and **StepCmd** reject the states that IEC 60870-5-101 7.2.6.16/17 does not permit (Double.INTERMEDIATE/INDETERMINATE, Step.INVALID_0/INVALID_3) with ValueError; a server answers such a received command with a negative confirmation without calling on_receive
+- Quality flags that a type does not have raise ValueError (e.g. Overflow on SingleInfo/DoubleInfo, ElapsedTimeInvalid on measured values, Overflow on protection events, any quality on NormalizedValueInfo); received reserved quality bits are dropped
+- Protection event durations (CP16Time2a) above 59999 ms raise OverflowError at construction; received values are kept
+- ``qualifier`` of SingleCmd/DoubleCmd/StepCmd and the cause of **Client.on_station_initialized** are an int for values without an enum name
 - ``Server.stations``, ``Client.connections``, ``Connection.stations``, ``Station.points`` and ``Batch.points`` return a ``tuple`` instead of a ``list``
 - **Station.add_point(type=...)** is deprecated and emits a DeprecationWarning, use ``info=`` (a type as second positional argument is still accepted)
 - Interrogation responses are sent without time tag and include M_PS_NA_1 and M_ME_ND_1 points (IEC 60870-5-101 7.4.5, table 17); v2 sent types 30..36 and omitted M_PS_NA_1 and M_ME_ND_1
@@ -121,6 +125,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- Received qualifier of command (QU) and cause of initialization (COI) values without an enum name are kept as integers instead of being cast to an enum (undefined behaviour); the event state of M_EP_TD_1 is encoded with its two bits only
 - An ASDU with a type identification octet above 127 from a peer is rejected before it is read as type enum (undefined behaviour in C++); the select/execute clone keeps the octet unchanged
 - **TransportSecurity.set_version()** checks a ``c104.TlsVersion`` as integer before it becomes a C++ enum value; an unknown value such as ``c104.TlsVersion(8)`` is still rejected with ValueError, without undefined behaviour
 - **c104.explain_bytes()** and the raw message formatter treat a type identification octet above 127 as unknown instead of casting it to the type enum (undefined behaviour on peer data); ``explain_bytes_dict()`` reports it as int

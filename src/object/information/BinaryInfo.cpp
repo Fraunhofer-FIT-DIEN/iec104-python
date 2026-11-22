@@ -41,7 +41,8 @@ void BinaryInfo::setValueImpl(const InfoValue val) {
 InfoQuality BinaryInfo::getQualityImpl() const { return quality; }
 
 void BinaryInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string BinaryInfo::toString() const {

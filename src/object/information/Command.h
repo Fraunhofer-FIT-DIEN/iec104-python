@@ -36,6 +36,36 @@
 namespace Object {
 
 class Command : public Information {
+protected:
+  /**
+   * @brief qualifier of command QU (101 7.2.6.26): 5 bits
+   * @throws std::invalid_argument if value exceeds 31
+   */
+  static std::uint8_t acceptQualifier(unsigned value) {
+    if (value > 31) {
+      throw std::invalid_argument("Qualifier of command " +
+                                  std::to_string(value) +
+                                  " exceeds 31 (5 bits)");
+    }
+    return static_cast<std::uint8_t>(value);
+  }
+
+  /**
+   * @brief reject command states that are not permitted (101 7.2.6.16/17)
+   * @details local information only, received states are kept so that the
+   * server can refuse the command
+   */
+  static void assertCommandState(int state, bool readonly,
+                                 const char *className) {
+    if (!readonly && (state == 0 || state == 3)) {
+      throw std::invalid_argument(std::string(className) + " state " +
+                                  std::to_string(state) +
+                                  " is not permitted (IEC 60870-5-101 "
+                                  "7.2.6.16/17), use OFF/ON or LOWER/HIGHER");
+    }
+  }
+
+public:
 public:
   explicit Command(std::optional<Object::DateTime> recorded_at = std::nullopt,
                    bool readonly = false);

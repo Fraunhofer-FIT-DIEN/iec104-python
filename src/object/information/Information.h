@@ -104,6 +104,26 @@ protected:
    */
   std::mutex &stateMutex() const { return mtx; }
 
+  /**
+   * @brief quality of an information, restricted to the bits of its type
+   * @details received (read-only) information is masked silently, local
+   * information must not contain other bits (V3 plan C5)
+   * @param quality requested quality
+   * @param allowed quality bits of the type
+   * @param readonly true for received information
+   * @param className name of the information class for the error message
+   * @throws std::invalid_argument if a local quality has other bits set
+   */
+  static Quality acceptQuality(Quality quality, Quality allowed, bool readonly,
+                               const char *className);
+
+  /**
+   * @brief duration of a CP16Time2a, 0..59999 ms (101 7.2.6.20)
+   * @details received (read-only) values are kept unchanged
+   * @throws std::overflow_error if a local value exceeds 59999
+   */
+  static LimitedUInt16 acceptCP16Time2a(LimitedUInt16 value, bool readonly);
+
 public:
   // constructor
   explicit Information(

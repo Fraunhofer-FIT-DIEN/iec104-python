@@ -41,7 +41,8 @@ void DoubleInfo::setValueImpl(const InfoValue val) {
 InfoQuality DoubleInfo::getQualityImpl() const { return quality; }
 
 void DoubleInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string DoubleInfo::toString() const {

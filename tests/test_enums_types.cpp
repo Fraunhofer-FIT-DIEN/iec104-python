@@ -339,8 +339,8 @@ TEST_CASE("QualifierOfCommand_toString", "[enums]") {
           "LONG_PULSE");
   REQUIRE(QualifierOfCommand_toString(CS101_QualifierOfCommand::PERSISTENT) ==
           "PERSISTENT");
-  REQUIRE(QualifierOfCommand_toString(
-              static_cast<CS101_QualifierOfCommand>(99)) == "UNKNOWN");
+  // reserved QU values are kept as integer (C5)
+  REQUIRE(QualifierOfCommand_toString(9) == "9");
 }
 
 TEST_CASE("ConnectionState_toString", "[enums]") {

@@ -97,10 +97,10 @@ class SingleInfoTest(InformationBaseTest):
 
 class DoubleInfoTest(InformationBaseTest):
     def test_ctor_and_props(self):
-        info = c104.DoubleInfo(c104.Double.ON, c104.Quality.Overflow)
+        info = c104.DoubleInfo(c104.Double.ON, c104.Quality.NonTopical)
         self.assertEqual(info.state, c104.Double.ON)
         self.assertEqual(info.value, c104.Double.ON)
-        self.assertEqual(info.quality, c104.Quality.Overflow)
+        self.assertEqual(info.quality, c104.Quality.NonTopical)
         self._check_base(info)
 
     def test_defaults(self):

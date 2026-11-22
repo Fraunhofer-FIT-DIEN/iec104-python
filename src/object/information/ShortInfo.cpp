@@ -46,7 +46,8 @@ void ShortInfo::setValueImpl(const InfoValue val) {
 InfoQuality ShortInfo::getQualityImpl() const { return quality; }
 
 void ShortInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string ShortInfo::toString() const {

@@ -39,7 +39,8 @@ void SingleInfo::setValueImpl(const InfoValue val) { on = std::get<bool>(val); }
 InfoQuality SingleInfo::getQualityImpl() const { return quality; }
 
 void SingleInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string SingleInfo::toString() const {

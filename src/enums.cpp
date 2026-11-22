@@ -265,19 +265,19 @@ std::string FieldSet16_toString(const FieldSet16 &infos) {
          " }";
 }
 
-std::string
-QualifierOfCommand_toString(const CS101_QualifierOfCommand &qualifier) {
+std::string QualifierOfCommand_toString(const int qualifier) {
+  // QU is 5 bits: 4..31 are reserved, kept as integer (V3 plan C5)
   switch (qualifier) {
-  case CS101_QualifierOfCommand::NONE:
+  case 0:
     return "NONE";
-  case CS101_QualifierOfCommand::SHORT_PULSE:
+  case 1:
     return "SHORT_PULSE";
-  case CS101_QualifierOfCommand::LONG_PULSE:
+  case 2:
     return "LONG_PULSE";
-  case CS101_QualifierOfCommand::PERSISTENT:
+  case 3:
     return "PERSISTENT";
   default:
-    return "UNKNOWN";
+    return std::to_string(qualifier);
   }
 }
 

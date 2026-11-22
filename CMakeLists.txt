@@ -309,6 +309,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_object_information.cpp
     tests/test_transformer.cpp
     tests/test_point_info.cpp
+    tests/test_info_validation.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)

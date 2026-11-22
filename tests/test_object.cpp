@@ -176,7 +176,7 @@ TEST_CASE("Information::setValue/setQuality bad_variant_access error",
 }
 
 TEST_CASE("SingleInfo/SingleCmd", "[object::info]") {
-  auto si = SingleInfo::create(true, Quality::Overflow,
+  auto si = SingleInfo::create(true, Quality::NonTopical,
                                std::chrono::system_clock::now());
   REQUIRE(si->isOn() == true);
   REQUIRE(std::get<bool>(si->getValue()) == true);
@@ -192,7 +192,8 @@ TEST_CASE("SingleInfo/SingleCmd", "[object::info]") {
   REQUIRE(sc->isOn() == true);
   REQUIRE(sc->isSelectable() == true);
   REQUIRE(sc->isSelect() == false);
-  REQUIRE(sc->getQualifier() == CS101_QualifierOfCommand::SHORT_PULSE);
+  REQUIRE(sc->getQualifier() ==
+          static_cast<std::uint8_t>(CS101_QualifierOfCommand::SHORT_PULSE));
   sc->setValue(false);
   REQUIRE(std::get<bool>(sc->getValue()) == false);
   sc->setQuality(InfoQuality{Quality::Substituted});

@@ -60,7 +60,9 @@ public:
 
   ScaledInfo(const LimitedInt16 actual, const Quality quality,
              const std::optional<Object::DateTime> recorded_at, bool readonly)
-      : Information(recorded_at, readonly), actual(actual), quality(quality){};
+      : Information(recorded_at, readonly), actual(actual),
+        quality(
+            acceptQuality(quality, QUALITY_MASK_QDS, readonly, "ScaledInfo")){};
 
   [[nodiscard]] LimitedInt16 getActual() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -70,6 +72,9 @@ public:
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::MONITORING_STATUS;
   }
+
+  /// @brief quality bits of this type
+  [[nodiscard]] virtual Quality qualityMask() const { return QUALITY_MASK_QDS; }
 
   [[nodiscard]] std::string name() const override { return "ScaledInfo"; }
 

@@ -69,7 +69,9 @@ public:
       const Quality quality, const std::optional<Object::DateTime> recorded_at,
       bool readonly)
       : Information(recorded_at, readonly), state(state),
-        elapsed_ms(elapsed_ms), quality(quality){};
+        elapsed_ms(acceptCP16Time2a(elapsed_ms, readonly)),
+        quality(acceptQuality(quality, QUALITY_MASK_QDP, readonly,
+                              "ProtectionEquipmentEventInfo")){};
 
   [[nodiscard]] EventState getState() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -84,6 +86,9 @@ public:
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::MONITORING_EVENT;
   }
+
+  /// @brief quality bits of this type
+  [[nodiscard]] virtual Quality qualityMask() const { return QUALITY_MASK_QDP; }
 
   [[nodiscard]] std::string name() const override {
     return "ProtectionEventInfo";

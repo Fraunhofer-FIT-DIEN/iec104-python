@@ -82,6 +82,17 @@ namespace {
  * @param execute the incoming EXECUTE ASDU
  * @return true if the EXECUTE matches the SELECT (SECURITY.md L15)
  */
+bool hasForbiddenCommandState(
+    const std::shared_ptr<Object::Information> &info) {
+  if (const auto cmd = std::dynamic_pointer_cast<Object::DoubleCmd>(info)) {
+    return cmd->hasForbiddenState();
+  }
+  if (const auto cmd = std::dynamic_pointer_cast<Object::StepCmd>(info)) {
+    return cmd->hasForbiddenState();
+  }
+  return false;
+}
+
 bool executeMatchesSelect(CS101_ASDU selected, CS101_ASDU execute) {
   const auto type = CS101_ASDU_getTypeID(selected);
   if (type != CS101_ASDU_getTypeID(execute) ||
@@ -2058,6 +2069,11 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
                 instance->sendDeactivationConfirmation(connection, asdu,
                                                        !cancelled);
                 responseState = RESPONSE_STATE_NONE;
+              } else if (hasForbiddenCommandState(message->getInfo())) {
+                // double/step command state 0 or 3 is not permitted (101
+                // 7.2.6.16/17): negative confirmation, the point and its
+                // on_receive callback never see it
+                responseState = RESPONSE_STATE_FAILURE;
               } else if (message->isSelectCommand()) {
                 if (SELECT_AND_EXECUTE_COMMAND == point->getCommandMode()) {
                   responseState = instance->select(connection, message)

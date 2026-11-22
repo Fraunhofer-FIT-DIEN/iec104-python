@@ -46,7 +46,8 @@ InfoQuality ProtectionEquipmentOutputCircuitInfo::getQualityImpl() const {
 
 void ProtectionEquipmentOutputCircuitInfo::setQualityImpl(
     const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string ProtectionEquipmentOutputCircuitInfo::toString() const {

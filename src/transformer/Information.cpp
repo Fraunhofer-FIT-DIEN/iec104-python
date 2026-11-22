@@ -337,7 +337,7 @@ Transformer::fromInformationObject(InformationObject io,
     info = std::make_shared<Object::SingleCmd>(
         SingleCommand_getState(reinterpret_cast<SingleCommand>(io)),
         SingleCommand_isSelect(reinterpret_cast<SingleCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             SingleCommand_getQU(reinterpret_cast<SingleCommand>(io))),
         std::nullopt, true);
   } break;
@@ -346,7 +346,7 @@ Transformer::fromInformationObject(InformationObject io,
     info = std::make_shared<Object::SingleCmd>(
         SingleCommand_getState(reinterpret_cast<SingleCommand>(io)),
         SingleCommand_isSelect(reinterpret_cast<SingleCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             SingleCommand_getQU(reinterpret_cast<SingleCommand>(io))),
         decodeTime(stationTime,
                    SingleCommandWithCP56Time2a_getTimestamp(
@@ -359,7 +359,7 @@ Transformer::fromInformationObject(InformationObject io,
         static_cast<DoublePointValue>(
             DoubleCommand_getState(reinterpret_cast<DoubleCommand>(io))),
         DoubleCommand_isSelect(reinterpret_cast<DoubleCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             DoubleCommand_getQU(reinterpret_cast<DoubleCommand>(io))),
         std::nullopt, true);
   } break;
@@ -369,7 +369,7 @@ Transformer::fromInformationObject(InformationObject io,
         static_cast<DoublePointValue>(
             DoubleCommand_getState(reinterpret_cast<DoubleCommand>(io))),
         DoubleCommand_isSelect(reinterpret_cast<DoubleCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             DoubleCommand_getQU(reinterpret_cast<DoubleCommand>(io))),
         decodeTime(stationTime,
                    DoubleCommandWithCP56Time2a_getTimestamp(
@@ -382,7 +382,7 @@ Transformer::fromInformationObject(InformationObject io,
         static_cast<StepCommandValue>(
             StepCommand_getState(reinterpret_cast<StepCommand>(io))),
         StepCommand_isSelect(reinterpret_cast<StepCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             StepCommand_getQU(reinterpret_cast<StepCommand>(io))),
         std::nullopt, true);
   } break;
@@ -392,7 +392,7 @@ Transformer::fromInformationObject(InformationObject io,
         static_cast<StepCommandValue>(
             StepCommand_getState(reinterpret_cast<StepCommand>(io))),
         StepCommand_isSelect(reinterpret_cast<StepCommand>(io)),
-        static_cast<CS101_QualifierOfCommand>(
+        static_cast<std::uint8_t>(
             StepCommand_getQU(reinterpret_cast<StepCommand>(io))),
         decodeTime(stationTime,
                    StepCommandWithCP56Time2a_getTimestamp(
@@ -712,7 +712,7 @@ InformationObject Transformer::asInformationObject(
     sCP16Time2a elapsed{};
     CP16Time2a_setEplapsedTimeInMs(&elapsed, i->getElapsed_ms().get());
     tSingleEvent event =
-        ((static_cast<uint8_t>(i->getState()) & 0b00000111) |
+        ((static_cast<uint8_t>(i->getState()) & 0b00000011) |
          (static_cast<uint8_t>(std::get<Quality>(i->getQuality())) &
           0b11111000));
     io = reinterpret_cast<InformationObject>(

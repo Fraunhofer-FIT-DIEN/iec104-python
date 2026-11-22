@@ -35,13 +35,16 @@ using namespace Object;
 InfoValue DoubleCmd::getValueImpl() const { return state; }
 
 void DoubleCmd::setValueImpl(const InfoValue val) {
-  state = std::get<DoublePointValue>(val);
+  const auto value = std::get<DoublePointValue>(val);
+  assertCommandState(value, false, "DoubleCmd");
+  state = value;
 }
 
 std::string DoubleCmd::toString() const {
   std::ostringstream oss;
   oss << "<c104." << name() << " state=" << DoublePointValue_toString(state)
-      << ", qualifier=" << QualifierOfCommand_toString(qualifier) << ", "
+      << ", qualifier="
+      << QualifierOfCommand_toString(static_cast<int>(qualifier)) << ", "
       << Information::base_toString() << ">";
   return oss.str();
 }

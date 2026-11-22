@@ -45,13 +45,21 @@ protected:
   StepCommandValue step;
   /// @brief select or execute command
   bool select;
-  /// @brief command qualifier
-  CS101_QualifierOfCommand qualifier;
+  /// @brief qualifier of command QU, 0..31 (101 7.2.6.26), values without
+  /// a CS101_QualifierOfCommand name are kept
+  std::uint8_t qualifier;
 
   [[nodiscard]] InfoValue getValueImpl() const override;
   void setValueImpl(InfoValue val) override;
 
 public:
+  /// @brief constructor with a named qualifier of command
+  StepCmd(const StepCommandValue direction, const bool select,
+          const CS101_QualifierOfCommand qualifier,
+          const std::optional<Object::DateTime> recorded_at, bool readonly)
+      : StepCmd(direction, select, static_cast<std::uint8_t>(qualifier),
+                recorded_at, readonly) {}
+
   [[nodiscard]] static std::shared_ptr<StepCmd> create(
       const StepCommandValue direction,
       const CS101_QualifierOfCommand qualifier = CS101_QualifierOfCommand::NONE,
@@ -61,10 +69,18 @@ public:
   };
 
   StepCmd(const StepCommandValue direction, const bool select,
-          const CS101_QualifierOfCommand qualifier,
+          const std::uint8_t qualifier,
           const std::optional<Object::DateTime> recorded_at, bool readonly)
       : Command(recorded_at, readonly), step(direction), select(select),
-        qualifier(qualifier){};
+        qualifier(acceptQualifier(qualifier)) {
+    assertCommandState(direction, readonly, "StepCmd");
+  };
+
+  /// @brief test if the command state is not permitted (0 or 3)
+  [[nodiscard]] bool hasForbiddenState() const {
+    const auto value = static_cast<int>(getStep());
+    return value == 0 || value == 3;
+  }
 
   [[nodiscard]] StepCommandValue getStep() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -75,7 +91,8 @@ public:
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
-  [[nodiscard]] CS101_QualifierOfCommand getQualifier() const {
+  /// @brief qualifier of command QU 0..31, see QualifierOfCommand_toString
+  [[nodiscard]] std::uint8_t getQualifier() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
     return qualifier;
   }

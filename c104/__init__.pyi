@@ -454,6 +454,8 @@ class Client:
         """
         set python callback that will be executed on incoming end-of-initialization messages from stations
 
+        The cause is a c104.Coi, or an int for values without a name (reserved values and bit 8, initialization after a change of local parameters).
+
         Parameters
         ----------
         callable: collections.abc.Callable[[c104.Client, c104.Station, c104.Coi], None]
@@ -1339,16 +1341,16 @@ class DoubleCmd(Information):
     """
     This class represents all specific double command information
     """
-    def __init__(self, state: Double, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, state: Double, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a double command
 
         Parameters
         ----------
         state: c104.Double
-            Double command value
-        qualifier: c104.Qoc
-            Qualifier of command
+            Double command value, OFF or ON (INTERMEDIATE and INDETERMINATE raise ValueError, IEC 60870-5-101 7.2.6.16)
+        qualifier: c104.Qoc | int
+            Qualifier of command, 0..31 (4..31 are reserved)
         recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -1357,9 +1359,9 @@ class DoubleCmd(Information):
         >>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:
@@ -3447,7 +3449,7 @@ class SingleCmd(Information):
     """
     This class represents all specific single command information
     """
-    def __init__(self, on: bool, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, on: bool, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a single command
 
@@ -3455,8 +3457,8 @@ class SingleCmd(Information):
         ----------
         on: bool
             Single command value
-        qualifier: c104.Qoc
-            Qualifier of command
+        qualifier: c104.Qoc | int
+            Qualifier of command, 0..31 (4..31 are reserved)
         recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -3470,9 +3472,9 @@ class SingleCmd(Information):
         the value
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:
@@ -3808,14 +3810,14 @@ class StepCmd(Information):
     """
     This class represents all specific step command information
     """
-    def __init__(self, direction: Step, qualifier: Qoc = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, direction: Step, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a step command
 
         Parameters
         ----------
         direction: c104.Step
-            Step command direction value
+            Step command direction value, LOWER or HIGHER (INVALID_0 and INVALID_3 raise ValueError, IEC 60870-5-101 7.2.6.17)
         qualifier: c104.Qoc
             Qualifier of Command
         recorded_at: c104.DateTime | datetime.datetime, optional
@@ -3831,9 +3833,9 @@ class StepCmd(Information):
         the value
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:

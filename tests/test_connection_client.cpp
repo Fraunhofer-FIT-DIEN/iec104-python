@@ -839,8 +839,9 @@ TEST_CASE("Client onEndOfInitialization callback routing",
   py::object eoiCb = cb("_cb_eoi");
   if (!eoiCb.is_none()) {
     client->setOnEndOfInitializationCallback(eoiCb);
-    client->onEndOfInitialization(station,
-                                  CS101_CauseOfInitialization::LOCAL_POWER_ON);
+    client->onEndOfInitialization(
+        station,
+        static_cast<std::uint8_t>(CS101_CauseOfInitialization::LOCAL_POWER_ON));
   }
 }
 

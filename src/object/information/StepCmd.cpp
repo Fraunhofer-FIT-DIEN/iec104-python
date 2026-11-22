@@ -35,13 +35,16 @@ using namespace Object;
 InfoValue StepCmd::getValueImpl() const { return step; }
 
 void StepCmd::setValueImpl(const InfoValue val) {
-  step = std::get<StepCommandValue>(val);
+  const auto value = std::get<StepCommandValue>(val);
+  assertCommandState(value, false, "StepCmd");
+  step = value;
 }
 
 std::string StepCmd::toString() const {
   std::ostringstream oss;
   oss << "<c104." << name() << " step=" << StepCommandValue_toString(step)
-      << ", qualifier=" << QualifierOfCommand_toString(qualifier) << ", "
+      << ", qualifier="
+      << QualifierOfCommand_toString(static_cast<int>(qualifier)) << ", "
       << Information::base_toString() << ">";
   return oss.str();
 }

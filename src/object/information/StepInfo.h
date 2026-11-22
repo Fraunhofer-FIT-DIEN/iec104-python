@@ -67,7 +67,8 @@ public:
            const Quality quality,
            const std::optional<Object::DateTime> recorded_at, bool readonly)
       : Information(recorded_at, readonly), position(position),
-        transient(transient), quality(quality){};
+        transient(transient), quality(acceptQuality(quality, QUALITY_MASK_QDS,
+                                                    readonly, "StepInfo")){};
 
   [[nodiscard]] LimitedInt7 getPosition() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -82,6 +83,9 @@ public:
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::MONITORING_STATUS;
   }
+
+  /// @brief quality bits of this type
+  [[nodiscard]] virtual Quality qualityMask() const { return QUALITY_MASK_QDS; }
 
   [[nodiscard]] std::string name() const override { return "StepInfo"; }
 

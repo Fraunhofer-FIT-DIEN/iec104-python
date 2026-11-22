@@ -1068,3 +1068,86 @@ TEST_CASE("B4: clock sync without on_clock_sync is answered negatively",
   REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(server->stop());
 }
+
+namespace {
+void sendCommand(CS104_Connection con, const IEC60870_5_TypeID type,
+                 const int state) {
+  CS101_ASDU asdu =
+      CS101_ASDU_create(CS104_Connection_getAppLayerParameters(con), false,
+                        CS101_COT_ACTIVATION, 0, 5, false, false);
+  InformationObject io = nullptr;
+  if (type == C_DC_NA_1) {
+    io = reinterpret_cast<InformationObject>(
+        DoubleCommand_create(nullptr, 10, state, false, 0));
+  } else {
+    io = reinterpret_cast<InformationObject>(StepCommand_create(
+        nullptr, 11, static_cast<StepCommandValue>(state), false, 0));
+  }
+  CS101_ASDU_addInformationObject(asdu, io);
+  CS104_Connection_sendASDU(con, asdu);
+  InformationObject_destroy(io);
+  CS101_ASDU_destroy(asdu);
+}
+} // namespace
+
+TEST_CASE("C5: forbidden double and step command states are refused",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26214;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto station = server->addStation(5);
+  auto doublePoint = station->addPoint(10, C_DC_NA_1);
+  auto stepPoint = station->addPoint(11, C_RC_NA_1);
+  REQUIRE_NOTHROW(server->start());
+
+  RawClient raw;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &RawClient::handler, &raw);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto expectNegative = [&]() {
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 1);
+    REQUIRE(replies[0].cot == CS101_COT_ACTIVATION_CON);
+    REQUIRE(replies[0].negative);
+  };
+
+  for (const int state : {0, 3}) {
+    sendCommand(con, C_DC_NA_1, state);
+    expectNegative();
+    REQUIRE(std::get<DoublePointValue>(doublePoint->getValue()) ==
+            IEC60870_DOUBLE_POINT_OFF);
+    sendCommand(con, C_RC_NA_1, state);
+    expectNegative();
+    REQUIRE(std::get<StepCommandValue>(stepPoint->getValue()) ==
+            IEC60870_STEP_LOWER);
+  }
+
+  // a permitted state is executed
+  sendCommand(con, C_DC_NA_1, IEC60870_DOUBLE_POINT_ON);
+  REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+  auto replies = raw.take();
+  REQUIRE(replies[0].cot == CS101_COT_ACTIVATION_CON);
+  REQUIRE_FALSE(replies[0].negative);
+  REQUIRE(std::get<DoublePointValue>(doublePoint->getValue()) ==
+          IEC60870_DOUBLE_POINT_ON);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

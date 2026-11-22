@@ -45,13 +45,21 @@ protected:
   bool on;
   /// @brief select or execute command
   bool select;
-  /// @brief command qualifier
-  CS101_QualifierOfCommand qualifier;
+  /// @brief qualifier of command QU, 0..31 (101 7.2.6.26), values without
+  /// a CS101_QualifierOfCommand name are kept
+  std::uint8_t qualifier;
 
   [[nodiscard]] InfoValue getValueImpl() const override;
   void setValueImpl(InfoValue val) override;
 
 public:
+  /// @brief constructor with a named qualifier of command
+  SingleCmd(const bool on, const bool select,
+            const CS101_QualifierOfCommand qualifier,
+            const std::optional<Object::DateTime> recorded_at, bool readonly)
+      : SingleCmd(on, select, static_cast<std::uint8_t>(qualifier), recorded_at,
+                  readonly) {}
+
   [[nodiscard]] static std::shared_ptr<SingleCmd> create(
       const bool on,
       const CS101_QualifierOfCommand qualifier = CS101_QualifierOfCommand::NONE,
@@ -60,11 +68,10 @@ public:
                                        false);
   };
 
-  SingleCmd(const bool on, const bool select,
-            const CS101_QualifierOfCommand qualifier,
+  SingleCmd(const bool on, const bool select, const std::uint8_t qualifier,
             const std::optional<Object::DateTime> recorded_at, bool readonly)
       : Command(recorded_at, readonly), on(on), select(select),
-        qualifier(qualifier){};
+        qualifier(acceptQualifier(qualifier)){};
 
   [[nodiscard]] bool isOn() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -75,7 +82,8 @@ public:
 
   [[nodiscard]] bool isSelect() const override { return select; }
 
-  [[nodiscard]] CS101_QualifierOfCommand getQualifier() const {
+  /// @brief qualifier of command QU 0..31, see QualifierOfCommand_toString
+  [[nodiscard]] std::uint8_t getQualifier() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
     return qualifier;
   }

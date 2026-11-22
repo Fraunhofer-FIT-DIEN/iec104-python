@@ -68,7 +68,8 @@ public:
                             const std::optional<Object::DateTime> recorded_at,
                             bool readonly)
       : Information(recorded_at, readonly), status(status), changed(changed),
-        quality(quality){};
+        quality(acceptQuality(quality, QUALITY_MASK_QDS_NO_OV, readonly,
+                              "StatusWithChangeDetection")){};
 
   [[nodiscard]] FieldSet16 getStatus() const {
     std::lock_guard<std::mutex> const lock(stateMutex());
@@ -82,6 +83,11 @@ public:
 
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::MONITORING_STATUS;
+  }
+
+  /// @brief quality bits of this type
+  [[nodiscard]] virtual Quality qualityMask() const {
+    return QUALITY_MASK_QDS_NO_OV;
   }
 
   [[nodiscard]] std::string name() const override { return "StatusAndChanged"; }

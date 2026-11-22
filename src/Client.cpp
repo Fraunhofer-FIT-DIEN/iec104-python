@@ -474,12 +474,19 @@ void Client::setOnEndOfInitializationCallback(py::object &callable) {
 }
 
 void Client::onEndOfInitialization(std::shared_ptr<Object::Station> station,
-                                   CS101_CauseOfInitialization cause) {
+                                   const std::uint8_t cause) {
   if (py_onEndOfInitialization.is_set()) {
     DEBUG_PRINT(Debug::Client, "CALLBACK on_station_initialized");
     Module::ScopedGilAcquire const scoped("Client.on_station_initialized");
+    // COI (101 7.2.6.21): 0..127 plus bit 8 (initialization after a change
+    // of local parameters); values without a c104.Coi name are passed as int
+    py::object coi = py::int_(cause);
+    if (cause <=
+        static_cast<std::uint8_t>(CS101_CauseOfInitialization::REMOTE_RESET)) {
+      coi = py::cast(static_cast<CS101_CauseOfInitialization>(cause));
+    }
     py_onEndOfInitialization.call(shared_from_this(), std::move(station),
-                                  cause);
+                                  std::move(coi));
   }
 }
 

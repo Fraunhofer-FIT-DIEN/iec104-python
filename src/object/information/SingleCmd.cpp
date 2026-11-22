@@ -38,8 +38,8 @@ void SingleCmd::setValueImpl(const InfoValue val) { on = std::get<bool>(val); }
 
 std::string SingleCmd::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " on=" << bool_toString(on)
-      << ", qualifier=" << QualifierOfCommand_toString(qualifier) << ", "
+  oss << "<c104." << name() << " on=" << bool_toString(on) << ", qualifier="
+      << QualifierOfCommand_toString(static_cast<int>(qualifier)) << ", "
       << Information::base_toString() << ">";
   return oss.str();
 }

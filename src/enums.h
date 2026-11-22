@@ -94,8 +94,11 @@ enum class CS101_QualifierOfCommand {
   LONG_PULSE = IEC60870_QOC_LONG_PULSE_DURATION,
   PERSISTENT = IEC60870_QOC_PERSISTANT_OUTPUT
 };
-std::string
-QualifierOfCommand_toString(const CS101_QualifierOfCommand &qualifier);
+std::string QualifierOfCommand_toString(int qualifier);
+inline std::string
+QualifierOfCommand_toString(const CS101_QualifierOfCommand qualifier) {
+  return QualifierOfCommand_toString(static_cast<int>(qualifier));
+}
 
 /**
  * @brief IEC60870 cause of initialization reported in end-of-initialization
@@ -172,6 +175,15 @@ enum class Quality {
 };
 constexpr bool enum_bitmask(Quality &&);
 std::string Quality_toString(const Quality &quality);
+
+/// @brief quality bits of SIQ and DIQ (101 7.2.6.1, 7.2.6.2): BL SB NT IV
+constexpr Quality QUALITY_MASK_SIQ = static_cast<Quality>(0xF0);
+/// @brief quality bits of QDS (101 7.2.6.3): OV BL SB NT IV
+constexpr Quality QUALITY_MASK_QDS = static_cast<Quality>(0xF1);
+/// @brief QDS of M_PS_NA_1 (101 7.3.1.20): OV is not used
+constexpr Quality QUALITY_MASK_QDS_NO_OV = static_cast<Quality>(0xF0);
+/// @brief quality bits of QDP (101 7.2.6.4): EI BL SB NT IV
+constexpr Quality QUALITY_MASK_QDP = static_cast<Quality>(0xF8);
 
 /**
  * @brief IEC60870 quality attributes of a binary counter value as enum_bitmask

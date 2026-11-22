@@ -51,7 +51,8 @@ void NormalizedInfo::setValueImpl(const InfoValue val) {
 InfoQuality NormalizedInfo::getQualityImpl() const { return quality; }
 
 void NormalizedInfo::setQualityImpl(const InfoQuality val) {
-  quality = std::get<Quality>(val);
+  quality = acceptQuality(std::get<Quality>(val), qualityMask(), false,
+                          name().c_str());
 }
 
 std::string NormalizedInfo::toString() const {

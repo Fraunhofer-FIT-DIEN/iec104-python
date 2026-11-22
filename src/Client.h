@@ -275,7 +275,7 @@ public:
    * initialization event.
    */
   void onEndOfInitialization(std::shared_ptr<Object::Station> station,
-                             CS101_CauseOfInitialization cause);
+                             std::uint8_t cause);
 
   /**
    * @brief getter for tickRate_ms

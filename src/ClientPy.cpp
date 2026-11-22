@@ -234,6 +234,8 @@ Example
 
 set python callback that will be executed on incoming end-of-initialization messages from stations
 
+The cause is a c104.Coi, or an int for values without a name (reserved values and bit 8, initialization after a change of local parameters).
+
 Parameters
 ----------
 callable: collections.abc.Callable[[c104.Client, c104.Station, c104.Coi], None]

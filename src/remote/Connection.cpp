@@ -1714,9 +1714,8 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         // IncomingMessage rejects zero-object ASDUs, guard anyway
         throw std::domain_error("Missing information object");
       }
-      client->onEndOfInitialization(station,
-                                    static_cast<CS101_CauseOfInitialization>(
-                                        EndOfInitialization_getCOI(io)));
+      // raw octet: a C++ enum cannot hold every COI value
+      client->onEndOfInitialization(station, EndOfInitialization_getCOI(io));
       handled = true;
     }
 

@@ -118,3 +118,20 @@ becomes
 >>> if not station.points:
 >>>     ...
 >>> points = list(station.points)
+
+Information element validation
+------------------------------
+
+Values that IEC 60870-5-101/104 does not permit are rejected when an information object is created or changed:
+
+* **c104.DoubleCmd** accepts only ``c104.Double.OFF`` and ``ON``, **c104.StepCmd** only ``c104.Step.LOWER`` and
+  ``HIGHER`` (``ValueError``). A server answers a received command with another state negatively.
+* Quality flags must belong to the type (``ValueError``): ``Overflow`` only for measured values, step positions, bit
+  strings; ``ElapsedTimeInvalid`` only for protection events; no quality at all for **c104.NormalizedValueInfo**.
+  Single and double point information never transmitted ``Overflow`` in v2 either.
+* Protection event durations are limited to 59999 ms (``OverflowError``).
+
+``qualifier`` of single, double and step commands and the ``cause`` of **Client.on_station_initialized** are a plain
+``int`` for values without an enum name (reserved qualifiers 4..31, causes with bit 8 set):
+
+>>> if isinstance(cause, c104.Coi) and cause == c104.Coi.REMOTE_RESET:

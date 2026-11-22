@@ -40,6 +40,37 @@ namespace {
  * @details a plain number is passed to the python constructor of T, so range
  * errors are reported exactly like c104.Int16(40000) (V3 plan C3)
  */
+/**
+ * @brief qualifier of command from c104.Qoc or int, checked as integer
+ * @details a c104.Qoc may hold any integer, it never becomes a C++ enum
+ * value outside its range
+ */
+std::uint8_t toQualifier(const py::handle &value) {
+  long long raw = 0;
+  if (py::isinstance<CS101_QualifierOfCommand>(value)) {
+    raw = value.attr("value").cast<long long>();
+  } else if (py::isinstance<py::int_>(value) &&
+             !py::isinstance<py::bool_>(value)) {
+    raw = value.cast<long long>();
+  } else {
+    throw py::type_error("qualifier must be c104.Qoc or int");
+  }
+  if (raw < 0 || raw > 31) {
+    throw std::invalid_argument("Qualifier of command " + std::to_string(raw) +
+                                " is out of range 0..31");
+  }
+  return static_cast<std::uint8_t>(raw);
+}
+
+/// @brief c104.Qoc for named values, int for the reserved values 4..31
+py::object fromQualifier(const std::uint8_t value) {
+  if (value <=
+      static_cast<std::uint8_t>(CS101_QualifierOfCommand::PERSISTENT)) {
+    return py::cast(static_cast<CS101_QualifierOfCommand>(value));
+  }
+  return py::int_(value);
+}
+
 template <typename T> T toNumber(const py::handle &value) {
   if (py::isinstance<T>(value)) {
     return value.cast<T>();
@@ -194,8 +225,12 @@ The setter is available via point.quality=xyz)def")
       m, "SingleCmd",
       "This class represents all specific single command information")
       .def(
-          py::init(&Object::SingleCmd::create),
-          R"def(__init__(self: c104.SingleCmd, on: bool, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          py::init([](const bool on, const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return std::make_shared<Object::SingleCmd>(
+                on, false, toQualifier(qualifier), recorded_at, false);
+          }),
+          R"def(__init__(self: c104.SingleCmd, on: bool, qualifier: c104.Qoc | int = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a single command
 
@@ -203,8 +238,8 @@ Parameters
 ----------
 on: bool
     Single command value
-qualifier: c104.Qoc
-    Qualifier of command
+qualifier: c104.Qoc | int
+    Qualifier of command, 0..31 (4..31 are reserved)
 recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -224,8 +259,12 @@ The setter is available via point.value=xyz)def")
           "quality", &Object::SingleCmd::getQuality,
           "None: This information does not contain quality information.")
       .def_property_readonly(
-          "qualifier", &Object::SingleCmd::getQualifier,
-          "c104.Qoc: the command qualifier information (read-only)")
+          "qualifier",
+          [](const Object::SingleCmd &self) {
+            return fromQualifier(self.getQualifier());
+          },
+          "c104.Qoc | int: the command qualifier information, int for the "
+          "reserved values 4..31 (read-only)")
       .def("__repr__", &Object::SingleCmd::toString);
 
   py::class_<Object::DoubleInfo, Object::Information,
@@ -270,17 +309,21 @@ The setter is available via point.quality=xyz)def")
       m, "DoubleCmd",
       "This class represents all specific double command information")
       .def(
-          py::init(&Object::DoubleCmd::create),
-          R"def(__init__(self: c104.DoubleCmd, state: c104.Double, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          py::init([](const DoublePointValue state, const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return std::make_shared<Object::DoubleCmd>(
+                state, false, toQualifier(qualifier), recorded_at, false);
+          }),
+          R"def(__init__(self: c104.DoubleCmd, state: c104.Double, qualifier: c104.Qoc | int = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a double command
 
 Parameters
 ----------
 state: c104.Double
-    Double command value
-qualifier: c104.Qoc
-    Qualifier of command
+    Double command value, OFF or ON (INTERMEDIATE and INDETERMINATE raise ValueError, IEC 60870-5-101 7.2.6.16)
+qualifier: c104.Qoc | int
+    Qualifier of command, 0..31 (4..31 are reserved)
 recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -293,8 +336,12 @@ Example
       .def_property_readonly("state", &Object::DoubleCmd::getState,
                              "c104.Double: the value (read-only)")
       .def_property_readonly(
-          "qualifier", &Object::DoubleCmd::getQualifier,
-          "c104.Qoc: the command qualifier information (read-only)")
+          "qualifier",
+          [](const Object::DoubleCmd &self) {
+            return fromQualifier(self.getQualifier());
+          },
+          "c104.Qoc | int: the command qualifier information, int for the "
+          "reserved values 4..31 (read-only)")
       .def_property_readonly(
           "value", &Object::DoubleCmd::getValue,
           R"def(c104.Double: references property ``state`` (read-only)
@@ -357,15 +404,20 @@ The setter is available via point.quality=xyz)def")
       m, "StepCmd",
       "This class represents all specific step command information")
       .def(
-          py::init(&Object::StepCmd::create),
-          R"def(__init__(self: c104.StepCmd, direction: c104.Step, qualifier: c104.Qoc = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          py::init([](const StepCommandValue direction,
+                      const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return std::make_shared<Object::StepCmd>(
+                direction, false, toQualifier(qualifier), recorded_at, false);
+          }),
+          R"def(__init__(self: c104.StepCmd, direction: c104.Step, qualifier: c104.Qoc | int = c104.Qoc.NONE, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a step command
 
 Parameters
 ----------
 direction: c104.Step
-    Step command direction value
+    Step command direction value, LOWER or HIGHER (INVALID_0 and INVALID_3 raise ValueError, IEC 60870-5-101 7.2.6.17)
 qualifier: c104.Qoc
     Qualifier of Command
 recorded_at: c104.DateTime | datetime.datetime, optional
@@ -380,8 +432,12 @@ Example
       .def_property_readonly("direction", &Object::StepCmd::getStep,
                              "c104.Step: the value (read-only)")
       .def_property_readonly(
-          "qualifier", &Object::StepCmd::getQualifier,
-          "c104.Qoc: the command qualifier information (read-only)")
+          "qualifier",
+          [](const Object::StepCmd &self) {
+            return fromQualifier(self.getQualifier());
+          },
+          "c104.Qoc | int: the command qualifier information, int for the "
+          "reserved values 4..31 (read-only)")
       .def_property_readonly(
           "value", &Object::DoubleCmd::getValue,
           R"def(c104.Step: references property ``direction`` (read-only)
