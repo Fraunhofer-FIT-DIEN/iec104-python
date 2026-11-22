@@ -105,18 +105,18 @@ TEST_CASE("C1: category, name and deep clone of every information class",
   }
 }
 
-TEST_CASE("C1: base classes and Generic", "[object::information][C1]") {
+TEST_CASE("C1: base classes and ClockSyncInfo", "[object::information][C1]") {
   const Object::Information base;
   REQUIRE(base.getCategory() == InfoCategory::GENERIC);
   const Object::Command command;
   REQUIRE(command.getCategory() == InfoCategory::COMMAND);
 
-  auto generic = Object::Generic::create();
-  REQUIRE(generic->name() == "Generic");
-  REQUIRE(generic->getCategory() == InfoCategory::GENERIC);
-  REQUIRE_FALSE(generic->getRecordedAtDateTime().has_value());
-  auto copy = generic->clone();
-  REQUIRE(copy->name() == "Generic");
-  REQUIRE(copy.get() != generic.get());
-  REQUIRE(copy->toString().rfind("<c104.Generic ", 0) == 0);
+  auto clockSync = Object::ClockSyncInfo::create();
+  REQUIRE(clockSync->name() == "ClockSyncInfo");
+  REQUIRE(clockSync->getCategory() == InfoCategory::GENERIC);
+  REQUIRE_FALSE(clockSync->getRecordedAtDateTime().has_value());
+  auto copy = clockSync->clone();
+  REQUIRE(copy->name() == "ClockSyncInfo");
+  REQUIRE(copy.get() != clockSync.get());
+  REQUIRE(copy->toString().rfind("<c104.ClockSyncInfo ", 0) == 0);
 }

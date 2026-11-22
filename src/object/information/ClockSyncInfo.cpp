@@ -19,8 +19,8 @@
  *  See LICENSE file for the complete license text.
  *
  *
- * @file Generic.cpp
- * @brief information-less types (C_IC, C_CI, C_RD, C_CS, M_EI)
+ * @file ClockSyncInfo.cpp
+ * @brief time of a clock synchronization command (C_CS_NA_1)
  *
  * @package iec104-python
  * @namespace object
@@ -28,11 +28,11 @@
  * @authors Martin Unkel <martin.unkel@fit.fraunhofer.de>
  *
  */
-#include "object/information/Generic.h"
+#include "object/information/ClockSyncInfo.h"
 
 using namespace Object;
 
-std::string Generic::toString() const {
+std::string ClockSyncInfo::toString() const {
   std::ostringstream oss;
   oss << "<c104." << name() << " " << Information::base_toString() << ">";
   return oss.str();

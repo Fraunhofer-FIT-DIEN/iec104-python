@@ -58,7 +58,8 @@ enum class InfoCategory {
   COMMAND,
   /// @brief control direction: parameters
   PARAMETER,
-  /// @brief information-less types (system commands, end of initialization)
+  /// @brief no process information: the clock synchronization command and
+  /// the abstract base class
   GENERIC
 };
 

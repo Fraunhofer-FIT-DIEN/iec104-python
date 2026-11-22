@@ -181,7 +181,7 @@ set(c104_SOURCES
     src/object/Information.h
     src/object/information/Information.h
     src/object/information/Command.h
-    src/object/information/Generic.h
+    src/object/information/ClockSyncInfo.h
     src/object/information/SingleInfo.h
     src/object/information/SingleCmd.h
     src/object/information/DoubleInfo.h
@@ -226,7 +226,7 @@ set(c104_SOURCES
     src/Server.h
     src/object/information/Information.cpp
     src/object/information/Command.cpp
-    src/object/information/Generic.cpp
+    src/object/information/ClockSyncInfo.cpp
     src/object/information/SingleInfo.cpp
     src/object/information/SingleCmd.cpp
     src/object/information/DoubleInfo.cpp

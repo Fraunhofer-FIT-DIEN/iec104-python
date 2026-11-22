@@ -19,8 +19,8 @@
  *  See LICENSE file for the complete license text.
  *
  *
- * @file Generic.h
- * @brief information-less types (C_IC, C_CI, C_RD, C_CS, M_EI)
+ * @file ClockSyncInfo.h
+ * @brief time of a clock synchronization command (C_CS_NA_1)
  *
  * @package iec104-python
  * @namespace object
@@ -28,42 +28,43 @@
  * @authors Martin Unkel <martin.unkel@fit.fraunhofer.de>
  *
  */
-#ifndef C104_OBJECT_INFORMATION_GENERIC_H
-#define C104_OBJECT_INFORMATION_GENERIC_H
+#ifndef C104_OBJECT_INFORMATION_CLOCK_SYNC_INFO_H
+#define C104_OBJECT_INFORMATION_CLOCK_SYNC_INFO_H
 
 #include "object/information/Information.h"
 
 namespace Object {
 
 /**
- * @brief information of the types without process value: system commands
- * (interrogation, counter interrogation, read, clock synchronization) and end
- * of initialization; carries only the optional time tag
+ * @brief information of a clock synchronization command (C_CS_NA_1): the
+ * transmitted time is the recorded_at time tag; no process value, category
+ * GENERIC
  */
-class Generic : public Information {
+class ClockSyncInfo : public Information {
 public:
-  [[nodiscard]] static std::shared_ptr<Generic>
+  [[nodiscard]] static std::shared_ptr<ClockSyncInfo>
   create(const std::optional<Object::DateTime> recorded_at = std::nullopt) {
-    return std::make_shared<Generic>(recorded_at, false);
+    return std::make_shared<ClockSyncInfo>(recorded_at, false);
   }
 
-  explicit Generic(std::optional<Object::DateTime> recorded_at = std::nullopt,
-                   bool readonly = false)
+  explicit ClockSyncInfo(
+      std::optional<Object::DateTime> recorded_at = std::nullopt,
+      bool readonly = false)
       : Information(std::move(recorded_at), readonly) {}
 
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::GENERIC;
   }
 
-  [[nodiscard]] std::string name() const override { return "Generic"; }
+  [[nodiscard]] std::string name() const override { return "ClockSyncInfo"; }
 
   [[nodiscard]] std::string toString() const override;
 
   [[nodiscard]] std::shared_ptr<Information> cloneUnlocked() const override {
-    return std::make_shared<Generic>(*this);
+    return std::make_shared<ClockSyncInfo>(*this);
   }
 };
 
 } // namespace Object
 
-#endif // C104_OBJECT_INFORMATION_GENERIC_H
+#endif // C104_OBJECT_INFORMATION_CLOCK_SYNC_INFO_H

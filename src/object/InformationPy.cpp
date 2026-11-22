@@ -48,8 +48,7 @@ void init_information(py::module_ &m) {
       .value("PARAMETER", Object::InfoCategory::PARAMETER,
              "control direction: parameters")
       .value("GENERIC", Object::InfoCategory::GENERIC,
-             "information-less types (system commands, end of "
-             "initialization)");
+             "no process information (clock synchronization command)");
 
   py::class_<Object::Information, std::shared_ptr<Object::Information>>(
       m, "Information",
