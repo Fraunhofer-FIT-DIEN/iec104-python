@@ -365,6 +365,18 @@ class TransportSecurityVersionTestCase(unittest.TestCase):
         self.assertIsNone(ts.set_version(c104.TlsVersion.TLS_1_2,
                                          c104.TlsVersion.TLS_1_3))
 
+    def test_unknown_version_values_rejected(self):
+        # SEC-27: a c104.TlsVersion may hold any integer, it is checked as an
+        # integer before it becomes a C++ enum value
+        ts = c104.TransportSecurity()
+        for bogus in (8, 99):  # c104.TlsVersion(-1) cannot be constructed
+            with self.assertRaises(ValueError):
+                ts.set_version(min=c104.TlsVersion(bogus))
+            with self.assertRaises(ValueError):
+                ts.set_version(max=c104.TlsVersion(bogus))
+        with self.assertRaises(TypeError):
+            ts.set_version(min=6)
+
     def test_versions_below_1_2_rejected(self):
         # SECURITY.md L4: SSL 3.0 / TLS 1.0 / TLS 1.1 are not compiled into mbedtls
         ts = c104.TransportSecurity()

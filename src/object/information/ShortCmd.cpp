@@ -35,6 +35,11 @@ using namespace Object;
 InfoValue ShortCmd::getValueImpl() const { return target; }
 
 void ShortCmd::setValueImpl(const InfoValue val) {
+  // a Python int arrives as int32_t (InfoValue order), accept it as in v2
+  if (const auto *integer = std::get_if<int32_t>(&val)) {
+    target = static_cast<float>(*integer);
+    return;
+  }
   target = std::get<float>(val);
 }
 

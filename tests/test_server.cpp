@@ -41,8 +41,6 @@
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
 #include "types.h"
 
 namespace py = pybind11;
@@ -586,7 +584,7 @@ TEST_CASE("Server: send not enabled returns false", "[server][send]") {
   auto station = server->addStation(1);
   auto point = station->addPoint(11, IEC60870_5_TypeID::M_SP_NA_1);
 
-  auto message = Remote::Message::PointMessage::create(point);
+  auto message = Remote::Message::OutgoingMessage::create(point);
   // not enabled -> false
   REQUIRE(server->send(message) == false);
 }
@@ -614,7 +612,7 @@ TEST_CASE("Server: transmit monitoring + control + high-priority send",
 
   // send high priority via mock connection (non-periodic, non-spontaneous)
   {
-    auto msg = Remote::Message::PointMessage::create(mpoint);
+    auto msg = Remote::Message::OutgoingMessage::create(mpoint);
     msg->setCauseOfTransmission(CS101_COT_REQUEST);
     REQUIRE(server->send(msg, mock) == true);
     REQUIRE(state.sendASDU_count == 1);
@@ -622,7 +620,7 @@ TEST_CASE("Server: transmit monitoring + control + high-priority send",
 
   server->stop();
   // after stop -> enabled false, send returns false
-  auto msg2 = Remote::Message::PointMessage::create(mpoint);
+  auto msg2 = Remote::Message::OutgoingMessage::create(mpoint);
   REQUIRE(server->send(msg2) == false);
   REQUIRE(server->send(msg2, mock) == false);
 }

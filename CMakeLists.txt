@@ -214,10 +214,10 @@ set(c104_SOURCES
     src/remote/message/IncomingMessage.h
     src/remote/message/OutgoingMessage.cpp
     src/remote/message/OutgoingMessage.h
-    src/remote/message/PointCommand.cpp
-    src/remote/message/PointCommand.h
-    src/remote/message/PointMessage.cpp
-    src/remote/message/PointMessage.h
+    src/transformer/Information.cpp
+    src/transformer/Information.h
+    src/transformer/Type.cpp
+    src/transformer/Type.h
     src/remote/message/Batch.cpp
     src/remote/message/Batch.h
     src/Client.cpp
@@ -306,6 +306,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_gil_state.cpp
     tests/test_object_datetime.cpp
     tests/test_object_information.cpp
+    tests/test_transformer.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)

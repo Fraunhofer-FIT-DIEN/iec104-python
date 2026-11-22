@@ -61,7 +61,7 @@
 #include "remote/TransportSecurity.h"
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
-#include "remote/message/PointMessage.h"
+#include "remote/message/OutgoingMessage.h"
 #include "types.h"
 
 namespace py = pybind11;
@@ -387,14 +387,13 @@ TEST_CASE("SEC-26: a TransportSecurity is bound to one role",
 TEST_CASE("SEC-27: TLS setters accept only declared enum members",
           "[security][reaudit][remote::TransportSecurity]") {
   auto ts = Remote::TransportSecurity::create(false, false);
-  auto const bogusVersion = static_cast<TLSConfigVersion>(8);
-  REQUIRE_THROWS_AS(ts->setVersion(bogusVersion, TLS_VERSION_NOT_SELECTED),
+  // c104.TlsVersion(8) / (-1): rejected as integers, before a
+  // TLSConfigVersion exists (holding 8 in it would be undefined behaviour)
+  REQUIRE_THROWS_AS(Remote::TransportSecurity::versionFromInt(8),
                     std::invalid_argument);
-  REQUIRE_THROWS_AS(ts->setVersion(TLS_VERSION_TLS_1_2, bogusVersion),
+  REQUIRE_THROWS_AS(Remote::TransportSecurity::versionFromInt(-1),
                     std::invalid_argument);
-  REQUIRE_THROWS_AS(
-      ts->setVersion(static_cast<TLSConfigVersion>(-1), TLS_VERSION_TLS_1_3),
-      std::invalid_argument);
+  REQUIRE(Remote::TransportSecurity::versionFromInt(7) == TLS_VERSION_TLS_1_3);
   // the existing floor and valid ranges are unchanged
   REQUIRE_THROWS_AS(ts->setVersion(TLS_VERSION_TLS_1_1, TLS_VERSION_TLS_1_3),
                     std::invalid_argument);
@@ -509,7 +508,7 @@ TEST_CASE("SEC-30: messages encode from a private, locked snapshot",
   point->setInfo(Object::ScaledInfo::create(LimitedInt16(0)));
 
   // the message owns an independent copy of the point's information
-  auto message = Remote::Message::PointMessage::create(point);
+  auto message = Remote::Message::OutgoingMessage::create(point);
   REQUIRE(message->getInfo());
   REQUIRE(message->getInfo().get() != point->getInfo().get());
 
@@ -526,7 +525,7 @@ TEST_CASE("SEC-30: messages encode from a private, locked snapshot",
       }
     });
     for (int i = 0; i < 2000; ++i) {
-      auto m = Remote::Message::PointMessage::create(point);
+      auto m = Remote::Message::OutgoingMessage::create(point);
       auto const v = std::get<LimitedInt16>(m->getInfo()->getValue()).get();
       if (v != 0 && v != 1000 && v != -1000) {
         bad++;

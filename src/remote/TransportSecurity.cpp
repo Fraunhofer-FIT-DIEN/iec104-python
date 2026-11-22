@@ -30,6 +30,7 @@
  */
 
 #include "TransportSecurity.h"
+
 #include "Helper.h"
 #include "module/ThreadOwner.h"
 
@@ -356,29 +357,34 @@ void TransportSecurity::setHostnameVerification(
   }
 }
 
+TLSConfigVersion TransportSecurity::versionFromInt(const long long value) {
+  // pybind11 enums accept any integer: as minimum an unknown value removed
+  // the version floor in lib60870, as maximum it broke every handshake.
+  // TLSConfigVersion has no fixed underlying type, holding a value outside
+  // its range is undefined behaviour, so the integer is checked first
+  switch (value) {
+  case TLS_VERSION_NOT_SELECTED:
+  case TLS_VERSION_SSL_3_0:
+  case TLS_VERSION_TLS_1_0:
+  case TLS_VERSION_TLS_1_1:
+  case TLS_VERSION_TLS_1_2:
+  case TLS_VERSION_TLS_1_3:
+    return static_cast<TLSConfigVersion>(value);
+  default:
+    throw std::invalid_argument("Unknown TLS version " + std::to_string(value) +
+                                ", use a member of c104.TlsVersion");
+  }
+}
+
 void TransportSecurity::setVersion(const TLSConfigVersion min,
                                    const TLSConfigVersion max) {
   std::lock_guard<std::mutex> const lock(config_mutex);
   assertWritable();
   // SSL 3.0, TLS 1.0 and TLS 1.1 do not exist in mbedtls 3.x, such a config
   // can never complete a handshake
-  for (const auto version : {min, max}) {
-    // pybind11 enums accept any integer: as minimum an unknown value removed
-    // the version floor in lib60870, as maximum it broke every handshake
-    switch (version) {
-    case TLS_VERSION_NOT_SELECTED:
-    case TLS_VERSION_SSL_3_0:
-    case TLS_VERSION_TLS_1_0:
-    case TLS_VERSION_TLS_1_1:
-    case TLS_VERSION_TLS_1_2:
-    case TLS_VERSION_TLS_1_3:
-      break;
-    default:
-      throw std::invalid_argument("Unknown TLS version " +
-                                  std::to_string(static_cast<int>(version)) +
-                                  ", use a member of c104.TlsVersion");
-    }
-    if (version != TLS_VERSION_NOT_SELECTED && version < TLS_VERSION_TLS_1_2) {
+  for (const auto value : {min, max}) {
+    // unknown values are rejected by versionFromInt() at the python boundary
+    if (value != TLS_VERSION_NOT_SELECTED && value < TLS_VERSION_TLS_1_2) {
       throw std::invalid_argument(
           "TLS versions below 1.2 are not supported, use TLS_1_2 or TLS_1_3");
     }

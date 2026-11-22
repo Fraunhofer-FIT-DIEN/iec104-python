@@ -36,8 +36,7 @@
 #include "remote/Helper.h"
 #include "remote/TransportSecurity.h"
 #include "remote/message/Batch.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
+#include "remote/message/OutgoingMessage.h"
 #include <cstring>
 #include <pybind11/chrono.h>
 #include <type_traits>
@@ -1213,7 +1212,7 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
 
   // report monitoring point
   if (type < S_IT_TC_1) {
-    auto message = Message::PointMessage::create(std::move(point));
+    auto message = Message::OutgoingMessage::create(std::move(point));
     message->setCauseOfTransmission(cause);
     message->setOriginatorAddress(originator);
     return send(std::move(message), connection, connectionId);
@@ -1221,7 +1220,7 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
 
   // lazy confirm previous control command
   if (type > S_IT_TC_1 && type < M_EI_NA_1) {
-    auto message = Message::PointCommand::create(std::move(point));
+    auto message = Message::OutgoingMessage::create(std::move(point));
     message->setCauseOfTransmission(cause);
     message->setOriginatorAddress(originator);
     return send(std::move(message), connection, connectionId);
@@ -1318,7 +1317,7 @@ bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
 
     try {
       // catch exception in create, if point was detached in meanwhile
-      auto message = Remote::Message::PointMessage::create(point);
+      auto message = Remote::Message::OutgoingMessage::create(point);
 
       // not added
       if (!CS101_ASDU_addInformationObject(asdu,

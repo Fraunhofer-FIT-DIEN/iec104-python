@@ -463,8 +463,7 @@ TEST_CASE("ConnectionInit_toString", "[enums]") {
           "INIT_CLOCK_SYNC");
   REQUIRE(ConnectionInit_toString(ConnectionInit::INIT_MUTED) == "INIT_MUTED");
   REQUIRE(ConnectionInit_toString(ConnectionInit::INIT_NONE) == "INIT_NONE");
-  REQUIRE(ConnectionInit_toString(static_cast<ConnectionInit>(99)) ==
-          "UNKNOWN");
+  REQUIRE(ConnectionInit_toString(static_cast<ConnectionInit>(7)) == "UNKNOWN");
 }
 
 TEST_CASE("CommandResponseState_toString", "[enums]") {
@@ -474,8 +473,8 @@ TEST_CASE("CommandResponseState_toString", "[enums]") {
           "RESPONSE_STATE_SUCCESS");
   REQUIRE(CommandResponseState_toString(RESPONSE_STATE_NONE) ==
           "RESPONSE_STATE_NONE");
-  REQUIRE(CommandResponseState_toString(
-              static_cast<CommandResponseState>(99)) == "UNKNOWN");
+  REQUIRE(CommandResponseState_toString(static_cast<CommandResponseState>(3)) ==
+          "UNKNOWN");
 }
 
 TEST_CASE("CommandProcessState_toString", "[enums]") {
@@ -489,7 +488,7 @@ TEST_CASE("CommandProcessState_toString", "[enums]") {
           "COMMAND_AWAIT_CON_TERM");
   REQUIRE(CommandProcessState_toString(COMMAND_AWAIT_REQUEST) ==
           "COMMAND_AWAIT_REQUEST");
-  REQUIRE(CommandProcessState_toString(static_cast<CommandProcessState>(99)) ==
+  REQUIRE(CommandProcessState_toString(static_cast<CommandProcessState>(7)) ==
           "UNKNOWN");
 }
 

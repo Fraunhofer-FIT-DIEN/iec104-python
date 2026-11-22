@@ -36,6 +36,11 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+namespace {
+/// largest IEC60870_5_TypeID (F_SC_NB_1), the enum's valid range is 0..127
+constexpr unsigned MAX_TYPE_ID = 127;
+} // namespace
+
 bool Remote::isSingleCommonAddress(const std::uint_fast16_t commonAddress) {
   return 0 < commonAddress && IEC60870_GLOBAL_COMMON_ADDRESS > commonAddress;
 }
@@ -126,8 +131,15 @@ std::string Remote::rawMessageFormatter(const uint_fast8_t *msg,
     // The I-format ASDU header spans offsets 6..11 and needs at least 12
     // octets in the buffer to be read safely.
     if (messageSize >= 12) {
-      auto typeId = (IEC60870_5_TypeID)msg[IEC60870_TYPEID_OFFSET];
-      s += " | " + std::string(TypeID_toString(typeId));
+      // peer data: IEC60870_5_TypeID has no fixed underlying type and ends at
+      // 127, casting a larger octet to it is undefined behaviour
+      const auto rawType = msg[IEC60870_TYPEID_OFFSET];
+      if (rawType <= MAX_TYPE_ID) {
+        s += " | " + std::string(TypeID_toString(
+                         static_cast<IEC60870_5_TypeID>(rawType)));
+      } else {
+        s += " | UNKNOWN_TYPE_ID(" + std::to_string(rawType) + ")";
+      }
 
       numberOfObjects =
           static_cast<uint8_t>(msg[IEC60870_STRUCTURE_OFFSET] & 0b01111111);
@@ -276,8 +288,14 @@ py::dict Remote::rawMessageDictionaryFormatter(const uint_fast8_t *msg,
     // the ASDU header spans offsets 6..11 and needs at least 12 octets to be
     // read safely
     if (messageSize >= 12) {
-      type = static_cast<IEC60870_5_TypeID>(msg[IEC60870_TYPEID_OFFSET]);
-      d["type"] = type;
+      // peer data: see rawMessageFormatter, an octet above 127 is no type
+      const auto rawType = msg[IEC60870_TYPEID_OFFSET];
+      if (rawType <= MAX_TYPE_ID) {
+        type = static_cast<IEC60870_5_TypeID>(rawType);
+        d["type"] = type;
+      } else {
+        d["type"] = static_cast<int>(rawType);
+      }
 
       d["numberOfObjects"] =
           static_cast<uint8_t>(msg[IEC60870_STRUCTURE_OFFSET] & 0b01111111);

@@ -109,8 +109,13 @@ for san in "${chosen[@]}"; do
       fi
       ;;
     ubsan)
+      # -fno-sanitize=function: lib60870 calls its information objects through
+      # a function pointer table of generic type (cs101_information_objects.c,
+      # encode/destroy), which -fsanitize=function reports on every message.
+      # With -fno-sanitize-recover=all that vendored report stopped the run
+      # first and hid every finding behind it (upstream report, plan phase H).
       if ! run_sanitizer ubsan \
-        "-fsanitize=undefined -fno-sanitize-recover=all -O1" \
+        "-fsanitize=undefined -fno-sanitize=function -fno-sanitize-recover=all -O1" \
         "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"; then
         fail_count=$((fail_count + 1))
       fi

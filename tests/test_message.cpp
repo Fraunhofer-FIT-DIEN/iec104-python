@@ -45,8 +45,6 @@
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
 #include "types.h"
 
 #include <pybind11/pybind11.h> // GIL footgun: do not create a second interpreter
@@ -159,7 +157,10 @@ TEST_CASE("IncomingMessage metadata getters and single-object extraction",
   REQUIRE(m->getAsdu() != nullptr);
   REQUIRE(m->getInfo() != nullptr);
   REQUIRE(m->getInformationObject() != nullptr);
-  REQUIRE(m->getRawBytes() != nullptr);
+  // getRawBytes() hands out a new[] buffer owned by the caller
+  const unsigned char *raw = m->getRawBytes();
+  REQUIRE(raw != nullptr);
+  delete[] raw;
   REQUIRE(m->toString().find("M_SP_NA_1") != std::string::npos);
   REQUIRE(m->getRawMessageString().find("I-Format") != std::string::npos);
 }
@@ -940,7 +941,7 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
     // Some classifier branches only ever return true (their range checks are
     // structurally empty), so a "bad" COT cannot reach the false path there.
     // Pass the sentinel to skip the false assertion for those types.
-    if (bad != static_cast<CS101_CauseOfTransmission>(-1)) {
+    if (bad != static_cast<CS101_CauseOfTransmission>(63)) {
       auto invalid = makeIncoming(t, 1, bad, 1, [t, &makeCompatibleIO]() {
         return makeCompatibleIO(t);
       });
@@ -950,7 +951,9 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
 
   // Sentinel: skips the "invalid" assertion for types whose classifier branch
   // can never return false.
-  const auto NO_BAD = static_cast<CS101_CauseOfTransmission>(-1);
+  // 63: largest value of the 6-bit COT range without enumerator (-1 would be
+  // outside the enum's range, undefined behaviour)
+  const auto NO_BAD = static_cast<CS101_CauseOfTransmission>(63);
 
   // M_SP_NA_1 / M_DP_NA_1 / M_ST_NA_1 group (never returns false)
   eval(M_SP_NA_1, CS101_COT_SPONTANEOUS, NO_BAD);
@@ -1190,7 +1193,7 @@ TEST_CASE("PointMessage over monitoring types",
   for (const auto &c : cases) {
     auto point = makeAttachedPoint(c.type, 10, ioa);
     c.setup(point);
-    auto msg = PointMessage::create(point);
+    auto msg = OutgoingMessage::create(point);
     REQUIRE(msg->getType() == c.type);
     REQUIRE(msg->getCommonAddress() == 10);
     REQUIRE(msg->getIOA() == ioa);
@@ -1201,11 +1204,13 @@ TEST_CASE("PointMessage over monitoring types",
   }
 }
 
-TEST_CASE("PointMessage throws for unsupported types",
-          "[remote::message::pointmessage]") {
-  // A control point is not a monitoring point -> default throw
+TEST_CASE("OutgoingMessage of a control point is an activation",
+          "[remote::message::outgoing]") {
+  // one codec for both directions (C2): a control point yields a command
   auto point = makeAttachedPoint(C_SC_NA_1, 10, 1);
-  REQUIRE_THROWS_AS(PointMessage::create(point), std::invalid_argument);
+  auto msg = OutgoingMessage::create(point);
+  REQUIRE(msg->getCauseOfTransmission() == CS101_COT_ACTIVATION);
+  REQUIRE(msg->getInformationObject() != nullptr);
 }
 
 TEST_CASE("PointMessage counter objects keep their binary counter reading",
@@ -1237,7 +1242,7 @@ TEST_CASE("PointMessage counter objects keep their binary counter reading",
 
   for (int i = 0; i < 500; i++) {
     {
-      auto msg = PointMessage::create(withoutTime);
+      auto msg = OutgoingMessage::create(withoutTime);
       auto totals =
           reinterpret_cast<IntegratedTotals>(msg->getInformationObject());
       REQUIRE(totals != nullptr);
@@ -1249,7 +1254,7 @@ TEST_CASE("PointMessage counter objects keep their binary counter reading",
       REQUIRE(BinaryCounterReading_isInvalid(bcr));
     }
     {
-      auto msg = PointMessage::create(withTime);
+      auto msg = OutgoingMessage::create(withTime);
       auto totals = reinterpret_cast<IntegratedTotalsWithCP56Time2a>(
           msg->getInformationObject());
       REQUIRE(totals != nullptr);
@@ -1368,7 +1373,7 @@ TEST_CASE("PointCommand over control types (select and execute)",
     for (const auto &c : cases) {
       auto point = makeAttachedPoint(c.type, 20, ioa);
       c.setup(point);
-      auto msg = PointCommand::create(point, select);
+      auto msg = OutgoingMessage::create(point, select);
       REQUIRE(msg->getType() == c.type);
       REQUIRE(msg->getCommonAddress() == 20);
       REQUIRE(msg->getIOA() == ioa);
@@ -1385,10 +1390,12 @@ TEST_CASE("PointCommand over control types (select and execute)",
   }
 }
 
-TEST_CASE("PointCommand throws for non-command point",
-          "[remote::message::pointcommand]") {
+TEST_CASE("OutgoingMessage of a monitoring point is spontaneous",
+          "[remote::message::outgoing]") {
   auto point = makeAttachedPoint(M_SP_NA_1, 20, 1);
-  REQUIRE_THROWS_AS(PointCommand::create(point), std::invalid_argument);
+  auto msg = OutgoingMessage::create(point);
+  REQUIRE(msg->getCauseOfTransmission() == CS101_COT_SPONTANEOUS);
+  REQUIRE(msg->getInformationObject() != nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -1400,7 +1407,7 @@ TEST_CASE("OutgoingMessage with attached point drives base methods",
   auto point = makeAttachedPoint(M_ME_NC_1, 30, 77);
   REQUIRE(point->getStation() != nullptr);
 
-  auto msg = PointMessage::create(point);
+  auto msg = OutgoingMessage::create(point);
   // base setters
   msg->setOriginatorAddress(9);
   REQUIRE(msg->getOriginatorAddress() == 9);
@@ -1417,7 +1424,7 @@ TEST_CASE("OutgoingMessage with attached point drives base methods",
 
 TEST_CASE("OutgoingMessage throws without a point",
           "[remote::message::outgoing]") {
-  REQUIRE_THROWS_AS(PointMessage::create(nullptr), std::invalid_argument);
+  REQUIRE_THROWS_AS(OutgoingMessage::create(nullptr), std::invalid_argument);
 }
 
 // ---------------------------------------------------------------------------
@@ -1604,7 +1611,7 @@ TEST_CASE("A2: counter quality flags map to the BCR bits of IEC 60870-5-101",
     auto point = makeAttachedPoint(M_IT_NA_1, 10, 300 + c.bit);
     point->setInfo(
         Object::BinaryCounterInfo::create(77, LimitedUInt5(3), c.expected));
-    auto msg = PointMessage::create(point);
+    auto msg = OutgoingMessage::create(point);
     auto bcr = IntegratedTotals_getBCR(
         reinterpret_cast<IntegratedTotals>(msg->getInformationObject()));
     REQUIRE(BinaryCounterReading_hasCarry(bcr) == c.carry);
@@ -1691,7 +1698,7 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
     // DEC-5); the defaults send UTC without SU bit, the flags IV and RES1 stay
     auto sp = makeAttachedPoint(M_SP_TB_1, 10, 401);
     sp->setInfo(Object::SingleInfo::create(true, Quality::None, tag));
-    auto msg = PointMessage::create(sp);
+    auto msg = OutgoingMessage::create(sp);
     auto tm = SinglePointWithCP56Time2a_getTimestamp(
         reinterpret_cast<SinglePointWithCP56Time2a>(
             msg->getInformationObject()));
@@ -1703,7 +1710,7 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
     // summer time with the SU bit option: SU set, wall clock one hour ahead
     sp->getStation()->setDaylightSavingTime(true);
     sp->getStation()->setTimeSummerBit(true);
-    msg = PointMessage::create(sp);
+    msg = OutgoingMessage::create(sp);
     tm = SinglePointWithCP56Time2a_getTimestamp(
         reinterpret_cast<SinglePointWithCP56Time2a>(
             msg->getInformationObject()));
@@ -1715,7 +1722,7 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
     sc->getStation()->setTimeSummerBit(true);
     sc->setInfo(
         Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, tag));
-    auto cmd = PointCommand::create(sc);
+    auto cmd = OutgoingMessage::create(sc);
     auto ct = SingleCommandWithCP56Time2a_getTimestamp(
         reinterpret_cast<SingleCommandWithCP56Time2a>(
             cmd->getInformationObject()));

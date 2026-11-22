@@ -108,6 +108,9 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- **TransportSecurity.set_version()** checks a ``c104.TlsVersion`` as integer before it becomes a C++ enum value; an unknown value such as ``c104.TlsVersion(8)`` is still rejected with ValueError, without undefined behaviour
+- **c104.explain_bytes()** and the raw message formatter treat a type identification octet above 127 as unknown instead of casting it to the type enum (undefined behaviour on peer data); ``explain_bytes_dict()`` reports it as int
+- assigning a Python **int** to the value of a binary counter point (``M_IT_*``) raised ValueError, because the int was converted to float first; float points still accept an int
 - **BinaryCounterInfo(counter=...)** without explicit quality raised TypeError, because the default quality was a ``c104.Quality`` instead of a ``c104.BinaryCounterQuality``
 - fix received time tags with the summer time bit (SU) set: the wall clock is converted to the correct UTC instant (one hour earlier) instead of being taken as UTC
 - fix a data race between reading and writing ``Server.protocol_parameters`` / ``Connection.protocol_parameters`` from different threads (found by ThreadSanitizer)

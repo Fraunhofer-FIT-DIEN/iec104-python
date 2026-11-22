@@ -255,6 +255,26 @@ class BinaryCounterInfoTest(InformationBaseTest):
         self.assertIsInstance(info.quality.is_good(), bool)
         self._check_base(info)
 
+    def test_int_value_on_float_and_counter_points(self):
+        # InfoValue tries int before float: counters get an int, float points
+        # still accept an int as in v2
+        server = make_server(24332)
+        station = server.add_station(common_address=1)
+        short = station.add_point(io_address=71, type=c104.Type.M_ME_NC_1)
+        short.value = 5
+        self.assertEqual(short.value, 5.0)
+        self.assertIsInstance(short.value, float)
+        short.value = 1.25
+        self.assertEqual(short.value, 1.25)
+        cmd = station.add_point(io_address=72, type=c104.Type.C_SE_NC_1)
+        cmd.value = 7
+        self.assertEqual(cmd.value, 7.0)
+        counter = station.add_point(io_address=73, type=c104.Type.M_IT_NA_1)
+        counter.value = 123456
+        self.assertEqual(counter.value, 123456)
+        self.assertIsInstance(counter.value, int)
+        server.stop()
+
     def test_point_roundtrip(self):
         server = make_server(24320)
         station = server.add_station(common_address=1)

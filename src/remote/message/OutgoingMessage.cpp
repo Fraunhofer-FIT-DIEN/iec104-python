@@ -33,6 +33,7 @@
 
 #include "object/DataPoint.h"
 #include "object/Station.h"
+#include "transformer/Information.h"
 
 using namespace Remote::Message;
 
@@ -43,7 +44,7 @@ OutgoingMessage::OutgoingMessage() : IMessageInterface() {
 }
 
 OutgoingMessage::OutgoingMessage(
-    const std::shared_ptr<Object::DataPoint> &point)
+    const std::shared_ptr<Object::DataPoint> &point, const bool select)
     : IMessageInterface() {
   if (!point)
     throw std::invalid_argument("Cannot create OutgoingMessage without point");
@@ -73,23 +74,21 @@ OutgoingMessage::OutgoingMessage(
   }
 
   informationObjectAddress = point->getInformationObjectAddress();
+
+  // monitoring direction reports spontaneously, control direction activates
+  causeOfTransmission =
+      (type < C_SC_NA_1) ? CS101_COT_SPONTANEOUS : CS101_COT_ACTIVATION;
+  io = Transformer::asInformationObject(info, informationObjectAddress, type,
+                                        stationTime, select);
   DEBUG_PRINT(Debug::Message,
               "Created (outgoing) at " +
                   std::to_string(reinterpret_cast<std::uintptr_t>(this)));
 }
 
-void OutgoingMessage::encodeTime(sCP56Time2a &out) const {
-  if (!info) {
-    throw std::invalid_argument("Cannot encode time tag without information");
-  }
-  if (const auto recorded = info->getRecordedAtDateTime()) {
-    stationTime.encode(*recorded, out, false);
-  } else {
-    stationTime.encode(info->getProcessedAtDateTime(), out, true);
-  }
-}
-
 OutgoingMessage::~OutgoingMessage() {
+  if (io) {
+    InformationObject_destroy(io);
+  }
   DEBUG_PRINT(Debug::Message,
               "Removed (outgoing) at " +
                   std::to_string(reinterpret_cast<std::uintptr_t>(this)));

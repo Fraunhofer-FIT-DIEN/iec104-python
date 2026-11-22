@@ -53,7 +53,7 @@
 #include "remote/Helper.h"
 #include "remote/TransportSecurity.h"
 #include "remote/message/IncomingMessage.h"
-#include "remote/message/PointCommand.h"
+#include "remote/message/OutgoingMessage.h"
 #include "types.h"
 
 #include "mock_helpers.h"
@@ -606,7 +606,7 @@ TEST_CASE("Connection command returns false when not open",
   ctrlPoint->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
   REQUIRE(ctrlPoint->getCommandMode() == SELECT_AND_EXECUTE_COMMAND);
 
-  auto msg = Remote::Message::PointCommand::create(ctrlPoint, false);
+  auto msg = Remote::Message::OutgoingMessage::create(ctrlPoint, false);
   REQUIRE(conn->command(msg) == false);
   REQUIRE(conn->command(msg, false) == false);
   REQUIRE(conn->command(msg, true, COMMAND_AWAIT_CON_TERM) == false);

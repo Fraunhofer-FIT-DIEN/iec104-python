@@ -314,7 +314,22 @@ Example
 )def",
           "cert"_a)
       .def(
-          "set_version", &Remote::TransportSecurity::setVersion,
+          "set_version",
+          // validate the integer before a TLSConfigVersion exists: a
+          // c104.TlsVersion may hold any integer (SEC-27)
+          [](Remote::TransportSecurity &self, const py::handle &min,
+             const py::handle &max) {
+            const auto version = [](const py::handle &value) {
+              const auto tlsVersion =
+                  py::module_::import("c104").attr("TlsVersion");
+              if (!py::isinstance(value, tlsVersion)) {
+                throw py::type_error("expected c104.TlsVersion");
+              }
+              return Remote::TransportSecurity::versionFromInt(
+                  value.attr("value").cast<long long>());
+            };
+            self.setVersion(version(min), version(max));
+          },
           R"def(set_version(self: c104.TransportSecurity, min: c104.TlsVersion = c104.TlsVersion.NOT_SELECTED, max: c104.TlsVersion = c104.TlsVersion.NOT_SELECTED) -> None
 
 sets the supported min and/or max TLS version

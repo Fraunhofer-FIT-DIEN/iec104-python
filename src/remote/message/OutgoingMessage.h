@@ -49,7 +49,22 @@ public:
   OutgoingMessage(const OutgoingMessage &) = delete;
   OutgoingMessage &operator=(const OutgoingMessage &) = delete;
 
-  // destructor
+  /**
+   * @brief Create the message that reports or commands the information of a
+   * point, type identification of the point
+   * @param point point whose information is sent
+   * @param select select flag of a command in select-and-execute mode
+   * @throws std::invalid_argument if point reference, point type or station
+   * reference is invalid, or the information cannot be encoded
+   */
+  [[nodiscard]] static std::shared_ptr<OutgoingMessage>
+  create(const std::shared_ptr<Object::DataPoint> &point,
+         const bool select = false) {
+    // Not using std::make_shared because the constructor is protected.
+    return std::shared_ptr<OutgoingMessage>(new OutgoingMessage(point, select));
+  }
+
+  // destructor, releases the information object
   ~OutgoingMessage() override;
 
   /**
@@ -73,18 +88,11 @@ protected:
    * to a given DataPoint
    * @param point point that defines the receiver and related information of the
    * outgoing message
+   * @param select select flag of a command
    * @throws std::invalid_argument if point reference or station reference is
-   * invalid
+   * invalid, or the information cannot be encoded
    */
-  explicit OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point);
-
-  /**
-   * @brief encode the time tag of the information snapshot in the station's
-   * timezone (V3 plan DEC-5): recorded_at, else processed_at as module
-   * generated time tag
-   * @throws std::invalid_argument if the wall clock is outside 2000..2099
-   */
-  void encodeTime(sCP56Time2a &out) const;
+  OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point, bool select);
 
   /// @brief time settings of the receiving station, taken at creation
   Object::StationTime stationTime{};

@@ -185,11 +185,13 @@ struct Task {
  */
 constexpr auto TASK_DELAY_THRESHOLD = std::chrono::milliseconds(100);
 
-// use primitives at the end, to avoid pybind11 down-casts (i .e. int)
+// use primitives at the end, to avoid pybind11 down-casts (i .e. int);
+// int32_t before float: pybind11 loads a Python int as float even without
+// conversion, so an integer counter value would otherwise arrive as float
 typedef std::variant<std::monostate, DoublePointValue, LimitedInt7,
                      StepCommandValue, Byte32, NormalizedFloat, LimitedInt16,
                      EventState, StartEvents, OutputCircuits, FieldSet16, bool,
-                     float, int32_t>
+                     int32_t, float>
     InfoValue;
 typedef std::variant<std::monostate, Quality, BinaryCounterQuality> InfoQuality;
 
@@ -221,8 +223,6 @@ namespace Message {
 class IncomingMessage;
 class OutgoingMessage;
 class Batch;
-class PointMessage;
-class PointCommand;
 } // namespace Message
 class Connection;
 class TransportSecurity;

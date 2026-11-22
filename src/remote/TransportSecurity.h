@@ -182,6 +182,12 @@ public:
                   TLSConfigVersion max = TLS_VERSION_NOT_SELECTED);
 
   /**
+   * @brief convert an integer (python c104.TlsVersion) into a TLS version
+   * @throws std::invalid_argument if value is no TLSConfigVersion member
+   */
+  static TLSConfigVersion versionFromInt(long long value);
+
+  /**
    * @brief set python callback that is executed on TLS security events
    * @param callable python callback or None to unset
    * @throws std::invalid_argument if the callable signature does not match
