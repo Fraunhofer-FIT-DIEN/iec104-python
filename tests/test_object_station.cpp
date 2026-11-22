@@ -124,3 +124,30 @@ TEST_CASE("Orphaned station rejects addPoint", "[object::station][M8]") {
                     std::runtime_error);
   REQUIRE(station->getPoint(2) == nullptr);
 }
+
+TEST_CASE("B4: station time settings", "[object::station][B4]") {
+  using namespace std::chrono_literals;
+  auto station = Object::Station::create(14, nullptr, nullptr);
+  auto defaults = station->getTimeSettings();
+  REQUIRE(defaults.offset == 0s);
+  REQUIRE_FALSE(defaults.daylightSavingTime);
+  REQUIRE_FALSE(defaults.autoSubstituted);
+  REQUIRE_FALSE(defaults.dayOfWeek);
+  REQUIRE_FALSE(defaults.summerBit);
+
+  station->setTimeZoneOffset(std::chrono::seconds(19800)); // +05:30
+  station->setDaylightSavingTime(true);
+  station->setAutoTimeSubstituted(true);
+  station->setTimeDayOfWeek(true);
+  station->setTimeSummerBit(true);
+  auto s = station->getTimeSettings();
+  REQUIRE(s.offset == 19800s);
+  REQUIRE(s.daylightSavingTime);
+  REQUIRE(s.autoSubstituted);
+  REQUIRE(s.dayOfWeek);
+  REQUIRE(s.summerBit);
+
+  REQUIRE_THROWS_AS(station->setTimeZoneOffset(86401s), std::invalid_argument);
+  REQUIRE_THROWS_AS(station->setTimeZoneOffset(-86401s), std::invalid_argument);
+  REQUIRE(station->getTimeZoneOffset() == 19800s);
+}

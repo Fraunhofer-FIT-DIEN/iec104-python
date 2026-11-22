@@ -34,6 +34,7 @@
 
 #include "IMessageInterface.h"
 #include "module/GilAwareMutex.h"
+#include "object/DateTime.h"
 
 namespace Remote {
 
@@ -54,14 +55,17 @@ public:
    * CS101_ASDU packet via object-oriented methods
    * @param packet internal incoming message
    * @param app_layer_parameters connection parameters
+   * @param station_time time settings of the addressed station, used to
+   * decode time tags (defaults: UTC)
    * @throws std::invalid_argument if information value is incompatible with
    * information type
    */
   [[nodiscard]] static std::shared_ptr<IncomingMessage>
-  create(CS101_ASDU packet, CS101_AppLayerParameters app_layer_parameters) {
+  create(CS101_ASDU packet, CS101_AppLayerParameters app_layer_parameters,
+         const Object::StationTime &station_time = {}) {
     // Not using std::make_shared because the constructor is private.
     return std::shared_ptr<IncomingMessage>(
-        new IncomingMessage(packet, app_layer_parameters));
+        new IncomingMessage(packet, app_layer_parameters, station_time));
   }
 
   /**
@@ -142,11 +146,13 @@ private:
    * CS101_ASDU packet via object oriented methods
    * @param packet internal incoming message
    * @param app_layer_parameters connection parameters
+   * @param station_time time settings used to decode time tags
    * @throws std::invalid_argument if information value is incompatible with
    * information type
    */
   explicit IncomingMessage(CS101_ASDU packet,
-                           CS101_AppLayerParameters app_layer_parameters);
+                           CS101_AppLayerParameters app_layer_parameters,
+                           const Object::StationTime &station_time);
 
   /**
    * @brief move the cursor to the given information object position
@@ -160,6 +166,9 @@ private:
   /// @brief private copy of the application layer parameters, referenced by
   /// the cloned asdu (must not point into the owner)
   sCS101_AppLayerParameters parameters{};
+
+  /// @brief time settings of the addressed station, set before decoding
+  Object::StationTime stationTime{};
 
   ///< @brief MUTEX Lock to change extracted information object position
   mutable Module::GilAwareMutex position_mutex{

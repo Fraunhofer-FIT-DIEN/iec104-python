@@ -37,3 +37,20 @@ your callback, otherwise registering it raises ``ValueError``:
 >>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
 >>>     print(date_time.value)
 >>>     return c104.ResponseState.SUCCESS
+
+Clock synchronization
+---------------------
+
+A server answers a clock synchronization command negatively unless an **Server.on_clock_sync** callback is registered
+and returns ``c104.ResponseState.SUCCESS``. Register a callback that sets (or deliberately ignores) the clock:
+
+>>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+>>>     return c104.ResponseState.SUCCESS
+>>>
+>>> my_server.on_clock_sync(callable=sv_on_clock_sync)
+
+Time tags are sent as UTC as in v2. To use local time on the wire, set the timezone on the station of both sides; the
+instant of every time tag stays the same:
+
+>>> station.timezone_offset = datetime.timedelta(hours=1)
+>>> station.daylight_saving_time = True  # set and reset at the summer time transitions

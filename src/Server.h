@@ -493,6 +493,19 @@ public:
                                   bool negative = false);
 
   /**
+   * @brief answer a clock synchronization command (IEC 60870-5-104 7.6)
+   * @details The ACT_CON carries the server's clock reading taken before the
+   * synchronization, per addressed station in its timezone; for the global
+   * common address one ACT_CON per station.
+   * @param connection requesting connection
+   * @param asdu received C_CS_NA_1 command
+   * @param before clock reading taken before the synchronization
+   * @param negative reject the command
+   */
+  void sendClockSyncConfirmation(IMasterConnection connection, CS101_ASDU asdu,
+                                 const Object::DateTime &before, bool negative);
+
+  /**
    * @brief Sends a deactivation confirmation ASDU to the master connection.
    *
    * This method clones the incoming DEACTIVATION ASDU into a confirmation

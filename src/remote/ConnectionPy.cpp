@@ -202,10 +202,12 @@ Example
           "wait_for_response"_a = true, py::return_value_policy::copy)
       .def(
           "clock_sync", &Remote::Connection::clockSync,
-          R"def(clock_sync(self: c104.Connection, common_address: int, wait_for_response: bool = True) -> bool
+          R"def(clock_sync(self: c104.Connection, common_address: int, wait_for_response: bool = True, date_time: c104.DateTime | datetime.datetime | None = None) -> bool
 
 send a clock synchronization command to the remote terminal unit (server)
-the client's OS time is used
+
+The time is expressed in the timezone of the station (Station.timezone_offset, Station.daylight_saving_time) and encoded
+with its options; for the global common address or an unknown station it is sent as UTC.
 
 Parameters
 ----------
@@ -213,11 +215,18 @@ common_address: int
     station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
 wait_for_response: bool
     block call until command success or failure response received?
+date_time: c104.DateTime | datetime.datetime, optional
+    time to send; the client's current OS time (taken when the command is sent) if None. A naive datetime is local time.
 
 Returns
 -------
 bool
-    True, if connection is Open, False otherwise
+    True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+Raises
+------
+ValueError
+    date_time cannot be represented as CP56Time2a (years 2000 to 2099 in the station's timezone)
 
 Example
 -------
@@ -225,7 +234,7 @@ Example
 >>>     raise ValueError("Cannot send clock sync command")
 )def",
           "common_address"_a, "wait_for_response"_a = true,
-          py::return_value_policy::copy)
+          "date_time"_a = std::nullopt, py::return_value_policy::copy)
       .def(
           "test", &Remote::Connection::test,
           R"def(test(self: c104.Connection, common_address: int, with_time: bool = True, wait_for_response: bool = True) -> bool

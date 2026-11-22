@@ -660,10 +660,12 @@ class Connection:
         -------
         >>> station = my_connection.add_station(common_address=15)
         """
-    def clock_sync(self, common_address: int, wait_for_response: bool = True) -> bool:
+    def clock_sync(self, common_address: int, wait_for_response: bool = True, date_time: DateTime | datetime.datetime | None = None) -> bool:
         """
         send a clock synchronization command to the remote terminal unit (server)
-        the client's OS time is used
+
+        The time is expressed in the timezone of the station (Station.timezone_offset, Station.daylight_saving_time) and encoded
+        with its options; for the global common address or an unknown station it is sent as UTC.
 
         Parameters
         ----------
@@ -671,11 +673,18 @@ class Connection:
             station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
         wait_for_response: bool
             block call until command success or failure response received?
+        date_time: c104.DateTime | datetime.datetime, optional
+            time to send; the client's current OS time (taken when the command is sent) if None. A naive datetime is local time.
 
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+        Raises
+        ------
+        ValueError
+            date_time cannot be represented as CP56Time2a (years 2000 to 2099 in the station's timezone)
 
         Example
         -------
@@ -2883,6 +2892,13 @@ class Server:
         If the callable raises an exception or returns an invalid value, the clock sync command is answered with a negative confirmation and the callable stays registered.
         The exception is passed to **sys.unraisablehook** with the callable as object.
 
+        Without a registered callable every clock synchronization command is answered with a negative confirmation, because
+        nothing synchronizes the clock. The confirmation carries the server's clock reading taken before the callable ran, in
+        the timezone of the addressed station (one confirmation per station for the global common address). Returning
+        c104.ResponseState.NONE sends no confirmation. A command with an information object address other than 0 is rejected
+        (negative confirmation and COT 47). date_time is decoded in the timezone of the addressed station, UTC for the global
+        common address.
+
         The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
         raise a **RuntimeError** when called from within the callable; call them from another thread instead.
         **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
@@ -3533,6 +3549,14 @@ class Station:
         >>> my_station.signal_initialized(cause=c104.Coi.REMOTE_RESET)
         """
     @property
+    def auto_time_substituted(self) -> bool:
+        """
+        time tags the module takes from processed_at because a point has no recorded_at are flagged substituted (default: False)
+        """
+    @auto_time_substituted.setter
+    def auto_time_substituted(self, value: bool) -> None:
+        ...
+    @property
     def common_address(self) -> int:
         """
         common address of this station (1-65534)
@@ -3542,6 +3566,14 @@ class Station:
         """
         parent Connection of non-local station
         """
+    @property
+    def daylight_saving_time(self) -> bool:
+        """
+        the station's wall clock currently includes summer time (+1 h); set and reset it at the transitions (default: False)
+        """
+    @daylight_saving_time.setter
+    def daylight_saving_time(self, value: bool) -> None:
+        ...
     @property
     def has_points(self) -> bool:
         """
@@ -3562,6 +3594,30 @@ class Station:
         """
         parent Server of local station
         """
+    @property
+    def time_day_of_week(self) -> bool:
+        """
+        fill the day-of-week field of outgoing time tags, else it is 0 (not used) (default: False, IEC 60870-5-104 9.6)
+        """
+    @time_day_of_week.setter
+    def time_day_of_week(self, value: bool) -> None:
+        ...
+    @property
+    def time_summer_bit(self) -> bool:
+        """
+        send the SU bit of outgoing time tags; when False the SU bit is 0, summer time is only part of the wall clock, and incoming wall clocks without SU bit are assumed to include summer time while daylight_saving_time is set (default: False, IEC 60870-5-104 9.6)
+        """
+    @time_summer_bit.setter
+    def time_summer_bit(self, value: bool) -> None:
+        ...
+    @property
+    def timezone_offset(self) -> datetime.timedelta:
+        """
+        offset of the station's wall clock from UTC, without summer time (default: 0, UTC). Outgoing time tags are expressed in this timezone (same instant), incoming time tags are decoded with it. Raises ValueError outside -24 h..+24 h or for fractions of a second.
+        """
+    @timezone_offset.setter
+    def timezone_offset(self, value: datetime.timedelta) -> None:
+        ...
 class StatusAndChanged(Information):
     """
     This class represents all specific packed status point information with change detection

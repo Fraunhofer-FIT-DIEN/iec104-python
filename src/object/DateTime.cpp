@@ -89,16 +89,21 @@ DateTime::DateTime(const std::chrono::system_clock::time_point instant,
 DateTime::DateTime(CP56Time2a time)
     : DateTime(fromCP56Time2a(*time, 0s, false)) {}
 
+void DateTime::assertTimeZoneOffset(const std::chrono::seconds offset) {
+  assertOffset(offset);
+}
+
 DateTime DateTime::fromCP56Time2a(const sCP56Time2a &time,
                                   const std::chrono::seconds offset,
-                                  const bool readonly) {
+                                  const bool readonly,
+                                  const bool assumeDaylightSavingTime) {
   assertOffset(offset);
   // CP56Time2a_toMsTimestamp interprets the fields as UTC wall clock
   auto encoded = time;
   const auto wall = std::chrono::system_clock::time_point(
       std::chrono::milliseconds(CP56Time2a_toMsTimestamp(&encoded)));
   DateTime result{Unchecked{}};
-  result.dst = CP56Time2a_isSummerTime(&encoded);
+  result.dst = CP56Time2a_isSummerTime(&encoded) || assumeDaylightSavingTime;
   result.offset = offset;
   result.time = wall - offset - dstShift(result.dst);
   result.invalid = CP56Time2a_isInvalid(&encoded);
@@ -136,6 +141,30 @@ void DateTime::setTimeZone(const std::chrono::seconds newOffset,
   assertOffset(newOffset);
   offset = newOffset;
   dst = daylightSavingTime;
+}
+
+DateTime DateTime::inTimeZone(const std::chrono::seconds newOffset,
+                              const bool daylightSavingTime) const {
+  assertOffset(newOffset);
+  DateTime result = *this;
+  result.offset = newOffset;
+  result.dst = daylightSavingTime;
+  result.readonly = false;
+  return result;
+}
+
+DateTime StationTime::decode(const sCP56Time2a &time) const {
+  return DateTime::fromCP56Time2a(time, offset, true,
+                                  daylightSavingTime && !summerBit);
+}
+
+void StationTime::encode(const DateTime &value, sCP56Time2a &out,
+                         const bool generated) const {
+  auto local = value.inTimeZone(offset, daylightSavingTime);
+  if (generated && autoSubstituted) {
+    local.setSubstituted(true);
+  }
+  local.encode(out, dayOfWeek, summerBit);
 }
 
 std::chrono::system_clock::time_point DateTime::getWallClock() const {

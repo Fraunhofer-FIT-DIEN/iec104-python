@@ -92,13 +92,18 @@ public:
    * @param time encoded value
    * @param offset timezone offset the sender used, without summer time
    * @param readonly mark the result read-only (peer data)
+   * @param assumeDaylightSavingTime the wall clock includes summer time even
+   * if the SU bit is not set (peer does not use the SU bit)
    * @return the decoded value; the year is not range checked (peer data must
    * not be rejected for a bad time tag, SECURITY.md L14)
    */
   [[nodiscard]] static DateTime
   fromCP56Time2a(const sCP56Time2a &time,
                  std::chrono::seconds offset = std::chrono::seconds(0),
-                 bool readonly = false);
+                 bool readonly = false, bool assumeDaylightSavingTime = false);
+
+  /// @throws std::invalid_argument if offset is outside +-MAX_OFFSET
+  static void assertTimeZoneOffset(std::chrono::seconds offset);
 
   /// @brief current UTC instant, no flags, offset 0
   [[nodiscard]] static DateTime now();
@@ -141,6 +146,14 @@ public:
   /// @brief mark the value read-only (cannot be undone)
   void setReadonly() { readonly = true; }
 
+  /**
+   * @brief Writable copy of the same instant and flags in another timezone
+   * @details also for read-only values (forwarding a received time tag)
+   * @throws std::invalid_argument if offset is outside +-MAX_OFFSET
+   */
+  [[nodiscard]] DateTime inTimeZone(std::chrono::seconds offset,
+                                    bool daylightSavingTime) const;
+
   /// @brief the wall clock shown on the wire, as a UTC-based time point
   [[nodiscard]] std::chrono::system_clock::time_point getWallClock() const;
 
@@ -175,6 +188,44 @@ private:
   bool invalid{false};
   bool dst{false};
   bool readonly{false};
+};
+
+/**
+ * @brief Time settings of a station (V3 plan DEC-5)
+ * @details Outgoing time tags are re-expressed in the station's timezone
+ * (same instant) and encoded with its interoperability options
+ * (IEC 60870-5-104 9.6); incoming time tags are decoded with them. The
+ * defaults (UTC, no summer time, no day of week, no SU bit) produce the same
+ * bytes as c104 v2.
+ */
+struct StationTime {
+  /// @brief offset of the station's wall clock from UTC, without summer time
+  std::chrono::seconds offset{0};
+  /// @brief the station's wall clock currently includes summer time
+  bool daylightSavingTime{false};
+  /// @brief time tags taken from processed_at (no recorded_at given) are
+  /// flagged substituted
+  bool autoSubstituted{false};
+  /// @brief fill the day-of-week field (else 0 = not used)
+  bool dayOfWeek{false};
+  /// @brief send the SU bit; when false summer time is only part of the wall
+  /// clock and incoming wall clocks are assumed to include it while
+  /// daylightSavingTime is set
+  bool summerBit{false};
+
+  /// @brief decode a peer time tag (read-only, not range checked)
+  [[nodiscard]] DateTime decode(const sCP56Time2a &time) const;
+
+  /**
+   * @brief encode a time tag in this timezone
+   * @param value instant and flags
+   * @param out target
+   * @param generated the module took the time (no recorded_at), applies
+   * autoSubstituted
+   * @throws std::invalid_argument if the wall clock is outside 2000..2099
+   */
+  void encode(const DateTime &value, sCP56Time2a &out,
+              bool generated = false) const;
 };
 
 } // namespace Object

@@ -967,7 +967,9 @@ CommandResponseState Server::onClockSync(const std::string _ip,
         .value_or(RESPONSE_STATE_FAILURE);
   }
 
-  return RESPONSE_STATE_SUCCESS;
+  // nothing synchronizes the clock without a callback: reject
+  DEBUG_PRINT(Debug::Server, "on_clock_sync] No callback, reject");
+  return RESPONSE_STATE_FAILURE;
 }
 
 void Server::setOnUnexpectedMessageCallback(py::object &callable) {
@@ -1396,6 +1398,46 @@ void Server::sendActivationConfirmation(IMasterConnection connection,
   CS101_ASDU_destroy(cp);
 }
 
+void Server::sendClockSyncConfirmation(IMasterConnection connection,
+                                       CS101_ASDU asdu,
+                                       const Object::DateTime &before,
+                                       const bool negative) {
+  // collect the target stations first: station_mutex must not be taken while
+  // connection_mutex is held (sendToConnection)
+  std::vector<std::shared_ptr<Object::Station>> targets;
+  if (isGlobalCommonAddress(CS101_ASDU_getCA(asdu))) {
+    targets = getStations();
+  } else if (auto station = getStation(CS101_ASDU_getCA(asdu))) {
+    targets.push_back(station);
+  }
+
+  for (const auto &station : targets) {
+    sCP56Time2a time{};
+    try {
+      station->getTimeSettings().encode(before, time);
+    } catch (const std::exception &e) {
+      // wall clock outside 2000..2099 in the station's timezone
+      DEBUG_PRINT(Debug::Server,
+                  "send_clock_sync_confirmation] Cannot encode time: " +
+                      std::string(e.what()));
+      continue;
+    }
+    CS101_ASDU cp = CS101_ASDU_create(
+        appLayerParameters, false, CS101_COT_ACTIVATION_CON,
+        CS101_ASDU_getOA(asdu), static_cast<int>(station->getCommonAddress()),
+        false, negative);
+    auto io = ClockSynchronizationCommand_create(nullptr, 0, &time);
+    CS101_ASDU_addInformationObject(cp,
+                                    reinterpret_cast<InformationObject>(io));
+    if (!sendToConnection(connection, std::nullopt, cp)) {
+      DEBUG_PRINT(Debug::Server,
+                  "send_clock_sync_confirmation] Connection not found, skip");
+    }
+    ClockSynchronizationCommand_destroy(io);
+    CS101_ASDU_destroy(cp);
+  }
+}
+
 void Server::sendDeactivationConfirmation(IMasterConnection connection,
                                           CS101_ASDU asdu, bool negative) {
   // manipulate copy instead of original asdu
@@ -1558,8 +1600,12 @@ void Server::sendPeriodicInventory() {
 std::shared_ptr<Remote::Message::IncomingMessage>
 Server::getValidMessage(IMasterConnection connection, CS101_ASDU asdu) {
   try {
-    auto message =
-        Remote::Message::IncomingMessage::create(asdu, appLayerParameters);
+    // decode time tags in the addressed station's timezone (V3 plan DEC-5),
+    // UTC for the global common address
+    const auto station = getStation(CS101_ASDU_getCA(asdu));
+    auto message = Remote::Message::IncomingMessage::create(
+        asdu, appLayerParameters,
+        station ? station->getTimeSettings() : Object::StationTime{});
 
     // test COT
     if (!message->isValidCauseOfTransmission()) {
@@ -1926,21 +1972,39 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
     CommandResponseState responseState = RESPONSE_STATE_FAILURE;
     UnexpectedMessageCause cause = NO_ERROR_CAUSE;
 
-    // new clockSyncHandler
+    // clock synchronization (IEC 60870-5-104 7.6)
     if (message->getType() == C_CS_NA_1) {
-      // IncomingMessage rejects zero-object ASDUs, guard anyway
-      if (auto info = message->getInfo()) {
+      if (message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
+        // only an activation synchronizes the clock
+        responseState = RESPONSE_STATE_NONE;
+        cause = UNKNOWN_COT;
+      } else if (message->getIOA() != 0) {
+        // the information object address of C_CS_NA_1 is 0
+        responseState = RESPONSE_STATE_FAILURE;
+        cause = UNKNOWN_IOA;
+      } else if (auto info = message->getInfo()) {
+        // decoded in the addressed station's timezone, UTC for the global CA
         const auto time = info->getReportedAt();
+        // the confirmation carries the clock before the synchronization
+        const auto before = Object::DateTime::now();
 
         char ipAddrStr[60];
         IMasterConnection_getPeerAddress(connection, ipAddrStr, 60);
 
         // execute python callback
-        responseState = instance->onClockSync(std::string(ipAddrStr), time);
+        const auto state = instance->onClockSync(std::string(ipAddrStr), time);
 
         DEBUG_PRINT_CONDITION(debug, Debug::Server,
                               "clock_sync_handler] TIME " + time.toString());
+        // ResponseState.NONE: the callback answers itself, as in v2
+        if (state != RESPONSE_STATE_NONE) {
+          instance->sendClockSyncConfirmation(connection, asdu, before,
+                                              state != RESPONSE_STATE_SUCCESS);
+        }
+        // answered above
+        responseState = RESPONSE_STATE_NONE;
       } else {
+        // IncomingMessage rejects zero-object ASDUs, guard anyway
         DEBUG_PRINT_CONDITION(debug, Debug::Server,
                               "clock_sync_handler] Missing information");
         responseState = RESPONSE_STATE_FAILURE;

@@ -34,6 +34,7 @@
 
 #include "DataPoint.h"
 #include "module/GilAwareMutex.h"
+#include "object/DateTime.h"
 #include "types.h"
 
 namespace Object {
@@ -104,6 +105,12 @@ private:
   std::unordered_map<std::uint_fast32_t, std::shared_ptr<DataPoint>>
       pointIoaMap{};
 
+  /// @brief time settings (V3 plan DEC-5), guarded by time_mutex
+  StationTime timeSettings{};
+
+  /// @brief guards timeSettings, never held while calling out
+  mutable std::mutex time_mutex;
+
 public:
   /**
    * @brief getter for commonAddress
@@ -122,6 +129,27 @@ public:
    * @return shared pointer to the owning connection instance, optional
    */
   std::shared_ptr<Remote::Connection> getConnection();
+
+  /// @brief snapshot of the time settings used to encode and decode time tags
+  StationTime getTimeSettings() const;
+
+  /// @brief offset of the station's wall clock from UTC, without summer time
+  std::chrono::seconds getTimeZoneOffset() const;
+
+  /// @throws std::invalid_argument if offset is outside +-86400 seconds
+  void setTimeZoneOffset(std::chrono::seconds offset);
+
+  bool isDaylightSavingTime() const;
+  void setDaylightSavingTime(bool value);
+
+  bool isAutoTimeSubstituted() const;
+  void setAutoTimeSubstituted(bool value);
+
+  bool isTimeDayOfWeek() const;
+  void setTimeDayOfWeek(bool value);
+
+  bool isTimeSummerBit() const;
+  void setTimeSummerBit(bool value);
 
   /**
    * @brief Test if DataPoints exists at this NetworkStation

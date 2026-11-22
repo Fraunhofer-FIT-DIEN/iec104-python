@@ -60,6 +60,7 @@ OutgoingMessage::OutgoingMessage(
   }
 
   commonAddress = _station->getCommonAddress();
+  stationTime = _station->getTimeSettings();
 
   // updated locally processed timestamp before transmission
   point->setProcessedAt(std::chrono::system_clock::now());
@@ -75,6 +76,17 @@ OutgoingMessage::OutgoingMessage(
   DEBUG_PRINT(Debug::Message,
               "Created (outgoing) at " +
                   std::to_string(reinterpret_cast<std::uintptr_t>(this)));
+}
+
+void OutgoingMessage::encodeTime(sCP56Time2a &out) const {
+  if (!info) {
+    throw std::invalid_argument("Cannot encode time tag without information");
+  }
+  if (const auto recorded = info->getRecordedAtDateTime()) {
+    stationTime.encode(*recorded, out, false);
+  } else {
+    stationTime.encode(info->getProcessedAtDateTime(), out, true);
+  }
 }
 
 OutgoingMessage::~OutgoingMessage() {

@@ -1306,20 +1306,26 @@ bool Connection::counterInterrogation(
 }
 
 bool Connection::clockSync(std::uint_fast16_t commonAddress,
-                           const bool wait_for_response) {
+                           const bool wait_for_response,
+                           std::optional<Object::DateTime> dateTime) {
   Module::ScopedGilRelease const scoped("Connection.clockSync");
 
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
   if (!isStarted())
     return false;
 
+  // encode before anything is prepared: an out-of-range time raises; the
+  // station is resolved now, UTC for the global address or an unknown station
+  const auto station = getStation(commonAddress);
+  const auto settings =
+      station ? station->getTimeSettings() : Object::StationTime{};
+  sCP56Time2a time{};
+  settings.encode(dateTime.value_or(Object::DateTime::now()), time);
+
   std::string const cmdId = std::to_string(commonAddress) + "-C_CS_NA_1-0";
   if (wait_for_response) {
     prepareCommandSuccess(cmdId);
   }
-
-  sCP56Time2a time{};
-  from_time_point(&time, std::chrono::system_clock::now());
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
   bool const result =
@@ -1620,8 +1626,11 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     const auto parameters =
         CS104_Connection_getAppLayerParameters(instance->connection);
 
-    const auto message =
-        Remote::Message::IncomingMessage::create(asdu, parameters);
+    // decode time tags in the addressed station's timezone (V3 plan DEC-5)
+    const auto known = instance->getStation(CS101_ASDU_getCA(asdu));
+    auto message = Remote::Message::IncomingMessage::create(
+        asdu, parameters,
+        known ? known->getTimeSettings() : Object::StationTime{});
 
     if (!message->isValidCauseOfTransmission()) {
       instance->onUnexpectedMessage(message, INVALID_COT);
@@ -1642,6 +1651,11 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         // accept station via callback?
         client->onNewStation(instance, commonAddress);
         station = instance->getStation(commonAddress);
+        if (station) {
+          // on_new_station may have set the station's timezone
+          message = Remote::Message::IncomingMessage::create(
+              asdu, parameters, station->getTimeSettings());
+        }
       }
     }
 

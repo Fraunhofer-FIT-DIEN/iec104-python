@@ -63,6 +63,10 @@
 #include "remote/TransportSecurity.h"
 #include "types.h"
 
+#include <cs104_connection.h>
+
+#include <mutex>
+
 namespace py = pybind11;
 
 using namespace std::chrono_literals;
@@ -124,6 +128,11 @@ def _loop_cb_on_connect_reject(server: c104.Server, ip: str) -> bool:
     return False
 
 def _loop_cb_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+    return c104.ResponseState.SUCCESS
+
+def _loop_cb_on_clock_sync_slow(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+    import time
+    time.sleep(1.2)
     return c104.ResponseState.SUCCESS
 
 def _loop_cb_recv_raw_server(server: c104.Server, data: bytes) -> None:
@@ -357,6 +366,9 @@ TEST_CASE("Loopback: client clockSync, test, interrogation commands",
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
   auto station = server->addStation(ca);
   station->addPoint(101, IEC60870_5_TypeID::M_ME_NC_1);
+  // without on_clock_sync the server answers negatively (B4)
+  withGlobal("_loop_cb_on_clock_sync",
+             [&](py::object &cb) { server->setOnClockSyncCallback(cb); });
   REQUIRE_NOTHROW(server->start());
 
   auto client = Client::create(50, 10000);
@@ -535,6 +547,8 @@ TEST_CASE("Loopback: state-change + raw handlers + on_connect accept/reject",
              [&](py::object &cb) { server->setOnReceiveRawCallback(cb); });
   withGlobal("_loop_cb_send_raw_server",
              [&](py::object &cb) { server->setOnSendRawCallback(cb); });
+  withGlobal("_loop_cb_on_clock_sync",
+             [&](py::object &cb) { server->setOnClockSyncCallback(cb); });
   REQUIRE_NOTHROW(server->start());
 
   auto client = Client::create(50, 10000);
@@ -644,6 +658,8 @@ TEST_CASE("Loopback: TLS handshake over loopback socket",
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8, serverTs);
   REQUIRE(server != nullptr);
   server->addStation(ca);
+  withGlobal("_loop_cb_on_clock_sync",
+             [&](py::object &cb) { server->setOnClockSyncCallback(cb); });
 
   // client TLS config: trust the CA, present the client cert
   auto clientTs = Remote::TransportSecurity::create(false, false);
@@ -743,6 +759,8 @@ def _tls_owner_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, 
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8, serverTs);
   REQUIRE(server != nullptr);
   server->addStation(ca);
+  withGlobal("_loop_cb_on_clock_sync",
+             [&](py::object &cb) { server->setOnClockSyncCallback(cb); });
   REQUIRE_NOTHROW(server->start());
   REQUIRE(server->isRunning());
   void *const key = server->getCallbackKey();
@@ -866,6 +884,186 @@ TEST_CASE("A4: client sends no user data before STARTDT",
   REQUIRE_FALSE(conn->isStarted());
   REQUIRE_FALSE(
       conn->interrogation(ca, CS101_COT_ACTIVATION, QOI_STATION, false));
+
+  REQUIRE_NOTHROW(client->stop());
+  REQUIRE_NOTHROW(server->stop());
+}
+
+// ===========================================================================
+// B4: clock synchronization answers of the server (IEC 60870-5-104 7.6),
+//     observed with a plain lib60870 client to send IOA != 0 as well
+// ===========================================================================
+namespace {
+
+struct ClockSyncReply {
+  int cot;
+  bool negative;
+  int ca;
+  std::int64_t wallMs; // CP56Time2a wall clock as UTC milliseconds, -1 if none
+};
+
+struct RawClient {
+  std::mutex mutex;
+  std::vector<ClockSyncReply> replies;
+
+  static bool handler(void *parameter, int /*address*/, CS101_ASDU asdu) {
+    auto *self = static_cast<RawClient *>(parameter);
+    ClockSyncReply reply{static_cast<int>(CS101_ASDU_getCOT(asdu)),
+                         CS101_ASDU_isNegative(asdu), CS101_ASDU_getCA(asdu),
+                         -1};
+    if (CS101_ASDU_getTypeID(asdu) == C_CS_NA_1 &&
+        reply.cot == CS101_COT_ACTIVATION_CON) {
+      auto io = reinterpret_cast<ClockSynchronizationCommand>(
+          CS101_ASDU_getElement(asdu, 0));
+      if (io) {
+        reply.wallMs = static_cast<std::int64_t>(
+            CP56Time2a_toMsTimestamp(ClockSynchronizationCommand_getTime(io)));
+        ClockSynchronizationCommand_destroy(io);
+      }
+    }
+    std::lock_guard<std::mutex> const lock(self->mutex);
+    self->replies.push_back(reply);
+    return true;
+  }
+
+  std::vector<ClockSyncReply> take() {
+    std::lock_guard<std::mutex> const lock(mutex);
+    auto out = replies;
+    replies.clear();
+    return out;
+  }
+
+  std::size_t count() {
+    std::lock_guard<std::mutex> const lock(mutex);
+    return replies.size();
+  }
+};
+
+std::int64_t nowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+void sendClockSync(CS104_Connection con, int ca, int ioa) {
+  sCP56Time2a time{};
+  // 2030-01-01T00:00:00Z: far from now, never echoed by a conforming server
+  CP56Time2a_createFromMsTimestamp(&time, 1893456000000ULL);
+  CS101_ASDU asdu =
+      CS101_ASDU_create(CS104_Connection_getAppLayerParameters(con), false,
+                        CS101_COT_ACTIVATION, 0, ca, false, false);
+  auto io = ClockSynchronizationCommand_create(nullptr, ioa, &time);
+  CS101_ASDU_addInformationObject(asdu,
+                                  reinterpret_cast<InformationObject>(io));
+  CS104_Connection_sendASDU(con, asdu);
+  ClockSynchronizationCommand_destroy(io);
+  CS101_ASDU_destroy(asdu);
+}
+
+} // namespace
+
+TEST_CASE("B4: clock sync confirmation carries the clock before the sync",
+          "[loopback][server][clock][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26212;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto plusOne = server->addStation(5);
+  plusOne->setTimeZoneOffset(std::chrono::hours(1));
+  server->addStation(6); // UTC
+  withGlobal("_loop_cb_on_clock_sync_slow",
+             [&](py::object &cb) { server->setOnClockSyncCallback(cb); });
+  REQUIRE_NOTHROW(server->start());
+
+  RawClient raw;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &RawClient::handler, &raw);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  SECTION("station in +01:00, slow callback") {
+    const auto sent = nowMs();
+    sendClockSync(con, 5, 0);
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+    const auto received = nowMs();
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 1);
+    REQUIRE(replies[0].cot == CS101_COT_ACTIVATION_CON);
+    REQUIRE_FALSE(replies[0].negative);
+    REQUIRE(replies[0].ca == 5);
+    // the server's wall clock in +01:00, read before the 1.2 s callback ran
+    const auto instant = replies[0].wallMs - 3600000;
+    REQUIRE(instant >= sent - 50);
+    REQUIRE(instant <= sent + 500);
+    REQUIRE(received - instant >= 1000);
+  }
+
+  SECTION("global common address: one confirmation per station") {
+    const auto sent = nowMs();
+    sendClockSync(con, IEC60870_GLOBAL_COMMON_ADDRESS, 0);
+    REQUIRE(waitUntil([&]() { return raw.count() >= 2; }, 8000));
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 2);
+    for (const auto &r : replies) {
+      REQUIRE(r.cot == CS101_COT_ACTIVATION_CON);
+      REQUIRE_FALSE(r.negative);
+      const auto instant = r.wallMs - (r.ca == 5 ? 3600000 : 0);
+      REQUIRE((r.ca == 5 || r.ca == 6));
+      REQUIRE(instant >= sent - 50);
+      REQUIRE(instant <= sent + 500);
+    }
+    REQUIRE(replies[0].ca != replies[1].ca);
+  }
+
+  SECTION("information object address other than 0 is rejected") {
+    sendClockSync(con, 5, 7);
+    REQUIRE(waitUntil([&]() { return raw.count() >= 2; }, 8000));
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 2);
+    bool negativeCon = false;
+    bool unknownIoa = false;
+    for (const auto &r : replies) {
+      negativeCon |= r.cot == CS101_COT_ACTIVATION_CON && r.negative;
+      unknownIoa |= r.cot == CS101_COT_UNKNOWN_IOA;
+    }
+    REQUIRE(negativeCon);
+    REQUIRE(unknownIoa);
+  }
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  REQUIRE_NOTHROW(server->stop());
+}
+
+TEST_CASE("B4: clock sync without on_clock_sync is answered negatively",
+          "[loopback][server][clock][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26213;
+  const uint_fast16_t ca = 5;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->addStation(ca);
+  REQUIRE_NOTHROW(server->start());
+
+  auto client = Client::create(50, 10000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_NONE);
+  client->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN; }, 8000));
+
+  // nothing synchronizes the clock, so the server must not confirm it
+  REQUIRE_FALSE(conn->clockSync(ca, true));
 
   REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(server->stop());

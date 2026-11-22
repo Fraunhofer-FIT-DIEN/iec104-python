@@ -1687,6 +1687,8 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
   SECTION("encode: monitor direction and command direction") {
     const Object::DateTime tag(instant, true, true, true);
 
+    // the station's time settings decide the timezone and the SU bit (V3 plan
+    // DEC-5); the defaults send UTC without SU bit, the flags IV and RES1 stay
     auto sp = makeAttachedPoint(M_SP_TB_1, 10, 401);
     sp->setInfo(Object::SingleInfo::create(true, Quality::None, tag));
     auto msg = PointMessage::create(sp);
@@ -1695,9 +1697,22 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
             msg->getInformationObject()));
     REQUIRE(CP56Time2a_isInvalid(tm));
     REQUIRE(CP56Time2a_isSubstituted(tm));
+    REQUIRE_FALSE(CP56Time2a_isSummerTime(tm));
+    REQUIRE(CP56Time2a_toMsTimestamp(tm) == 1711111111000);
+
+    // summer time with the SU bit option: SU set, wall clock one hour ahead
+    sp->getStation()->setDaylightSavingTime(true);
+    sp->getStation()->setTimeSummerBit(true);
+    msg = PointMessage::create(sp);
+    tm = SinglePointWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SinglePointWithCP56Time2a>(
+            msg->getInformationObject()));
     REQUIRE(CP56Time2a_isSummerTime(tm));
+    REQUIRE(CP56Time2a_toMsTimestamp(tm) == 1711111111000 + 3600000);
 
     auto sc = makeAttachedPoint(C_SC_TA_1, 10, 402);
+    sc->getStation()->setDaylightSavingTime(true);
+    sc->getStation()->setTimeSummerBit(true);
     sc->setInfo(
         Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, tag));
     auto cmd = PointCommand::create(sc);

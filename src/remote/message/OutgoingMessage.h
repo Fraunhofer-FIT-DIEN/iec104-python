@@ -33,6 +33,7 @@
 #define C104_REMOTE_MESSAGE_OUTGOINGMESSAGE_H
 
 #include "IMessageInterface.h"
+#include "object/DateTime.h"
 
 namespace Remote {
 namespace Message {
@@ -76,6 +77,17 @@ protected:
    * invalid
    */
   explicit OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point);
+
+  /**
+   * @brief encode the time tag of the information snapshot in the station's
+   * timezone (V3 plan DEC-5): recorded_at, else processed_at as module
+   * generated time tag
+   * @throws std::invalid_argument if the wall clock is outside 2000..2099
+   */
+  void encodeTime(sCP56Time2a &out) const;
+
+  /// @brief time settings of the receiving station, taken at creation
+  Object::StationTime stationTime{};
 };
 
 } // namespace Message

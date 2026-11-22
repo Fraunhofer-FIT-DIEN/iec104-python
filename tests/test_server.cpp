@@ -1894,8 +1894,8 @@ TEST_CASE("Server: on_clock_sync raising or ill-typed handler fails closed",
   auto server = Server::create("127.0.0.1", 2404);
   auto const now = std::chrono::system_clock::now();
 
-  // no handler -> success (unchanged default)
-  REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_SUCCESS);
+  // no handler -> failure: nothing synchronizes the clock (B4)
+  REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_FAILURE);
 
   // raising handler -> failure, twice (handler kept)
   auto raising = getCallable("_srv_clock_raising");

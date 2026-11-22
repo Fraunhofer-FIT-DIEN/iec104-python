@@ -55,6 +55,62 @@ Station::~Station() {
 
 std::uint_fast16_t Station::getCommonAddress() const { return commonAddress; }
 
+StationTime Station::getTimeSettings() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings;
+}
+
+std::chrono::seconds Station::getTimeZoneOffset() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings.offset;
+}
+
+void Station::setTimeZoneOffset(const std::chrono::seconds offset) {
+  DateTime::assertTimeZoneOffset(offset);
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  timeSettings.offset = offset;
+}
+
+bool Station::isDaylightSavingTime() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings.daylightSavingTime;
+}
+
+void Station::setDaylightSavingTime(const bool value) {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  timeSettings.daylightSavingTime = value;
+}
+
+bool Station::isAutoTimeSubstituted() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings.autoSubstituted;
+}
+
+void Station::setAutoTimeSubstituted(const bool value) {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  timeSettings.autoSubstituted = value;
+}
+
+bool Station::isTimeDayOfWeek() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings.dayOfWeek;
+}
+
+void Station::setTimeDayOfWeek(const bool value) {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  timeSettings.dayOfWeek = value;
+}
+
+bool Station::isTimeSummerBit() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return timeSettings.summerBit;
+}
+
+void Station::setTimeSummerBit(const bool value) {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  timeSettings.summerBit = value;
+}
+
 std::shared_ptr<Server> Station::getServer() {
   std::lock_guard<std::mutex> const lock(parent_mutex);
   return server.lock();

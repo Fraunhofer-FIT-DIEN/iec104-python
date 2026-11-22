@@ -199,3 +199,88 @@ TEST_CASE("B1: DateTime toString", "[object][datetime]") {
   REQUIRE(Object::DateTime::fromCP56Time2a(encoded, 0s, true).toString() ==
           "2024-03-01T12:34:56.789+00:00 (read-only)");
 }
+
+TEST_CASE("B4: StationTime encodes in the station timezone",
+          "[object::datetime][B4]") {
+  // T0 = 2024-03-01T12:34:56.789Z, a Friday
+  const Object::DateTime tag(fromMs(T0), false, true, true,
+                             std::chrono::hours(-5));
+  sCP56Time2a out{};
+
+  SECTION("defaults: UTC, no SU bit, no day of week (bytes of c104 v2)") {
+    const Object::StationTime settings{};
+    settings.encode(tag, out);
+    REQUIRE(CP56Time2a_toMsTimestamp(&out) == static_cast<uint64_t>(T0));
+    REQUIRE_FALSE(CP56Time2a_isSummerTime(&out));
+    REQUIRE(CP56Time2a_getDayOfWeek(&out) == 0);
+    REQUIRE(CP56Time2a_isInvalid(&out)); // flags of the tag are kept
+    REQUIRE_FALSE(CP56Time2a_isSubstituted(&out));
+  }
+
+  SECTION("+01:00 without summer time") {
+    Object::StationTime settings{};
+    settings.offset = 1h;
+    settings.encode(tag, out);
+    REQUIRE(CP56Time2a_toMsTimestamp(&out) ==
+            static_cast<uint64_t>(T0 + 3600000));
+    REQUIRE_FALSE(CP56Time2a_isSummerTime(&out));
+  }
+
+  SECTION("+01:00 with summer time, SU bit option off: folded into the clock") {
+    Object::StationTime settings{};
+    settings.offset = 1h;
+    settings.daylightSavingTime = true;
+    settings.encode(tag, out);
+    REQUIRE(CP56Time2a_toMsTimestamp(&out) ==
+            static_cast<uint64_t>(T0 + 7200000));
+    REQUIRE_FALSE(CP56Time2a_isSummerTime(&out));
+    // decoding with the same settings gives the original instant
+    REQUIRE(settings.decode(out).getTime() == fromMs(T0));
+  }
+
+  SECTION("+01:00 with summer time and SU bit option") {
+    Object::StationTime settings{};
+    settings.offset = 1h;
+    settings.daylightSavingTime = true;
+    settings.summerBit = true;
+    settings.dayOfWeek = true;
+    settings.encode(tag, out);
+    REQUIRE(CP56Time2a_toMsTimestamp(&out) ==
+            static_cast<uint64_t>(T0 + 7200000));
+    REQUIRE(CP56Time2a_isSummerTime(&out));
+    REQUIRE(CP56Time2a_getDayOfWeek(&out) == 5); // Friday
+    const auto decoded = settings.decode(out);
+    REQUIRE(decoded.getTime() == fromMs(T0));
+    REQUIRE(decoded.isDaylightSavingTime());
+    REQUIRE(decoded.getTimeZoneOffset() == 1h);
+    REQUIRE(decoded.isReadonly());
+  }
+
+  SECTION("module generated time tags can be flagged substituted") {
+    Object::StationTime settings{};
+    settings.autoSubstituted = true;
+    settings.encode(tag, out, false);
+    REQUIRE_FALSE(CP56Time2a_isSubstituted(&out));
+    settings.encode(tag, out, true);
+    REQUIRE(CP56Time2a_isSubstituted(&out));
+  }
+
+  SECTION("a read-only tag is re-expressed without modifying it") {
+    sCP56Time2a peer{};
+    tag.encode(peer);
+    const auto received = Object::DateTime::fromCP56Time2a(peer, -5h, true);
+    Object::StationTime settings{};
+    settings.offset = 2h;
+    REQUIRE_NOTHROW(settings.encode(received, out));
+    REQUIRE(received.getTimeZoneOffset() == -5h);
+    REQUIRE(CP56Time2a_toMsTimestamp(&out) ==
+            static_cast<uint64_t>(T0 + 7200000));
+  }
+
+  SECTION("wall clock outside 2000..2099 in the station timezone") {
+    const Object::DateTime early(fromMs(946684800000LL + 1800000)); // 00:30Z
+    Object::StationTime settings{};
+    settings.offset = -1h;
+    REQUIRE_THROWS_AS(settings.encode(early, out), std::invalid_argument);
+  }
+}

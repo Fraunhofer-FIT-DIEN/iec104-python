@@ -418,6 +418,13 @@ c104.ResponseState
 If the callable raises an exception or returns an invalid value, the clock sync command is answered with a negative confirmation and the callable stays registered.
 The exception is passed to **sys.unraisablehook** with the callable as object.
 
+Without a registered callable every clock synchronization command is answered with a negative confirmation, because
+nothing synchronizes the clock. The confirmation carries the server's clock reading taken before the callable ran, in
+the timezone of the addressed station (one confirmation per station for the global common address). Returning
+c104.ResponseState.NONE sends no confirmation. A command with an information object address other than 0 is rejected
+(negative confirmation and COT 47). date_time is decoded in the timezone of the addressed station, UTC for the global
+common address.
+
 The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
 raise a **RuntimeError** when called from within the callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and

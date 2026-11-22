@@ -424,10 +424,15 @@ public:
    * @brief send clock synchronization command
    * @param commonAddress station address
    * @param wait_for_response blocking or non-blocking
+   * @param dateTime time to send, the current time if empty (taken when the
+   * command is sent); expressed in the station's timezone, UTC for the global
+   * common address or an unknown station
    * @return success information
+   * @throws std::invalid_argument if the wall clock is outside 2000..2099
    */
   bool clockSync(std::uint_fast16_t commonAddress,
-                 bool wait_for_response = true);
+                 bool wait_for_response = true,
+                 std::optional<Object::DateTime> dateTime = std::nullopt);
 
   /**
    * @brief send test command

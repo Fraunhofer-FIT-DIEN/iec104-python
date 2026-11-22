@@ -7,6 +7,8 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- add station time settings **Station.timezone_offset**, **Station.daylight_saving_time**, **Station.auto_time_substituted**, **Station.time_day_of_week** and **Station.time_summer_bit**: outgoing time tags are expressed in the station's timezone (same instant) and encoded with its IEC 60870-5-104 options, incoming time tags are decoded with them; the defaults (UTC, no summer time, no day of week, no SU bit) send the same bytes as v2
+- add the optional argument **date_time** to **Connection.clock_sync(common_address, wait_for_response=True, date_time=None)**; None sends the current time, taken when the command is sent; the time is expressed in the station's timezone, UTC for the global common address
 - add **c104.DateTime**: CP56Time2a time tag with timezone offset and the time quality flags invalid (IV), substituted (RES1) and daylight saving time (SU); the flags are transmitted and received, they used to be dropped
 - add **TransportSecurity.set_hostname_verification(hostname: str)** to verify the peer’s hostname in its certificate.
 - server and client debug modes now enable SSL/TLS debug message output to stderr to help identify handshake issues.
@@ -19,6 +21,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **BC clock synchronization answers follow IEC 60870-5-104 7.6** \
+  Without a **Server.on_clock_sync** callback a clock synchronization command is answered with a negative confirmation, because nothing synchronizes the clock (v2: positive); clients connecting with ``c104.Init.ALL`` or ``c104.Init.CLOCK_SYNC`` to such a server see a negative confirmation.
+  The confirmation carries the server's clock reading taken before the callback ran, in the timezone of the addressed station (v2: the received time was echoed). A command with an information object address other than 0 is rejected with a negative confirmation and COT 47 (v2: accepted). See :doc:`migrate_v3`.
 - **BC timestamps are c104.DateTime** \
   ``recorded_at`` and ``processed_at`` of **Information** and **Point** return the new **c104.DateTime** (instant, timezone, and the CP56Time2a flags ``invalid``, ``substituted`` and ``daylight_saving_time``) instead of ``datetime.datetime``; ``.value`` gives the timezone-aware datetime.
   Constructors accept ``c104.DateTime`` or ``datetime.datetime``; a naive ``datetime.datetime`` is still interpreted as local time of the host, as in v2. The **Server.on_clock_sync** callback receives a ``c104.DateTime``. See :doc:`migrate_v3`.

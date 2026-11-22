@@ -33,6 +33,30 @@
 
 using namespace pybind11::literals;
 
+namespace {
+
+py::object seconds_toTimedelta(const std::chrono::seconds value) {
+  return py::module_::import("datetime")
+      .attr("timedelta")("seconds"_a = value.count());
+}
+
+std::chrono::seconds timedelta_toSeconds(const py::handle &value) {
+  const auto datetime = py::module_::import("datetime");
+  if (!py::isinstance(value, datetime.attr("timedelta"))) {
+    throw py::type_error("expected datetime.timedelta");
+  }
+  const auto us = value
+                      .attr("__floordiv__")(
+                          datetime.attr("timedelta")("microseconds"_a = 1))
+                      .cast<long long>();
+  if (us % 1000000 != 0) {
+    throw std::invalid_argument("Timezone offset must be whole seconds");
+  }
+  return std::chrono::seconds(us / 1000000);
+}
+
+} // namespace
+
 void init_station(py::module_ &m) {
   py::class_<Object::Station, std::shared_ptr<Object::Station>>(
       m, "Station",
@@ -48,6 +72,42 @@ void init_station(py::module_ &m) {
           "common_address", &Object::Station::getCommonAddress,
           "int: common address of this station (1-65534) (read-only)",
           py::return_value_policy::copy)
+      .def_property(
+          "timezone_offset",
+          [](const Object::Station &self) {
+            return seconds_toTimedelta(self.getTimeZoneOffset());
+          },
+          [](Object::Station &self, const py::handle &value) {
+            self.setTimeZoneOffset(timedelta_toSeconds(value));
+          },
+          "datetime.timedelta: offset of the station's wall clock from UTC, "
+          "without summer time (default: 0, UTC). Outgoing time tags are "
+          "expressed in this timezone (same instant), incoming time tags are "
+          "decoded with it. Raises ValueError outside -24 h..+24 h or for "
+          "fractions of a second.")
+      .def_property(
+          "daylight_saving_time", &Object::Station::isDaylightSavingTime,
+          &Object::Station::setDaylightSavingTime,
+          "bool: the station's wall clock currently includes summer time "
+          "(+1 h); set and reset it at the transitions (default: False)")
+      .def_property(
+          "auto_time_substituted", &Object::Station::isAutoTimeSubstituted,
+          &Object::Station::setAutoTimeSubstituted,
+          "bool: time tags the module takes from processed_at because a point "
+          "has no recorded_at are flagged substituted (default: False)")
+      .def_property(
+          "time_day_of_week", &Object::Station::isTimeDayOfWeek,
+          &Object::Station::setTimeDayOfWeek,
+          "bool: fill the day-of-week field of outgoing time tags, else it "
+          "is 0 (not used) (default: False, IEC 60870-5-104 9.6)")
+      .def_property(
+          "time_summer_bit", &Object::Station::isTimeSummerBit,
+          &Object::Station::setTimeSummerBit,
+          "bool: send the SU bit of outgoing time tags; when False the SU bit "
+          "is 0, summer time is only part of the wall clock, and incoming "
+          "wall clocks without SU bit are assumed to include summer time "
+          "while daylight_saving_time is set (default: False, IEC 60870-5-104 "
+          "9.6)")
       .def_property_readonly(
           "is_local", &Object::Station::isLocal,
           "bool: test if the station is local (has sever) or "
