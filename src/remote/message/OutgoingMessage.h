@@ -59,9 +59,11 @@ public:
    */
   [[nodiscard]] static std::shared_ptr<OutgoingMessage>
   create(const std::shared_ptr<Object::DataPoint> &point,
-         const bool select = false) {
+         const bool select = false,
+         const std::optional<bool> timestamp = std::nullopt) {
     // Not using std::make_shared because the constructor is protected.
-    return std::shared_ptr<OutgoingMessage>(new OutgoingMessage(point, select));
+    return std::shared_ptr<OutgoingMessage>(
+        new OutgoingMessage(point, select, timestamp));
   }
 
   // destructor, releases the information object
@@ -92,7 +94,8 @@ protected:
    * @throws std::invalid_argument if point reference or station reference is
    * invalid, or the information cannot be encoded
    */
-  OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point, bool select);
+  OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point, bool select,
+                  std::optional<bool> timestamp);
 
   /// @brief time settings of the receiving station, taken at creation
   Object::StationTime stationTime{};

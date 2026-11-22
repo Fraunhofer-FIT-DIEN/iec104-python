@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "transformer/Type.h"
 
 using namespace pybind11::literals;
 
@@ -179,17 +180,73 @@ Example
 )def",
           "io_address"_a)
       .def(
-          "add_point", &Object::Station::addPoint,
-          R"def(add_point(self: c104.Station, io_address: int, type: c104.Type, report_ms: int = 0, related_io_address: int = None, related_io_autoreturn: bool = False, command_mode: c104.CommandMode = c104.CommandMode.DIRECT) -> c104.Point | None
+          "add_point",
+          [](Object::Station &self, const std::uint_fast32_t io_address,
+             const py::object &info, const std::uint_fast16_t report_ms,
+             const std::optional<std::uint_fast32_t> related_io_address,
+             const bool related_io_autoreturn,
+             const CommandTransmissionMode command_mode, const py::object &type,
+             const std::optional<bool> timestamped)
+              -> std::shared_ptr<Object::DataPoint> {
+            py::object pointInfo = info;
+            py::object pointType = type;
+            // v2 positional call add_point(ioa, c104.Type.X, report_ms, ...):
+            // the second argument is a type, the others keep their v2
+            // positions
+            if (py::isinstance<IEC60870_5_TypeID>(pointInfo)) {
+              if (!pointType.is_none()) {
+                throw py::type_error("add_point() got a type as info and "
+                                     "type=, pass one of them");
+              }
+              pointType = pointInfo;
+              pointInfo = py::none();
+            }
+            if (pointInfo.is_none() == pointType.is_none()) {
+              throw py::type_error(
+                  "add_point() requires exactly one of info and type");
+            }
+            if (!pointType.is_none()) {
+              if (PyErr_WarnEx(PyExc_DeprecationWarning,
+                               "Station.add_point(type=...) is deprecated, "
+                               "use info=c104.Information.from_type(type) "
+                               "and timestamped= instead",
+                               1) < 0) {
+                throw py::error_already_set();
+              }
+              const auto typeId = pointType.cast<IEC60870_5_TypeID>();
+              if (typeId >= M_EI_NA_1) {
+                throw std::invalid_argument(
+                    "Unsupported type " + std::string(TypeID_toString(typeId)));
+              }
+              return self.addPoint(
+                  io_address, Transformer::fromType(typeId),
+                  timestamped.has_value()
+                      ? timestamped
+                      : std::optional<bool>(Transformer::hasTimeTag(typeId)),
+                  report_ms, related_io_address, related_io_autoreturn,
+                  command_mode);
+            }
+            if (!py::isinstance<Object::Information>(pointInfo)) {
+              throw py::type_error("info must be a c104.Information");
+            }
+            auto infoObject =
+                pointInfo.cast<std::shared_ptr<Object::Information>>();
+            return self.addPoint(io_address, std::move(infoObject), timestamped,
+                                 report_ms, related_io_address,
+                                 related_io_autoreturn, command_mode);
+          },
+          R"def(add_point(self: c104.Station, io_address: int, info: c104.Information | None = None, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: c104.CommandMode = c104.CommandMode.DIRECT, type: c104.Type | None = None, timestamped: bool | None = None) -> c104.Point | None
 
 add a point to this station and return the point object
+
+The class of ``info`` defines the point; the point stores a copy of it. Exactly one of ``info`` and ``type`` must be given. A ``c104.Type`` passed as second positional argument (v2 call style) is taken as ``type``.
 
 Parameters
 ----------
 io_address: int
     point information object address (value between 0 and 16777215)
-type: c104.Type
-    point information type
+info: c104.Information, optional
+    initial information of the point, its class defines the point type
 report_ms: int
     automatic reporting interval in milliseconds (monitoring points server-sided only), 0 = disabled
 related_io_address: int, optional
@@ -198,16 +255,22 @@ related_io_autoreturn: bool
     automatic reporting interval in milliseconds (for control points server-sided only)
 command_mode: c104.CommandMode
     command transmission mode (direct or select-and-execute)
+type: c104.Type, optional
+    **deprecated**, emits a DeprecationWarning: equals ``info=c104.Information.from_type(type)`` with ``timestamped`` True for types with time tag
+timestamped: bool, optional
+    transmit with time tag by default, see ``c104.Point.timestamped``. None: True if ``info.recorded_at`` is set or the class exists with time tag only, for ``type`` True if the type carries a time tag
 
 Returns
 -------
-c104.Station, optional
-    station object, if station was added, else None
+c104.Point, optional
+    point object, if point was added, else None
 
 Raises
 ------
+TypeError
+    neither or both of info and type are given
 ValueError
-    io_address or type is invalid
+    io_address, info or type is invalid, or the information class has no form as requested by timestamped
 ValueError
     report_ms, related_io_address or related_auto_return is set, but type is not a monitoring type
 ValueError
@@ -219,13 +282,15 @@ RuntimeError
 
 Example
 -------
->>> point_1 = sv_station_1.add_point(common_address=15, type=c104.Type.M_ME_NC_1)
->>> point_2 = sv_station_1.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
->>> point_3 = sv_station_1.add_point(io_address=12, type=c104.Type.C_SE_NC_1, report_ms=0, related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+>>> point_1 = sv_station_1.add_point(io_address=10, info=c104.ShortInfo(0.0))
+>>> point_2 = sv_station_1.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
+>>> point_3 = sv_station_1.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+>>> point_4 = sv_station_1.add_point(io_address=13, info=c104.SingleInfo(False), timestamped=True)
 )def",
-          "io_address"_a, "type"_a, "report_ms"_a = 0,
+          "io_address"_a, "info"_a = py::none(), "report_ms"_a = 0,
           "related_io_address"_a = std::nullopt,
-          "related_io_autoreturn"_a = false, "command_mode"_a = DIRECT_COMMAND)
+          "related_io_autoreturn"_a = false, "command_mode"_a = DIRECT_COMMAND,
+          "type"_a = py::none(), "timestamped"_a = std::nullopt)
       .def("remove_point", &Object::Station::removePoint,
            R"def(remove_point(self: c104.Station, io_address: int) -> bool
 

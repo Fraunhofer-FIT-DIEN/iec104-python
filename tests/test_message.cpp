@@ -1184,8 +1184,9 @@ TEST_CASE("PointMessage over monitoring types",
        }},
       {M_ME_ND_1,
        [](auto p) {
-         p->setInfo(Object::NormalizedInfo::create(NormalizedFloat(0.25f),
-                                                   Quality::None));
+         // C3: a M_ME_ND_1 point holds a NormalizedValueInfo
+         p->setInfo(
+             Object::NormalizedValueInfo::create(NormalizedFloat(0.25f)));
        }},
   };
 

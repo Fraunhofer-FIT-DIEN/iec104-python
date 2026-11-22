@@ -137,6 +137,13 @@ public:
    */
   std::string toString() const;
 
+  /**
+   * @brief test if the objects of this batch carry a time tag
+   * @details fixed by the first point: its Point.timestamped, but never for
+   * causes 1, 2 and 20..36 (V3 plan DEC-7)
+   */
+  bool isTimestamped() const;
+
 private:
   /**
    * @brief Constructs a Batch object with a specified cause of transmission and
@@ -157,6 +164,9 @@ private:
 
   /// @brief contained DataPoint objects (non-owned)
   std::map<std::uint_fast32_t, std::weak_ptr<Object::DataPoint>> pointMap{};
+
+  /// @brief type id of the batch carries a time tag, fixed by the first point
+  bool timeTagged{false};
 
   /// @brief mutex to lock member read/write access
   mutable Module::GilAwareMutex points_mutex{"Batch::points_mutex"};

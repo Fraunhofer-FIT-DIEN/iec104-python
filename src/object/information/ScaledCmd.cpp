@@ -35,6 +35,12 @@ using namespace Object;
 InfoValue ScaledCmd::getValueImpl() const { return target; }
 
 void ScaledCmd::setValueImpl(const InfoValue val) {
+  // plain python numbers (V3 plan C3): an int arrives as int32_t, a float
+  // as float; the limited types check the range (OverflowError)
+  if (const auto *integer = std::get_if<int32_t>(&val)) {
+    target = LimitedInt16(static_cast<int>(*integer));
+    return;
+  }
   target = std::get<LimitedInt16>(val);
 }
 

@@ -14,6 +14,7 @@ Information
    binaryinfo
    binarycmd
    normalizedinfo
+   normalizedvalueinfo
    normalizedcmd
    scaledinfo
    scaledcmd

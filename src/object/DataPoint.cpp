@@ -40,22 +40,74 @@
 
 using namespace Object;
 
+namespace {
+/// v2 ruled out these types for periodic reports: events (17..19, 38..40),
+/// packed single points (20) and normalized values without quality (21)
+bool isReportable(const Information &info) {
+  if (info.getCategory() == InfoCategory::MONITORING_COUNTER) {
+    return true;
+  }
+  return info.getCategory() == InfoCategory::MONITORING_STATUS &&
+         dynamic_cast<const StatusWithChangeDetection *>(&info) == nullptr &&
+         dynamic_cast<const NormalizedValueInfo *>(&info) == nullptr;
+}
+
+/// commands that support select and execute: all except C_BO_*
+bool isSelectable(const Information &info) {
+  return info.getCategory() == InfoCategory::COMMAND &&
+         dynamic_cast<const BinaryCmd *>(&info) == nullptr;
+}
+} // namespace
+
+std::shared_ptr<DataPoint> DataPoint::create(
+    const std::uint_fast32_t dp_ioa, const IEC60870_5_TypeID dp_type,
+    std::shared_ptr<Station> dp_station, const std::uint_fast16_t dp_report_ms,
+    const std::optional<std::uint_fast32_t> dp_related_ioa,
+    const bool dp_related_auto_return,
+    const CommandTransmissionMode dp_cmd_mode,
+    const std::uint_fast16_t tick_rate_ms) {
+  if (dp_type >= M_EI_NA_1) {
+    throw std::invalid_argument("Unsupported type " +
+                                std::string(TypeID_toString(dp_type)));
+  }
+  return create(dp_ioa, Transformer::fromType(dp_type),
+                Transformer::hasTimeTag(dp_type), std::move(dp_station),
+                dp_report_ms, dp_related_ioa, dp_related_auto_return,
+                dp_cmd_mode, tick_rate_ms);
+}
+
 DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
-                     const IEC60870_5_TypeID dp_type,
+                     std::shared_ptr<Information> dp_info,
+                     const std::optional<bool> dp_timestamped,
                      std::shared_ptr<Station> dp_station,
                      const std::uint_fast16_t dp_report_ms,
                      const std::optional<std::uint_fast32_t> dp_related_ioa,
                      const bool dp_related_auto_return,
                      const CommandTransmissionMode dp_cmd_mode,
                      const std::uint_fast16_t tick_rate_ms)
-    : informationObjectAddress(dp_ioa), type(dp_type), station(dp_station),
+    : informationObjectAddress(dp_ioa), station(dp_station),
       timerNext(std::chrono::steady_clock::now()),
       relatedInformationObjectAutoReturn(dp_related_auto_return),
       commandMode(dp_cmd_mode), tickRate_ms(tick_rate_ms) {
-  if (type >= M_EI_NA_1) {
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
+  if (!dp_info) {
+    throw std::invalid_argument("Information must not be None");
   }
+  if (dp_info->getCategory() == InfoCategory::GENERIC) {
+    throw std::invalid_argument("Information " + dp_info->name() +
+                                " cannot define a point");
+  }
+  // a private, writable copy: points never share state with the caller's
+  // object or with each other
+  info = dp_info->clone();
+
+  // DEC-7 default: a time tag if the information carries one, or if the
+  // class exists with time tag only (protection equipment events)
+  const bool ts = dp_timestamped.value_or(info->getRecordedAt().has_value() ||
+                                          !Transformer::hasForm(*info, false));
+  // throws if the class has no such form, e.g. M_PS_NA_1 with time tag
+  (void)Transformer::asType(*info, ts);
+  timestamped.store(ts);
+  normalizeTimeTag(*info, ts);
 
   is_server = dp_station && dp_station->isLocal();
 
@@ -85,14 +137,12 @@ DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
       throw std::invalid_argument("Related IO auto return option cannot be "
                                   "used without the related IO address option");
     }
-    if (dp_type < C_SC_NA_1 || dp_type > C_BO_TA_1) {
+    if (info->getCategory() != InfoCategory::COMMAND) {
       throw std::invalid_argument("Related IO auto return option is only "
                                   "allowed for control types, but not for " +
-                                  std::string(TypeID_toString(type)));
+                                  info->name());
     }
   }
-
-  info = Transformer::fromType(type);
 
   DEBUG_PRINT(Debug::Point, "Created");
 }
@@ -147,10 +197,10 @@ void DataPoint::setRelatedInformationObjectAutoReturn(const bool auto_return) {
       throw std::invalid_argument("Related IO auto return option cannot be "
                                   "used without the related IO address option");
     }
-    if (type < C_SC_NA_1 || type > C_BO_TA_1) {
+    if (getInfo()->getCategory() != InfoCategory::COMMAND) {
       throw std::invalid_argument("Related IO auto return option is only "
                                   "allowed for control types, but not for " +
-                                  std::string(TypeID_toString(type)));
+                                  getInfo()->name());
     }
   }
   relatedInformationObjectAutoReturn.store(auto_return);
@@ -161,8 +211,7 @@ CommandTransmissionMode DataPoint::getCommandMode() const {
 }
 
 void DataPoint::setCommandMode(const CommandTransmissionMode mode) {
-  if (SELECT_AND_EXECUTE_COMMAND == mode &&
-      (type < C_SC_NA_1 || C_BO_NA_1 == type || C_SE_TC_1 < type)) {
+  if (SELECT_AND_EXECUTE_COMMAND == mode && !isSelectable(*getInfo())) {
     throw std::invalid_argument("Only control points, except for C_BO_* "
                                 "support select and execute mode");
   }
@@ -179,16 +228,40 @@ std::optional<std::uint_fast8_t> DataPoint::getSelectedByOriginatorAddress() {
   return std::nullopt;
 }
 
-IEC60870_5_TypeID DataPoint::getType() const { return type; }
+IEC60870_5_TypeID DataPoint::getType() const {
+  return Transformer::asType(*getInfo(), timestamped.load());
+}
+
+bool DataPoint::isTimestamped() const { return timestamped.load(); }
+
+void DataPoint::setTimestamped(const bool value) {
+  auto const current = getInfo();
+  if (!Transformer::hasForm(*current, value)) {
+    // throws with the reason
+    (void)Transformer::asType(*current, value);
+  }
+  timestamped.store(value);
+  if (!value) {
+    current->setRecordedAt(std::nullopt);
+  }
+}
 
 std::shared_ptr<Information> DataPoint::getInfo() const {
   std::lock_guard<std::mutex> const lock(info_mutex);
   return info;
 }
 
-void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
-  bool const debug = DEBUG_TEST(Debug::Point);
+void DataPoint::normalizeTimeTag(Information &target, const bool timestamped) {
+  if (timestamped) {
+    if (!target.getRecordedAt().has_value()) {
+      target.setRecordedAt(std::chrono::system_clock::now());
+    }
+  } else if (target.getRecordedAt().has_value()) {
+    target.setRecordedAt(std::nullopt);
+  }
+}
 
+void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   if (!new_info) {
     throw std::invalid_argument("Information must not be None");
   }
@@ -197,651 +270,21 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   // points does not make them share mutable state
   new_info = new_info->clone();
 
-  switch (type) {
-  case M_SP_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_SP_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_DP_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_DP_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_DC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_DC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ST_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ST_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_RC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepCmd, but is " + new_info->name());
-    }
-  } break;
-  case C_RC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepCmd, but is " + new_info->name());
-    }
-  } break;
-  case M_ME_NA_1:
-  case M_ME_ND_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TD_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_NB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TE_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_NC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TF_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_BO_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_BO_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_BO_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_BO_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_IT_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCounterInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCounterInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_IT_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCounterInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCounterInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TD_1: {
-    auto i = std::dynamic_pointer_cast<Object::ProtectionEquipmentEventInfo>(
-        new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionEventInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TE_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::ProtectionEquipmentStartEventsInfo>(
-            new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionStartInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TF_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::ProtectionEquipmentOutputCircuitInfo>(
-            new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionCircuitInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_PS_NA_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::StatusWithChangeDetection>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StatusAndChanged, but is " +
-          new_info->name());
-    }
-  } break;
-  default:
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
-  }
   {
-    std::lock_guard<std::mutex> const lock(info_mutex);
-    info.swap(new_info);
+    auto const current = getInfo();
+    // the class defines the point (DEC-6): exactly the same class, a
+    // subclass such as NormalizedValueInfo is another point type
+    if (typeid(*new_info) != typeid(*current)) {
+      throw std::invalid_argument(
+          "Point at IOA " + std::to_string(informationObjectAddress) +
+          " requires Information of type " + current->name() + ", but is " +
+          new_info->name());
+    }
   }
-  // new_info now holds the previous info and releases it outside the lock
+  normalizeTimeTag(*new_info, timestamped.load());
+
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  info = std::move(new_info);
 }
 
 InfoValue DataPoint::getValue() { return getInfo()->getValue(); }
@@ -849,32 +292,8 @@ InfoValue DataPoint::getValue() { return getInfo()->getValue(); }
 void DataPoint::setValue(const InfoValue new_value) {
   auto const current = getInfo();
   current->setValue(new_value);
-  switch (type) {
-  case M_SP_TB_1:
-  case C_SC_TA_1:
-  case M_DP_TB_1:
-  case C_DC_TA_1:
-  case M_ST_TB_1:
-  case C_RC_TA_1:
-  case M_ME_TD_1:
-  case C_SE_TA_1:
-  case M_ME_TE_1:
-  case C_SE_TB_1:
-  case M_ME_TF_1:
-  case C_SE_TC_1:
-  case M_BO_TB_1:
-  case C_BO_TA_1:
-  case M_IT_TB_1:
-  case M_EP_TD_1:
-  case M_EP_TE_1:
-  case M_EP_TF_1:
+  if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
-    DEBUG_PRINT(
-        Debug::Point,
-        "Injecting current local timestamp into information for [c104.Type." +
-            std::string(TypeID_toString(type)) + "] at IOA " +
-            std::to_string(informationObjectAddress));
-    break;
   }
 }
 
@@ -883,32 +302,8 @@ InfoQuality DataPoint::getQuality() { return getInfo()->getQuality(); }
 void DataPoint::setQuality(const InfoQuality new_quality) {
   auto const current = getInfo();
   current->setQuality(new_quality);
-  switch (type) {
-  case M_SP_TB_1:
-  case C_SC_TA_1:
-  case M_DP_TB_1:
-  case C_DC_TA_1:
-  case M_ST_TB_1:
-  case C_RC_TA_1:
-  case M_ME_TD_1:
-  case C_SE_TA_1:
-  case M_ME_TE_1:
-  case C_SE_TB_1:
-  case M_ME_TF_1:
-  case C_SE_TC_1:
-  case M_BO_TB_1:
-  case C_BO_TA_1:
-  case M_IT_TB_1:
-  case M_EP_TD_1:
-  case M_EP_TE_1:
-  case M_EP_TF_1:
+  if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
-    DEBUG_PRINT(
-        Debug::Point,
-        "Injecting current local timestamp into information for [c104.Type." +
-            std::string(TypeID_toString(type)) + "] at IOA " +
-            std::to_string(informationObjectAddress));
-    break;
   }
 }
 
@@ -941,11 +336,11 @@ void DataPoint::setReportInterval_ms(const std::uint_fast16_t interval_ms) {
     }
 
     // only monitoring points SP,DP,ST,ME,BO + IT
-    if (type > M_IT_TB_1 || (type > M_IT_NA_1 && type < M_SP_TB_1)) {
+    if (!isReportable(*getInfo())) {
       throw std::invalid_argument(
           "Report interval option is only allowed for "
           "monitoring types (excluding evens), but not for " +
-          std::string(TypeID_toString(type)));
+          getInfo()->name());
     }
     if (!is_server) {
       throw std::invalid_argument(
@@ -1107,10 +502,13 @@ bool DataPoint::read() {
 }
 
 bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
-                         const uint_fast8_t originator) {
+                         const uint_fast8_t originator,
+                         const std::optional<bool> timestamp) {
   DEBUG_PRINT(Debug::Point,
-              "transmit_ex] " + std::string(TypeID_toString(type)) +
+              "transmit_ex] " + std::string(TypeID_toString(getType())) +
                   " at IOA " + std::to_string(informationObjectAddress));
+  // a time tag is checked here, for cause 1, 2, 20..36 never sent
+  const auto resolved = Transformer::resolveTimeTag(cause, timestamp);
 
   auto _station = getStation();
   if (!_station) {
@@ -1123,7 +521,8 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
     if (!server) {
       throw std::invalid_argument("Server reference deleted");
     }
-    return server->transmit(shared_from_this(), cause, originator);
+    return server->transmit(shared_from_this(), cause, originator, nullptr,
+                            std::nullopt, resolved);
   }
 
   // as client
@@ -1136,7 +535,7 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
         "Cannot use originator argument in client context. Set "
         "originator_address at connection instance instead.");
   }
-  return connection->transmit(shared_from_this(), cause);
+  return connection->transmit(shared_from_this(), cause, resolved);
 }
 
 void DataPoint::detach() {

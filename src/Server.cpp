@@ -37,6 +37,7 @@
 #include "remote/TransportSecurity.h"
 #include "remote/message/Batch.h"
 #include "remote/message/OutgoingMessage.h"
+#include "transformer/Type.h"
 #include <cstring>
 #include <pybind11/chrono.h>
 #include <type_traits>
@@ -1207,26 +1208,15 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
                       const CS101_CauseOfTransmission cause,
                       const uint_fast8_t originator,
                       IMasterConnection connection,
-                      const std::optional<std::uint64_t> connectionId) {
-  auto type = point->getType();
-
-  // report monitoring point
-  if (type < S_IT_TC_1) {
-    auto message = Message::OutgoingMessage::create(std::move(point));
-    message->setCauseOfTransmission(cause);
-    message->setOriginatorAddress(originator);
-    return send(std::move(message), connection, connectionId);
-  }
-
-  // lazy confirm previous control command
-  if (type > S_IT_TC_1 && type < M_EI_NA_1) {
-    auto message = Message::OutgoingMessage::create(std::move(point));
-    message->setCauseOfTransmission(cause);
-    message->setOriginatorAddress(originator);
-    return send(std::move(message), connection, connectionId);
-  }
-
-  throw std::invalid_argument("Invalid point type");
+                      const std::optional<std::uint64_t> connectionId,
+                      const std::optional<bool> timestamp) {
+  // report a monitoring point, or lazy confirm a previous control command;
+  // causes 1, 2 and 20..36 never carry a time tag (DEC-7)
+  auto message = Message::OutgoingMessage::create(
+      std::move(point), false, Transformer::resolveTimeTag(cause, timestamp));
+  message->setCauseOfTransmission(cause);
+  message->setOriginatorAddress(originator);
+  return send(std::move(message), connection, connectionId);
 }
 
 bool Server::send(std::shared_ptr<Remote::Message::OutgoingMessage> message,
@@ -1316,8 +1306,10 @@ bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
     }
 
     try {
-      // catch exception in create, if point was detached in meanwhile
-      auto message = Remote::Message::OutgoingMessage::create(point);
+      // catch exception in create, if point was detached in meanwhile;
+      // every object in the form of the batch's type id
+      auto message = Remote::Message::OutgoingMessage::create(
+          point, false, batch->isTimestamped());
 
       // not added
       if (!CS101_ASDU_addInformationObject(asdu,
@@ -1564,25 +1556,22 @@ void Server::sendPeriodicInventory() {
       std::chrono::steady_clock::now();
 
   bool empty = true;
-  IEC60870_5_TypeID type = C_TS_TA_1;
 
   // batch messages per station by type
   std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>> batchMap;
 
   for (const auto &station : getStations()) {
     for (const auto &point : station->getPoints()) {
-      type = point->getType();
-
-      // only monitoring points SP,DP,ST,ME,BO + IT
-      if (type > M_IT_TB_1 || (type > M_IT_NA_1 && type < M_SP_TB_1))
-        continue;
-
-      // enabled cyclic report and ready for cyclic transmission ?
+      // enabled cyclic report and ready for cyclic transmission ? (only
+      // monitoring points SP,DP,ST,ME,BO + IT accept report_ms)
       const auto next = point->nextReportAt();
       if (!next.has_value() || begin < next.value())
         continue;
 
       try {
+        // periodic reports never carry a time tag (DEC-7)
+        const auto type = Transformer::asType(*point->getInfo(), false);
+
         // add message to group
         auto g = batchMap.find(type);
         if (g == batchMap.end()) {
@@ -1703,7 +1692,6 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
       instance->sendActivationConfirmation(connection, asdu, false);
 
       const auto commonAddress = CS101_ASDU_getCA(asdu);
-      IEC60870_5_TypeID type = C_TS_TA_1;
 
       // batch messages per station by type
       std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
@@ -1714,11 +1702,13 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
             station->getCommonAddress() == commonAddress) {
 
           for (const auto &point : station->getPoints()) {
-            type = point->getType();
-
-            // only monitoring points SP,DP,ST,ME,BO
-            if (type > M_ME_TF_1 || (type > M_ME_NC_1 && type < M_SP_TB_1))
+            // states and measured values: types 1, 3, 5, 7, 9, 11, 13, 20 and
+            // 21, always without time tag (101 7.4.5 table 17)
+            const auto pointInfo = point->getInfo();
+            if (pointInfo->getCategory() !=
+                Object::InfoCategory::MONITORING_STATUS)
               continue;
+            const auto type = Transformer::asType(*pointInfo, false);
 
             try {
               // add message to group
@@ -1812,7 +1802,6 @@ bool Server::counterInterrogationHandler(void *parameter,
       instance->sendActivationConfirmation(connection, asdu, false);
 
       const auto commonAddress = CS101_ASDU_getCA(asdu);
-      IEC60870_5_TypeID type = C_TS_TA_1;
 
       // batch messages per station by type
       std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
@@ -1823,9 +1812,11 @@ bool Server::counterInterrogationHandler(void *parameter,
             station->getCommonAddress() == commonAddress) {
 
           for (const auto &point : station->getPoints()) {
-            type = point->getType();
-            if (type != M_IT_NA_1 && type != M_IT_TB_1)
+            // M_IT_NA_1 or M_IT_TB_1, as selected by Point.timestamped
+            if (point->getInfo()->getCategory() !=
+                Object::InfoCategory::MONITORING_COUNTER)
               continue;
+            const auto type = point->getType();
 
             try {
               // add message to group
@@ -1907,12 +1898,10 @@ bool Server::readHandler(void *parameter, IMasterConnection connection,
       if (auto point = station->getPoint(message->getIOA())) {
 
         // read not allowed for binary counter / integrated values and
-        // protection equipment events
-        if (point->getType() < C_SC_NA_1 && point->getType() != M_IT_NA_1 &&
-            point->getType() != M_IT_TA_1 && point->getType() != M_IT_TB_1 &&
-            point->getType() != M_EP_TA_1 && point->getType() != M_EP_TB_1 &&
-            point->getType() != M_EP_TD_1 && point->getType() != M_EP_TE_1 &&
-            point->getType() != M_EP_TF_1) {
+        // protection equipment events (104 clause 9: COT 5 exists for types
+        // 1, 3, 5, 7, 9, 11, 13, 20, 21 and 30..36 only)
+        if (point->getInfo()->getCategory() ==
+            Object::InfoCategory::MONITORING_STATUS) {
 
           // value polling callback
           point->onBeforeRead();
@@ -2052,7 +2041,9 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         } else if (auto station =
                        instance->getStation(message->getCommonAddress())) {
           if (auto point = station->getPoint(message->getIOA())) {
-            if (point->getType() == message->getType()) {
+            // same information class, with or without time tag
+            if (Transformer::withoutTimeTag(point->getType()) ==
+                Transformer::withoutTimeTag(message->getType())) {
 
               if (cot == CS101_COT_DEACTIVATION) {
                 // cancel only the requester's own matching selection

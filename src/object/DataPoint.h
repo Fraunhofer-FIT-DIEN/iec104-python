@@ -50,9 +50,13 @@ public:
   DataPoint &operator=(const DataPoint &) = delete;
 
   /**
-   * @brief create a new DataPoint instance
+   * @brief create a new DataPoint instance from an information
    * @param dp_ioa information object address
-   * @param dp_type iec60870-5-104 information type
+   * @param dp_info initial information, the point stores a private copy; its
+   * class defines the point (V3 plan DEC-6)
+   * @param dp_timestamped send with time tag by default, std::nullopt: True
+   * if dp_info has recorded_at set or its class exists with time tag only
+   * (DEC-7)
    * @param dp_station station object reference
    * @param dp_report_ms auto reporting interval
    * @param dp_related_ioa related information object address, if any
@@ -60,10 +64,11 @@ public:
    * @param dp_cmd_mode command transmission mode (direct or select-and-execute)
    * @param tick_rate_ms outer tick rate of the owning server/client, must be
    * non-zero (Station::addPoint guarantees >= 50)
-   * @throws std::invalid_argument if type is invalid
+   * @throws std::invalid_argument if the information or an option is invalid
    */
   [[nodiscard]] static std::shared_ptr<DataPoint>
-  create(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+  create(std::uint_fast32_t dp_ioa, std::shared_ptr<Information> dp_info,
+         std::optional<bool> dp_timestamped,
          std::shared_ptr<Station> dp_station, std::uint_fast16_t dp_report_ms,
          std::optional<std::uint_fast32_t> dp_related_ioa,
          bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
@@ -71,10 +76,24 @@ public:
     Module::ScopedGilAcquire scoped("DataPoint.create");
 
     // Not using std::make_shared because the constructor is private.
-    return std::shared_ptr<DataPoint>(new DataPoint(
-        dp_ioa, dp_type, std::move(dp_station), dp_report_ms, dp_related_ioa,
-        dp_related_auto_return, dp_cmd_mode, tick_rate_ms));
+    return std::shared_ptr<DataPoint>(
+        new DataPoint(dp_ioa, std::move(dp_info), dp_timestamped,
+                      std::move(dp_station), dp_report_ms, dp_related_ioa,
+                      dp_related_auto_return, dp_cmd_mode, tick_rate_ms));
   }
+
+  /**
+   * @brief create a new DataPoint instance from a type identification
+   * @details equals create() with Transformer::fromType(dp_type) and
+   * timestamped = whether dp_type carries a time tag
+   * @throws std::invalid_argument if type is invalid
+   */
+  [[nodiscard]] static std::shared_ptr<DataPoint>
+  create(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+         std::shared_ptr<Station> dp_station, std::uint_fast16_t dp_report_ms,
+         std::optional<std::uint_fast32_t> dp_related_ioa,
+         bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
+         std::uint_fast16_t tick_rate_ms);
 
   /**
    * @brief Remove DataPoint and owned references
@@ -85,7 +104,8 @@ private:
   /**
    * @brief create a new DataPoint instance
    * @param dp_ioa information object address
-   * @param dp_type iec60870-5-104 information type
+   * @param dp_info initial information (copied)
+   * @param dp_timestamped default time tag, std::nullopt: derived from dp_info
    * @param dp_station station object reference
    * @param dp_report_ms auto reporting interval
    * @param dp_related_ioa related information object address
@@ -94,7 +114,8 @@ private:
    * @param tick_rate_ms outer tick rate
    * @throws std::invalid_argument if arguments provided are not compatible
    */
-  DataPoint(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+  DataPoint(std::uint_fast32_t dp_ioa, std::shared_ptr<Information> dp_info,
+            std::optional<bool> dp_timestamped,
             std::shared_ptr<Station> dp_station,
             std::uint_fast16_t dp_report_ms,
             std::optional<std::uint_fast32_t> dp_related_ioa,
@@ -106,8 +127,15 @@ private:
   /// @brief IEC60870-5 remote address of this DataPoint
   const std::uint_fast32_t informationObjectAddress;
 
-  /// @brief IEC60870-5 TypeID for related remote message
-  const IEC60870_5_TypeID type;
+  /// @brief send with time tag unless a transmission says otherwise (DEC-7)
+  std::atomic_bool timestamped{false};
+
+  /**
+   * @brief add or drop recorded_at according to the time tag setting
+   * @details a timestamped point always has a recorded_at (now if missing),
+   * other points have none
+   */
+  static void normalizeTimeTag(Information &target, bool timestamped);
 
   /// @brief parent Station object (not owning pointer)
   std::weak_ptr<Station> station;
@@ -235,9 +263,25 @@ public:
 
   /**
    * @brief Get the IEC60870-5-104 information type of the DataPoint.
+   * @details the type of the information class in the form selected by
+   * isTimestamped() (V3 plan DEC-7, same result as v2 for points created by
+   * type)
    * @return The IEC60870_5_TypeID associated with this DataPoint
    */
   IEC60870_5_TypeID getType() const;
+
+  /**
+   * @brief test if the point is transmitted with time tag by default
+   */
+  bool isTimestamped() const;
+
+  /**
+   * @brief select if the point is transmitted with time tag by default
+   * @details switching on keeps recorded_at (processed_at is used as time tag
+   * while none is set), switching off drops recorded_at
+   * @throws std::invalid_argument if the information class has no such form
+   */
+  void setTimestamped(bool value);
 
   /**
    * @brief Get automatic report transmission interval of this point
@@ -406,12 +450,16 @@ public:
    * @brief transmit point
    * @param cause cause of transmission
    * @param originator address of originator (only as server)
+   * @param timestamp send with (true) or without (false) time tag,
+   * std::nullopt follows isTimestamped(); causes 1, 2 and 20..36 never carry
+   * a time tag
    * @return success information
    * @throws std::invalid_argument if parent station or connection reference is
-   * invalid
+   * invalid, or a time tag is requested for a cause that forbids it
    */
   bool transmit(CS101_CauseOfTransmission cause = CS101_COT_UNKNOWN_COT,
-                uint_fast8_t originator = 0);
+                uint_fast8_t originator = 0,
+                std::optional<bool> timestamp = std::nullopt);
 
   /**
    * @brief Remove reference to station, do not call this method, this is called
@@ -430,7 +478,9 @@ public:
   std::string toString() const {
     std::ostringstream oss;
     oss << "<c104.Point io_address=" << std::to_string(informationObjectAddress)
-        << ", type=" << TypeID_toString(type) << ", info=" << getInfo()->name()
+        << ", type=" << TypeID_toString(getType())
+        << ", timestamped=" << bool_toString(timestamped.load())
+        << ", info=" << getInfo()->name()
         << ", report_ms=" << std::to_string(reportInterval_ms.load())
         << ", related_io_address=";
 

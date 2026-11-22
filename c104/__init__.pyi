@@ -103,7 +103,7 @@ class BinaryCmd(Information):
     """
     This class represents all specific binary command information
     """
-    def __init__(self, blob: Byte32, recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a binary command
 
@@ -139,7 +139,7 @@ class BinaryCounterInfo(Information):
     """
     This class represents all specific integrated totals of binary counter information point
     """
-    def __init__(self, counter: int, sequence: UInt5 = UInt5(0), quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, counter: int, sequence: UInt5 | int = UInt5(0), quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary counter information
 
@@ -208,7 +208,7 @@ class BinaryInfo(Information):
     """
     This class represents all specific binary point information
     """
-    def __init__(self, blob: Byte32, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary information
 
@@ -1565,6 +1565,56 @@ class Information:
     """
     This class represents all specialized kinds of information a specific point may have
     """
+    @staticmethod
+    def from_type(type: Type) -> Information:
+        """
+        create the default information of a point type
+
+        Information of a type with time tag has ``recorded_at`` set to now.
+
+        Parameters
+        ----------
+        type: c104.Type
+            point type identification
+
+        Returns
+        -------
+        c104.Information
+            a new information object of the matching class
+
+        Raises
+        ------
+        ValueError
+            the type does not describe a point
+
+        Example
+        -------
+        >>> info = c104.Information.from_type(c104.Type.M_ME_TF_1)
+        """
+    def as_type(self, timestamp: bool) -> Type:
+        """
+        type identification of this information class with or without time tag
+
+        Parameters
+        ----------
+        timestamp: bool
+            the form with (True) or without (False) time tag
+
+        Returns
+        -------
+        c104.Type
+            the type identification
+
+        Raises
+        ------
+        ValueError
+            the class has no such form, e.g. protection events without time tag
+
+        Example
+        -------
+        >>> c104.SingleInfo(on=True).as_type(timestamp=True)
+        <Type.M_SP_TB_1: 30>
+        """
     @property
     def category(self) -> InfoCategory:
         """
@@ -1691,7 +1741,7 @@ class NormalizedCmd(Information):
     """
     This class represents all specific normalized set point command information
     """
-    def __init__(self, target: NormalizedFloat, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, target: NormalizedFloat | float, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a normalized set point command
 
@@ -1778,7 +1828,7 @@ class NormalizedInfo(Information):
     """
     This class represents all specific normalized measurement point information
     """
-    def __init__(self, actual: NormalizedFloat, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, actual: NormalizedFloat | float, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create normalized measurement information
 
@@ -1813,6 +1863,23 @@ class NormalizedInfo(Information):
         references property ``actual``
 
         The setter is available via point.value=xyz
+        """
+class NormalizedValueInfo(NormalizedInfo):
+    """
+    This class represents normalized measured values without quality descriptor (M_ME_ND_1). The quality is never transmitted and the type exists without time tag only.
+    """
+    def __init__(self, actual: NormalizedFloat | float) -> None:
+        """
+        create normalized measurement information without quality
+
+        Parameters
+        ----------
+        actual: c104.NormalizedFloat | float
+            Actual measurement value [-1.f, 1.f]
+
+        Example
+        -------
+        >>> info = c104.NormalizedValueInfo(actual=0.25)
         """
 class OutputCircuits:
     """
@@ -2098,7 +2165,7 @@ class Point:
         >>> if cl_step_point.read():
         >>>     print("read command successful")
         """
-    def transmit(self, cause: Cot, originator: int = 0) -> bool:
+    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None) -> bool:
         """
         **Server-side point**
         report a measurement value to connected clients
@@ -2112,11 +2179,15 @@ class Point:
             cause of the transmission
         originator: int, optional
             set originator address other than 0 to specify a recipient in server context, not available in client context
+        timestamp: bool, optional
+            send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
 
         Raises
         ------
         ValueError
             parent station, server or connection reference is invalid
+        ValueError
+            timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
 
         Returns
         -------
@@ -2126,6 +2197,7 @@ class Point:
         Example
         -------
         >>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS)
+        >>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS, timestamp=True)
         >>> cl_single_command_point.transmit(cause=c104.Cot.ACTIVATION)
         """
     @property
@@ -2301,9 +2373,17 @@ class Point:
         interval in milliseconds between timer callbacks, 0 = no periodic transmission
         """
     @property
+    def timestamped(self) -> bool:
+        """
+        transmit with time tag (CP56Time2a) unless a transmission says otherwise. Periodic and background transmissions and interrogation responses never carry one. Raises ValueError if the information class has no such form, e.g. c104.StatusWithChangeDetection with time tag.
+        """
+    @timestamped.setter
+    def timestamped(self, value: bool) -> None:
+        ...
+    @property
     def type(self) -> Type:
         """
-        data related IEC60870 message type identifier
+        IEC60870 type identifier of the point's information class, in the form with time tag if ``timestamped`` is True, else without
         """
     @property
     def value(self) -> None | bool | Double | Step | Int7 | Int16 | int | Byte32 | NormalizedFloat | float | EventState | StartEvents | OutputCircuits | PackedSingle:
@@ -2335,7 +2415,7 @@ class ProtectionCircuitInfo(Information):
     """
     This class represents all specific protection equipment output circuit point information
     """
-    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create output circuits information raised by protection equipment
 
@@ -2382,7 +2462,7 @@ class ProtectionEventInfo(Information):
     """
     This class represents all specific protection equipment single event point information
     """
-    def __init__(self, state: EventState, elapsed_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, state: EventState, elapsed_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create event information raised by protection equipment
 
@@ -2429,7 +2509,7 @@ class ProtectionStartInfo(Information):
     """
     This class represents all specific protection equipment packed start events point information
     """
-    def __init__(self, events: StartEvents, relay_duration_ms: UInt16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, events: StartEvents, relay_duration_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create packed event start information raised by protection equipment
 
@@ -2735,7 +2815,7 @@ class ScaledCmd(Information):
     """
     This class represents all specific scaled set point command information
     """
-    def __init__(self, target: Int16, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, target: Int16 | int, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a scaled set point command
 
@@ -2778,7 +2858,7 @@ class ScaledInfo(Information):
     """
     This class represents all specific scaled measurement point information
     """
-    def __init__(self, actual: Int16, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, actual: Int16 | int, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create scaled measurement information
 
@@ -3276,7 +3356,7 @@ class ShortCmd(Information):
     """
     This class represents all specific short set point command information
     """
-    def __init__(self, target: float, qualifier: UInt7 = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, target: float, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a short set point command
 
@@ -3474,16 +3554,18 @@ class Station:
     """
     This class represents local or remote stations and provides access to meta information and containing points
     """
-    def add_point(self, io_address: int, type: Type, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: CommandMode = CommandMode.DIRECT) -> Point | None:
+    def add_point(self, io_address: int, info: Information | None = None, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: CommandMode = CommandMode.DIRECT, type: Type | None = None, timestamped: bool | None = None) -> Point | None:
         """
         add a point to this station and return the point object
+
+        The class of ``info`` defines the point; the point stores a copy of it. Exactly one of ``info`` and ``type`` must be given. A ``c104.Type`` passed as second positional argument (v2 call style) is taken as ``type``.
 
         Parameters
         ----------
         io_address: int
             point information object address (value between 0 and 16777215)
-        type: c104.Type
-            point information type
+        info: c104.Information, optional
+            initial information of the point, its class defines the point type
         report_ms: int
             automatic reporting interval in milliseconds (monitoring points server-sided only), 0 = disabled
         related_io_address: int, optional
@@ -3492,16 +3574,22 @@ class Station:
             automatic reporting interval in milliseconds (for control points server-sided only)
         command_mode: c104.CommandMode
             command transmission mode (direct or select-and-execute)
+        type: c104.Type, optional
+            **deprecated**, emits a DeprecationWarning: equals ``info=c104.Information.from_type(type)`` with ``timestamped`` True for types with time tag
+        timestamped: bool, optional
+            transmit with time tag by default, see ``c104.Point.timestamped``. None: True if ``info.recorded_at`` is set or the class exists with time tag only, for ``type`` True if the type carries a time tag
 
         Returns
         -------
-        c104.Station, optional
-            station object, if station was added, else None
+        c104.Point, optional
+            point object, if point was added, else None
 
         Raises
         ------
+        TypeError
+            neither or both of info and type are given
         ValueError
-            io_address or type is invalid
+            io_address, info or type is invalid, or the information class has no form as requested by timestamped
         ValueError
             report_ms, related_io_address or related_auto_return is set, but type is not a monitoring type
         ValueError
@@ -3513,9 +3601,10 @@ class Station:
 
         Example
         -------
-        >>> point_1 = sv_station_1.add_point(common_address=15, type=c104.Type.M_ME_NC_1)
-        >>> point_2 = sv_station_1.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
-        >>> point_3 = sv_station_1.add_point(io_address=12, type=c104.Type.C_SE_NC_1, report_ms=0, related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+        >>> point_1 = sv_station_1.add_point(io_address=10, info=c104.ShortInfo(0.0))
+        >>> point_2 = sv_station_1.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
+        >>> point_3 = sv_station_1.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+        >>> point_4 = sv_station_1.add_point(io_address=13, info=c104.SingleInfo(False), timestamped=True)
         """
     def get_point(self, io_address: int) -> Point | None:
         """
@@ -3762,7 +3851,7 @@ class StepInfo(Information):
     """
     This class represents all specific step point information
     """
-    def __init__(self, position: Int7, transient: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, position: Int7 | int, transient: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create step information
 

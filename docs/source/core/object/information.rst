@@ -37,6 +37,10 @@ Information
    :project: iec104-python
    :members:
 
+.. doxygenclass:: Object::NormalizedValueInfo
+   :project: iec104-python
+   :members:
+
 .. doxygenclass:: Object::NormalizedCmd
    :project: iec104-python
    :members:

@@ -42,6 +42,7 @@
 #include "object/information/Information.h"
 #include "object/information/NormalizedCmd.h"
 #include "object/information/NormalizedInfo.h"
+#include "object/information/NormalizedValueInfo.h"
 #include "object/information/ProtectionEquipmentEventInfo.h"
 #include "object/information/ProtectionEquipmentOutputCircuitInfo.h"
 #include "object/information/ProtectionEquipmentStartEventsInfo.h"

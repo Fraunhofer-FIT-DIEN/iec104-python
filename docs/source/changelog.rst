@@ -7,6 +7,12 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Station.add_point()** accepts ``info=``: the class of the information object defines the point, the point stores a copy of it; new keyword ``timestamped``
+- **Point.timestamped** (read/write): transmit with time tag by default; ``Point.type`` follows it
+- **Point.transmit()** accepts ``timestamp`` to send one transmission with or without time tag
+- **Information.from_type()** and **Information.as_type()** convert between information classes and type ids
+- **c104.NormalizedValueInfo**: normalized value without quality (M_ME_ND_1), subclass of c104.NormalizedInfo
+- Information constructors accept plain Python numbers, e.g. ``c104.ScaledInfo(1234)``; ``point.value`` accepts them for scaled, step and normalized points
 - add **c104.InfoCategory** and **Information.category** (MONITORING_STATUS, MONITORING_COUNTER, MONITORING_EVENT, COMMAND, PARAMETER, GENERIC)
 - add clock synchronization supervision **Station.clock_sync_timeout** (IEC 60870-5-104 7.6, default None = not supervised) and **Station.clock_synchronized**: while a supervised server station has not accepted a clock synchronization since the server started, or the last one is older than the timeout, its outgoing time tags are flagged invalid
 - add station time settings **Station.timezone_offset**, **Station.daylight_saving_time**, **Station.auto_time_substituted**, **Station.time_day_of_week** and **Station.time_summer_bit**: outgoing time tags are expressed in the station's timezone (same instant) and encoded with its IEC 60870-5-104 options, incoming time tags are decoded with them; the defaults (UTC, no summer time, no day of week, no SU bit) send the same bytes as v2
@@ -23,6 +29,12 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **Station.add_point(type=...)** is deprecated and emits a DeprecationWarning, use ``info=`` (a type as second positional argument is still accepted)
+- Interrogation responses are sent without time tag and include M_PS_NA_1 and M_ME_ND_1 points (IEC 60870-5-101 7.4.5, table 17); v2 sent types 30..36 and omitted M_PS_NA_1 and M_ME_ND_1
+- Periodic transmissions (report_ms) and background scan (COT 2) are sent without time tag (IEC 60870-5-104 clause 9); ``transmit(timestamp=True)`` raises ValueError for these causes
+- A client point accepts its information with and without time tag, a server point accepts commands in both forms (v2: MISMATCHED_TYPE_ID)
+- M_ME_ND_1 points hold a c104.NormalizedValueInfo; assigning a c104.NormalizedInfo raises ValueError, and received M_ME_ND_1 objects are c104.NormalizedValueInfo
+- ``repr(c104.Point)`` contains ``timestamped``
 - **BC clock synchronization answers follow IEC 60870-5-104 7.6** \
   Without a **Server.on_clock_sync** callback a clock synchronization command is answered with a negative confirmation, because nothing synchronizes the clock (v2: positive); clients connecting with ``c104.Init.ALL`` or ``c104.Init.CLOCK_SYNC`` to such a server see a negative confirmation.
   The confirmation carries the server's clock reading taken before the callback ran, in the timezone of the addressed station (v2: the received time was echoed). A command with an information object address other than 0 is rejected with a negative confirmation and COT 47 (v2: accepted). See :doc:`migrate_v3`.

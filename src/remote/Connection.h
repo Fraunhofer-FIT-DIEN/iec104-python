@@ -448,12 +448,14 @@ public:
    * @brief transmit a command to a remote server
    * @param point control point
    * @param cause reason for transmission
+   * @param timestamp with or without time tag, std::nullopt follows the point
    * @returns if operation was successful
    * @throws std::invalid_argument if point type is not supported for this
    * operation
    */
   bool transmit(std::shared_ptr<Object::DataPoint> point,
-                CS101_CauseOfTransmission cause);
+                CS101_CauseOfTransmission cause,
+                std::optional<bool> timestamp = std::nullopt);
 
   /**
    * @brief add command id to awaiting command result map

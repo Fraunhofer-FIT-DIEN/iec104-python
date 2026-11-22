@@ -428,6 +428,8 @@ public:
    * broadcasts to all clients
    * @param connectionId stable id of connection (see getConnectionId()), the
    * message is dropped if the connection object was reused by another peer
+   * @param timestamp with or without time tag, std::nullopt follows the point
+   * (causes 1, 2 and 20..36 never carry one)
    * @return information on operation success
    * @throws std::invalid_argument if point type is not supported for this
    * operation
@@ -435,7 +437,8 @@ public:
   bool transmit(std::shared_ptr<Object::DataPoint> point,
                 CS101_CauseOfTransmission cause, uint_fast8_t originator = 0,
                 IMasterConnection connection = nullptr,
-                std::optional<std::uint64_t> connectionId = std::nullopt);
+                std::optional<std::uint64_t> connectionId = std::nullopt,
+                std::optional<bool> timestamp = std::nullopt);
 
   /**
    * @brief send a message object to a remote client

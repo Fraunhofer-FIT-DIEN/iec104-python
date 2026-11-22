@@ -33,6 +33,7 @@
 #include "Client.h"
 #include "Server.h"
 #include "remote/Connection.h"
+#include "transformer/Type.h"
 
 using namespace Object;
 
@@ -197,6 +198,28 @@ std::shared_ptr<DataPoint> Station::addPoint(
     const std::optional<std::uint_fast32_t> relatedInformationObjectAddress,
     const bool relatedInformationObjectAutoReturn,
     const CommandTransmissionMode commandMode) {
+  if (type >= M_EI_NA_1) {
+    throw std::invalid_argument("Unsupported type " +
+                                std::string(TypeID_toString(type)));
+  }
+  // DEC-6: equals the information of that type, timestamped if the type
+  // carries a time tag
+  return addPoint(informationObjectAddress, Transformer::fromType(type),
+                  Transformer::hasTimeTag(type), reportInterval_ms,
+                  relatedInformationObjectAddress,
+                  relatedInformationObjectAutoReturn, commandMode);
+}
+
+std::shared_ptr<DataPoint> Station::addPoint(
+    const std::uint_fast32_t informationObjectAddress,
+    std::shared_ptr<Information> info, const std::optional<bool> timestamped,
+    const std::uint_fast16_t reportInterval_ms,
+    const std::optional<std::uint_fast32_t> relatedInformationObjectAddress,
+    const bool relatedInformationObjectAutoReturn,
+    const CommandTransmissionMode commandMode) {
+  if (!info) {
+    throw std::invalid_argument("Information must not be None");
+  }
   // forward tickRate_ms
   uint_fast16_t tickRate_ms = 0;
   if (auto sv = getServer()) {
@@ -221,14 +244,13 @@ std::shared_ptr<DataPoint> Station::addPoint(
     return {nullptr};
   }
 
-  DEBUG_PRINT(Debug::Station,
-              "add_point] " + std::string(TypeID_toString(type)) + " | IOA " +
-                  std::to_string(informationObjectAddress));
+  DEBUG_PRINT(Debug::Station, "add_point] " + info->name() + " | IOA " +
+                                  std::to_string(informationObjectAddress));
 
   auto point = DataPoint::create(
-      informationObjectAddress, type, shared_from_this(), reportInterval_ms,
-      relatedInformationObjectAddress, relatedInformationObjectAutoReturn,
-      commandMode, tickRate_ms);
+      informationObjectAddress, std::move(info), timestamped,
+      shared_from_this(), reportInterval_ms, relatedInformationObjectAddress,
+      relatedInformationObjectAutoReturn, commandMode, tickRate_ms);
 
   points.push_back(point);
   pointIoaMap.emplace(informationObjectAddress, point);

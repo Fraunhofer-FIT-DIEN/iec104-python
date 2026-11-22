@@ -40,6 +40,7 @@
 #include "remote/Helper.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
+#include "transformer/Type.h"
 
 using namespace Remote;
 using namespace std::chrono_literals;
@@ -1380,18 +1381,17 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
 }
 
 bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
-                          const CS101_CauseOfTransmission cause) {
-  auto type = point->getType();
-
+                          const CS101_CauseOfTransmission cause,
+                          const std::optional<bool> timestamp) {
   // is a supported control command?
-  if (type <= S_IT_TC_1 || type >= M_EI_NA_1) {
+  if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND) {
     throw std::invalid_argument("Invalid point type");
   }
 
   bool selectAndExecute = point->getCommandMode() == SELECT_AND_EXECUTE_COMMAND;
   // send select command
   if (selectAndExecute) {
-    auto message = Message::OutgoingMessage::create(point, true);
+    auto message = Message::OutgoingMessage::create(point, true, timestamp);
     message->setCauseOfTransmission(cause);
     // Select success ?
     if (!command(std::move(message), true)) {
@@ -1400,7 +1400,7 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
   }
   // send execute command
 
-  auto message = Message::OutgoingMessage::create(point, false);
+  auto message = Message::OutgoingMessage::create(point, false, timestamp);
   message->setCauseOfTransmission(cause);
   if (selectAndExecute) {
     // wait for ACT_TERM after ACT_CON
@@ -1683,7 +1683,10 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           instance->onUnexpectedMessage(message, UNKNOWN_IOA);
           throw std::domain_error("Unknown point");
         }
-        if (point->getType() != type) {
+        // same information class, with or without time tag: the same
+        // object may arrive in both forms (101 7.2.1.1 table 15)
+        if (Transformer::withoutTimeTag(point->getType()) !=
+            Transformer::withoutTimeTag(type)) {
           instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
           throw std::domain_error("Mismatched TypeID");
         }

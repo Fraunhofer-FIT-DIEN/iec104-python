@@ -33,6 +33,7 @@
 #define C104_TRANSFORMER_TYPE_H
 
 #include <memory>
+#include <optional>
 
 #include "object/Information.h"
 
@@ -48,12 +49,48 @@ fromType(IEC60870_5_TypeID type);
 
 /**
  * @brief type identification of an information with or without time tag
- * @details M_ME_ND_1 (normalized value without quality) is only reachable
- * by an explicit type
  * @throws std::invalid_argument if the class has no such form
  */
 [[nodiscard]] IEC60870_5_TypeID asType(const Object::Information &info,
                                        bool timestamp);
+
+/**
+ * @brief test if the class of an information has a form with or without
+ * time tag
+ */
+[[nodiscard]] bool hasForm(const Object::Information &info, bool timestamp);
+
+/**
+ * @brief test if a type identification carries a CP56Time2a time tag
+ */
+[[nodiscard]] bool hasTimeTag(IEC60870_5_TypeID type);
+
+/**
+ * @brief the same information class without time tag
+ * @details types with time tag map to their form without time tag, all other
+ * types (incl. those that exist with time tag only) map to themselves; two
+ * types describe the same information class if their results are equal
+ */
+[[nodiscard]] IEC60870_5_TypeID withoutTimeTag(IEC60870_5_TypeID type);
+
+/**
+ * @brief test if a cause of transmission may carry time-tagged types
+ * @details IEC 60870-5-104 clause 9 (type/cause assignment) and 101 7.4.5,
+ * 7.4.13: periodic (1), background scan (2) and interrogation responses
+ * (20..36) use types without time tag only
+ */
+[[nodiscard]] bool timeTagAllowed(CS101_CauseOfTransmission cause);
+
+/**
+ * @brief resolve the time tag of one transmission
+ * @param cause cause of transmission
+ * @param requested explicit request, std::nullopt to follow the point
+ * @return false if the cause forbids time tags, else requested
+ * @throws std::invalid_argument if a time tag is requested explicitly for a
+ * cause that forbids it
+ */
+[[nodiscard]] std::optional<bool>
+resolveTimeTag(CS101_CauseOfTransmission cause, std::optional<bool> requested);
 
 } // namespace Transformer
 

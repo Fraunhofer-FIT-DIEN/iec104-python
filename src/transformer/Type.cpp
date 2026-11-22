@@ -97,9 +97,12 @@ Transformer::fromType(const IEC60870_5_TypeID type) {
                                      std::chrono::system_clock::now(), false);
     break;
   case M_ME_NA_1:
-  case M_ME_ND_1:
     info = std::make_shared<NormalizedInfo>(NormalizedFloat(0), Quality::None,
                                             std::nullopt, false);
+    break;
+  case M_ME_ND_1:
+    info = std::make_shared<NormalizedValueInfo>(
+        NormalizedFloat(0), Quality::None, std::nullopt, false);
     break;
   case M_ME_TD_1:
     info = std::make_shared<NormalizedInfo>(NormalizedFloat(0), Quality::None,
@@ -213,6 +216,7 @@ const std::unordered_map<std::type_index, TypeForms> &typeForms() {
       {typeid(StepInfo), {M_ST_NA_1, M_ST_TB_1}},
       {typeid(BinaryInfo), {M_BO_NA_1, M_BO_TB_1}},
       {typeid(NormalizedInfo), {M_ME_NA_1, M_ME_TD_1}},
+      {typeid(NormalizedValueInfo), {M_ME_ND_1, 0}},
       {typeid(ScaledInfo), {M_ME_NB_1, M_ME_TE_1}},
       {typeid(ShortInfo), {M_ME_NC_1, M_ME_TF_1}},
       {typeid(BinaryCounterInfo), {M_IT_NA_1, M_IT_TB_1}},
@@ -248,4 +252,99 @@ IEC60870_5_TypeID Transformer::asType(const Information &info,
                                            : " has no form without time tag"));
   }
   return static_cast<IEC60870_5_TypeID>(type);
+}
+
+bool Transformer::hasForm(const Information &info, const bool timestamp) {
+  const auto &forms = typeForms();
+  const auto it = forms.find(std::type_index(typeid(info)));
+  if (it == forms.end()) {
+    return false;
+  }
+  return (timestamp ? it->second.timed : it->second.plain) != 0;
+}
+
+bool Transformer::hasTimeTag(const IEC60870_5_TypeID type) {
+  switch (type) {
+  case M_SP_TB_1:
+  case M_DP_TB_1:
+  case M_ST_TB_1:
+  case M_BO_TB_1:
+  case M_ME_TD_1:
+  case M_ME_TE_1:
+  case M_ME_TF_1:
+  case M_IT_TB_1:
+  case M_EP_TD_1:
+  case M_EP_TE_1:
+  case M_EP_TF_1:
+  case C_SC_TA_1:
+  case C_DC_TA_1:
+  case C_RC_TA_1:
+  case C_SE_TA_1:
+  case C_SE_TB_1:
+  case C_SE_TC_1:
+  case C_BO_TA_1:
+    return true;
+  default:
+    return false;
+  }
+}
+
+IEC60870_5_TypeID Transformer::withoutTimeTag(const IEC60870_5_TypeID type) {
+  switch (type) {
+  case M_SP_TB_1:
+    return M_SP_NA_1;
+  case M_DP_TB_1:
+    return M_DP_NA_1;
+  case M_ST_TB_1:
+    return M_ST_NA_1;
+  case M_BO_TB_1:
+    return M_BO_NA_1;
+  case M_ME_TD_1:
+    return M_ME_NA_1;
+  case M_ME_TE_1:
+    return M_ME_NB_1;
+  case M_ME_TF_1:
+    return M_ME_NC_1;
+  case M_IT_TB_1:
+    return M_IT_NA_1;
+  case C_SC_TA_1:
+    return C_SC_NA_1;
+  case C_DC_TA_1:
+    return C_DC_NA_1;
+  case C_RC_TA_1:
+    return C_RC_NA_1;
+  case C_SE_TA_1:
+    return C_SE_NA_1;
+  case C_SE_TB_1:
+    return C_SE_NB_1;
+  case C_SE_TC_1:
+    return C_SE_NC_1;
+  case C_BO_TA_1:
+    return C_BO_NA_1;
+  default:
+    return type;
+  }
+}
+
+bool Transformer::timeTagAllowed(const CS101_CauseOfTransmission cause) {
+  if (cause == CS101_COT_PERIODIC || cause == CS101_COT_BACKGROUND_SCAN) {
+    return false;
+  }
+  return cause < CS101_COT_INTERROGATED_BY_STATION ||
+         cause > CS101_COT_INTERROGATED_BY_GROUP_16;
+}
+
+std::optional<bool>
+Transformer::resolveTimeTag(const CS101_CauseOfTransmission cause,
+                            const std::optional<bool> requested) {
+  if (timeTagAllowed(cause)) {
+    return requested;
+  }
+  if (requested.value_or(false)) {
+    throw std::invalid_argument(
+        "Cause of transmission " +
+        std::string(CS101_CauseOfTransmission_toString(cause)) +
+        " does not allow a time tag (IEC 60870-5-104 clause 9)");
+  }
+  return false;
 }

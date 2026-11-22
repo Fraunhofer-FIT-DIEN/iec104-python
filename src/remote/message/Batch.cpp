@@ -31,6 +31,7 @@
 
 #include "Batch.h"
 #include "object/Station.h"
+#include "transformer/Type.h"
 
 using namespace Remote::Message;
 
@@ -65,9 +66,20 @@ Batch::~Batch() {
 void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
 
   // only monitoring points
-  if (point->getType() > 41)
+  const auto pointInfo = point->getInfo();
+  const auto category = pointInfo->getCategory();
+  if (category != Object::InfoCategory::MONITORING_STATUS &&
+      category != Object::InfoCategory::MONITORING_COUNTER &&
+      category != Object::InfoCategory::MONITORING_EVENT)
     throw std::invalid_argument(
         "Only monitoring points are allowed in a batch");
+
+  // the form of this point in the batch: causes 1, 2 and 20..36 never carry
+  // a time tag, otherwise Point.timestamped decides
+  const bool pointTimeTagged =
+      Transformer::timeTagAllowed(causeOfTransmission.load()) &&
+      point->isTimestamped();
+  const auto pointType = Transformer::asType(*pointInfo, pointTimeTagged);
 
   auto _station = point->getStation();
   if (!_station) {
@@ -76,7 +88,8 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
 
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
   if (pointMap.empty()) {
-    type = point->getType();
+    type = pointType;
+    timeTagged = pointTimeTagged;
     commonAddress = _station->getCommonAddress();
   } else {
     // already added?
@@ -87,7 +100,7 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
     }
 
     // test compatibility
-    if (type != point->getType()) {
+    if (type != pointType) {
       throw std::invalid_argument("Incompatible types in batch");
     }
     if (commonAddress != _station->getCommonAddress()) {
@@ -99,6 +112,11 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
   DEBUG_PRINT(Debug::Message,
               "Point added to batch " +
                   std::to_string(point->getInformationObjectAddress()));
+}
+
+bool Batch::isTimestamped() const {
+  std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
+  return timeTagged;
 }
 
 bool Batch::hasPoints() const {

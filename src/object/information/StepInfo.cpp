@@ -35,6 +35,12 @@ using namespace Object;
 InfoValue StepInfo::getValueImpl() const { return position; }
 
 void StepInfo::setValueImpl(const InfoValue val) {
+  // plain python numbers (V3 plan C3): an int arrives as int32_t, a float
+  // as float; the limited types check the range (OverflowError)
+  if (const auto *integer = std::get_if<int32_t>(&val)) {
+    position = LimitedInt7(static_cast<int>(*integer));
+    return;
+  }
   position = std::get<LimitedInt7>(val);
 }
 

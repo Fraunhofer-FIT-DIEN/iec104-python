@@ -44,9 +44,20 @@ void init_data_point(py::module_ &m) {
       .def_property_readonly("io_address",
                              &Object::DataPoint::getInformationObjectAddress,
                              "int : information object address (read-only)")
-      .def_property_readonly("type", &Object::DataPoint::getType,
-                             "c104.Type : data related IEC60870 message type "
-                             "identifier (read-only)")
+      .def_property_readonly(
+          "type", &Object::DataPoint::getType,
+          "c104.Type : IEC60870 type identifier of the point's information "
+          "class, in the form with time tag if ``timestamped`` is True, else "
+          "without (read-only)")
+      .def_property(
+          "timestamped", &Object::DataPoint::isTimestamped,
+          &Object::DataPoint::setTimestamped,
+          "bool : transmit with time tag (CP56Time2a) unless a transmission "
+          "says otherwise. Periodic and background transmissions and "
+          "interrogation responses never carry one. Raises ValueError if the "
+          "information class has no such form, e.g. "
+          "c104.StatusWithChangeDetection "
+          "with time tag.")
       .def_property("related_io_address",
                     &Object::DataPoint::getRelatedInformationObjectAddress,
                     &Object::DataPoint::setRelatedInformationObjectAddress,
@@ -363,7 +374,7 @@ Example
            py::return_value_policy::copy)
       .def(
           "transmit", &Object::DataPoint::transmit,
-          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0) -> bool
+          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0, timestamp: bool | None = None) -> bool
 
 **Server-side point**
 report a measurement value to connected clients
@@ -377,11 +388,15 @@ cause: c104.Cot
     cause of the transmission
 originator: int
     set originator address other than 0 to specify a recipient in server context, not available in client context
+timestamp: bool, optional
+    send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
 
 Raises
 ------
 ValueError
     parent station, server or connection reference is invalid
+ValueError
+    timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
 
 Returns
 -------
@@ -391,8 +406,10 @@ bool
 Example
 -------
 >>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS)
+>>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS, timestamp=True)
 >>> cl_single_command_point.transmit(cause=c104.Cot.ACTIVATION)
 )def",
-          "cause"_a, "originator"_a = 0, py::return_value_policy::copy)
+          "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
+          py::return_value_policy::copy)
       .def("__repr__", &Object::DataPoint::toString);
 }

@@ -146,7 +146,8 @@ TEST_CASE("C2: asType maps classes to their forms", "[transformer][C2]") {
   using Transformer::asType;
   REQUIRE(asType(*Object::SingleInfo::create(true), false) == M_SP_NA_1);
   REQUIRE(asType(*Object::SingleInfo::create(true), true) == M_SP_TB_1);
-  REQUIRE(asType(*Transformer::fromType(M_ME_ND_1), false) == M_ME_NA_1);
+  REQUIRE(asType(*Transformer::fromType(M_ME_ND_1), false) == M_ME_ND_1);
+  REQUIRE(asType(*Transformer::fromType(M_ME_NA_1), false) == M_ME_NA_1);
   REQUIRE(asType(*Transformer::fromType(C_SE_NC_1), true) == C_SE_TC_1);
   REQUIRE(asType(*Transformer::fromType(M_IT_NA_1), true) == M_IT_TB_1);
   // forms that do not exist

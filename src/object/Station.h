@@ -232,6 +232,34 @@ public:
            CommandTransmissionMode commandMode = DIRECT_COMMAND);
 
   /**
+   * @brief Add a DataPoint defined by an information to this Station
+   * @param informationObjectAddress information object address
+   * @param info initial information, the point stores a private copy; its
+   * class defines the point (V3 plan DEC-6)
+   * @param timestamped send with time tag by default, std::nullopt derives it
+   * from info (DEC-7)
+   * @param reportInterval_ms auto reporting interval
+   * @param relatedInformationObjectAddress related information object address,
+   * if any
+   * @param relatedInformationObjectAutoReturn auto transmit related point on
+   * command
+   * @param commandMode command transmission mode (direct or select-and-execute)
+   * @return the point, nullptr if the address is already in use
+   * @throws std::invalid_argument if info or an option is invalid
+   * @throws std::runtime_error if the station's server or client no longer
+   * exists
+   */
+  std::shared_ptr<DataPoint>
+  addPoint(std::uint_fast32_t informationObjectAddress,
+           std::shared_ptr<Information> info,
+           std::optional<bool> timestamped = std::nullopt,
+           std::uint_fast16_t reportInterval_ms = 0,
+           std::optional<std::uint_fast32_t> relatedInformationObjectAddress =
+               std::nullopt,
+           bool relatedInformationObjectAutoReturn = false,
+           CommandTransmissionMode commandMode = DIRECT_COMMAND);
+
+  /**
    * @brief Removes an existing DataPoint from this Station.
    * @param informationObjectAddress The address of the information object to be
    * removed.

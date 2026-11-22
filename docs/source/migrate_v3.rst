@@ -54,3 +54,52 @@ instant of every time tag stays the same:
 
 >>> station.timezone_offset = datetime.timedelta(hours=1)
 >>> station.daylight_saving_time = True  # set and reset at the summer time transitions
+
+Create a point
+--------------
+
+A point is defined by its information object. ``type=`` still works but emits a ``DeprecationWarning``:
+
+>>> point = station.add_point(io_address=11, type=c104.Type.M_ME_TF_1, report_ms=1000)  # v2, deprecated
+
+becomes
+
+>>> point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), timestamped=True, report_ms=1000)
+
+The point stores a copy of ``info``, so one information object can initialise several points. To keep a type id, for
+example in **Client.on_new_point**, use **Information.from_type**; it sets ``recorded_at`` for types with time tag, which
+makes the point ``timestamped``:
+
+>>> point = station.add_point(io_address=io_address, info=c104.Information.from_type(point_type))
+
+Information constructors accept plain numbers, e.g. ``c104.ScaledInfo(1234)`` or ``c104.NormalizedInfo(0.5)``, and so
+does ``point.value`` for scaled, step and normalized points.
+
+**M_ME_ND_1** points hold a **c104.NormalizedValueInfo**, a subclass of **c104.NormalizedInfo** without quality.
+Assigning a plain **c104.NormalizedInfo** to such a point raises ``ValueError``:
+
+>>> point.info = c104.NormalizedValueInfo(actual=0.5)
+
+Point.type and time tags
+------------------------
+
+A point sends its information with time tag if ``point.timestamped`` is True (default: True for points created from a
+type with time tag, as in v2). ``point.type`` follows that setting, so it returns the same type id as in v2 and changes
+when ``timestamped`` is changed. ``point.info.as_type(timestamp)`` returns either form.
+
+**Point.transmit** takes ``timestamp`` to send one transmission in the other form:
+
+>>> point.transmit(cause=c104.Cot.SPONTANEOUS, timestamp=False)
+
+As required by IEC 60870-5-101/104, these transmissions never carry a time tag, regardless of ``timestamped``
+(``timestamp=True`` raises ``ValueError``):
+
+* interrogation responses (``INTERROGATED_BY_STATION`` .. ``INTERROGATED_BY_GROUP_16``); they now also contain
+  **M_PS_NA_1** and **M_ME_ND_1** points,
+* periodic transmissions (``report_ms``, ``PERIODIC``),
+* background scan (``BACKGROUND_SCAN``).
+
+Spontaneous transmissions, read responses and counter interrogation responses follow ``timestamped`` as in v2.
+
+A client point accepts its information with and without time tag; in v2 the other form was rejected as mismatched
+type id. A server accepts a command in both forms for the same reason.

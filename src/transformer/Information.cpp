@@ -323,7 +323,7 @@ Transformer::fromInformationObject(InformationObject io,
   } break;
 
   case M_ME_ND_1: {
-    info = std::make_shared<Object::NormalizedInfo>(
+    info = std::make_shared<Object::NormalizedValueInfo>(
         NormalizedFloat(MeasuredValueNormalizedWithoutQuality_getValue(
             reinterpret_cast<MeasuredValueNormalizedWithoutQuality>(io))),
         Quality::None, std::nullopt, true);

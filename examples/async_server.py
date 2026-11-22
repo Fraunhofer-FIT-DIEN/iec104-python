@@ -79,12 +79,12 @@ async def main():
     station = server.add_station(common_address=47)
 
     # --- Monitoring Point Setup ---
-    point = station.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=10000)
+    point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=10000)
     point.on_before_auto_transmit(callable=random_value)
     point.on_before_read(callable=random_value)
 
     # --- Command Point Setup ---
-    command = station.add_point(io_address=13, type=c104.Type.C_DC_TA_1)
+    command = station.add_point(io_address=13, info=c104.DoubleCmd(c104.Double.OFF), timestamped=True)
     command.value = c104.Double.OFF
 
     # The callback uses `functools.partial` to bind the event loop into a synchronous function

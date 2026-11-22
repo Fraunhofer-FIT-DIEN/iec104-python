@@ -35,6 +35,16 @@ using namespace Object;
 InfoValue NormalizedInfo::getValueImpl() const { return actual; }
 
 void NormalizedInfo::setValueImpl(const InfoValue val) {
+  // plain python numbers (V3 plan C3): an int arrives as int32_t, a float
+  // as float; the limited types check the range (OverflowError)
+  if (const auto *integer = std::get_if<int32_t>(&val)) {
+    actual = NormalizedFloat(static_cast<int>(*integer));
+    return;
+  }
+  if (const auto *real = std::get_if<float>(&val)) {
+    actual = NormalizedFloat(*real);
+    return;
+  }
   actual = std::get<NormalizedFloat>(val);
 }
 

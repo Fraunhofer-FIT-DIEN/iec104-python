@@ -34,6 +34,7 @@
 #include "object/DataPoint.h"
 #include "object/Station.h"
 #include "transformer/Information.h"
+#include "transformer/Type.h"
 
 using namespace Remote::Message;
 
@@ -44,14 +45,13 @@ OutgoingMessage::OutgoingMessage() : IMessageInterface() {
 }
 
 OutgoingMessage::OutgoingMessage(
-    const std::shared_ptr<Object::DataPoint> &point, const bool select)
+    const std::shared_ptr<Object::DataPoint> &point, const bool select,
+    const std::optional<bool> timestamp)
     : IMessageInterface() {
   if (!point)
     throw std::invalid_argument("Cannot create OutgoingMessage without point");
 
   io = nullptr;
-
-  type = point->getType();
 
   causeOfTransmission = CS101_COT_UNKNOWN_COT;
 
@@ -74,6 +74,10 @@ OutgoingMessage::OutgoingMessage(
   }
 
   informationObjectAddress = point->getInformationObjectAddress();
+
+  // the type follows the information class and the time tag of this
+  // transmission (V3 plan DEC-7)
+  type = Transformer::asType(*info, timestamp.value_or(point->isTimestamped()));
 
   // monitoring direction reports spontaneously, control direction activates
   causeOfTransmission =

@@ -30,8 +30,23 @@
  */
 
 #include "bindings.h"
+#include "transformer/Type.h"
 
 using namespace pybind11::literals;
+
+namespace {
+/**
+ * @brief accept a c104 number object or a plain python number
+ * @details a plain number is passed to the python constructor of T, so range
+ * errors are reported exactly like c104.Int16(40000) (V3 plan C3)
+ */
+template <typename T> T toNumber(const py::handle &value) {
+  if (py::isinstance<T>(value)) {
+    return value.cast<T>();
+  }
+  return py::type::of<T>()(value).template cast<T>();
+}
+} // namespace
 
 void init_information(py::module_ &m) {
   py::enum_<Object::InfoCategory>(
@@ -79,6 +94,63 @@ The setter is available via point.quality=xyz)def")
       .def_property_readonly("category", &Object::Information::getCategory,
                              "c104.InfoCategory: category of the information "
                              "class (read-only)")
+      .def_static("from_type", &Transformer::fromType,
+                  R"def(from_type(type: c104.Type) -> c104.Information
+
+create the default information of a point type
+
+Information of a type with time tag has ``recorded_at`` set to now.
+
+Parameters
+----------
+type: c104.Type
+    point type identification
+
+Returns
+-------
+c104.Information
+    a new information object of the matching class
+
+Raises
+------
+ValueError
+    the type does not describe a point
+
+Example
+-------
+>>> info = c104.Information.from_type(c104.Type.M_ME_TF_1)
+)def",
+                  "type"_a)
+      .def(
+          "as_type",
+          [](const Object::Information &self, const bool timestamp) {
+            return Transformer::asType(self, timestamp);
+          },
+          R"def(as_type(self: c104.Information, timestamp: bool) -> c104.Type
+
+type identification of this information class with or without time tag
+
+Parameters
+----------
+timestamp: bool
+    the form with (True) or without (False) time tag
+
+Returns
+-------
+c104.Type
+    the type identification
+
+Raises
+------
+ValueError
+    the class has no such form, e.g. protection events without time tag
+
+Example
+-------
+>>> c104.SingleInfo(on=True).as_type(timestamp=True)
+<Type.M_SP_TB_1: 30>
+)def",
+          "timestamp"_a)
       .def("__repr__", &Object::Information::toString);
 
   py::class_<Object::SingleInfo, Object::Information,
@@ -238,7 +310,12 @@ The setter is available via point.value=xyz)def")
       m, "StepInfo",
       "This class represents all specific step point information")
       .def(
-          py::init(&Object::StepInfo::create),
+          py::init([](const py::object &position, const bool transient,
+                      const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::StepInfo::create(toNumber<LimitedInt7>(position),
+                                            transient, quality, recorded_at);
+          }),
           R"def(__init__(self: c104.StepInfo, position: c104.Int7, transient: bool, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create step information
@@ -320,7 +397,11 @@ The setter is available via point.value=xyz)def")
       m, "BinaryInfo",
       "This class represents all specific binary point information")
       .def(
-          py::init(&Object::BinaryInfo::create),
+          py::init([](const py::object &blob, const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::BinaryInfo::create(toNumber<Byte32>(blob), quality,
+                                              recorded_at);
+          }),
           R"def(__init__(self: c104.BinaryInfo, blob: c104.Byte32, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary information
@@ -357,7 +438,11 @@ The setter is available via point.quality=xyz)def")
       m, "BinaryCmd",
       "This class represents all specific binary command information")
       .def(
-          py::init(&Object::BinaryCmd::create),
+          py::init([](const py::object &blob,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::BinaryCmd::create(toNumber<Byte32>(blob),
+                                             recorded_at);
+          }),
           R"def(__init__(self: c104.BinaryCmd, blob: c104.Byte32, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a binary command
@@ -392,7 +477,11 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific normalized measurement point "
       "information")
       .def(
-          py::init(&Object::NormalizedInfo::create),
+          py::init([](const py::object &actual, const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::NormalizedInfo::create(
+                toNumber<NormalizedFloat>(actual), quality, recorded_at);
+          }),
           R"def(__init__(self: c104.NormalizedInfo, actual: c104.NormalizedFloat, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create normalized measurement information
@@ -424,13 +513,45 @@ The setter is available via point.value=xyz)def")
 The setter is available via point.quality=xyz)def")
       .def("__repr__", &Object::NormalizedInfo::toString);
 
+  py::class_<Object::NormalizedValueInfo, Object::NormalizedInfo,
+             std::shared_ptr<Object::NormalizedValueInfo>>(
+      m, "NormalizedValueInfo",
+      "This class represents normalized measured values without quality "
+      "descriptor (M_ME_ND_1). The quality is never transmitted and the type "
+      "exists without time tag only.")
+      .def(
+          py::init([](const py::object &actual) {
+            return Object::NormalizedValueInfo::create(
+                toNumber<NormalizedFloat>(actual));
+          }),
+          R"def(__init__(self: c104.NormalizedValueInfo, actual: c104.NormalizedFloat | float) -> None
+
+create normalized measurement information without quality
+
+Parameters
+----------
+actual: c104.NormalizedFloat | float
+    Actual measurement value [-1.f, 1.f]
+
+Example
+-------
+>>> info = c104.NormalizedValueInfo(actual=0.25)
+)def",
+          "actual"_a)
+      .def("__repr__", &Object::NormalizedValueInfo::toString);
+
   py::class_<Object::NormalizedCmd, Object::Information,
              std::shared_ptr<Object::NormalizedCmd>>(
       m, "NormalizedCmd",
       "This class represents all specific normalized set point command "
       "information")
       .def(
-          py::init(&Object::NormalizedCmd::create),
+          py::init([](const py::object &target, const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::NormalizedCmd::create(
+                toNumber<NormalizedFloat>(target),
+                toNumber<LimitedUInt7>(qualifier), recorded_at);
+          }),
           R"def(__init__(self: c104.NormalizedCmd, target: c104.NormalizedFloat, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a normalized set point command
@@ -470,7 +591,11 @@ The setter is available via point.value=xyz)def")
       m, "ScaledInfo",
       "This class represents all specific scaled measurement point information")
       .def(
-          py::init(&Object::ScaledInfo::create),
+          py::init([](const py::object &actual, const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ScaledInfo::create(toNumber<LimitedInt16>(actual),
+                                              quality, recorded_at);
+          }),
           R"def(__init__(self: c104.ScaledInfo, actual: c104.Int16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create scaled measurement information
@@ -507,7 +632,12 @@ The setter is available via point.quality=xyz)def")
       m, "ScaledCmd",
       "This class represents all specific scaled set point command information")
       .def(
-          py::init(&Object::ScaledCmd::create),
+          py::init([](const py::object &target, const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ScaledCmd::create(toNumber<LimitedInt16>(target),
+                                             toNumber<LimitedUInt7>(qualifier),
+                                             recorded_at);
+          }),
           R"def(__init__(self: c104.ScaledCmd, target: c104.Int16, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a scaled set point command
@@ -589,7 +719,11 @@ The setter is available via point.quality=xyz)def")
       m, "ShortCmd",
       "This class represents all specific short set point command information")
       .def(
-          py::init(&Object::ShortCmd::create),
+          py::init([](const float target, const py::object &qualifier,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ShortCmd::create(
+                target, toNumber<LimitedUInt7>(qualifier), recorded_at);
+          }),
           R"def(__init__(self: c104.ShortCmd, target: float, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a short set point command
@@ -635,7 +769,13 @@ The setter is available via point.value=xyz)def")
       "This class represents all specific integrated totals of binary counter "
       "information point")
       .def(
-          py::init(&Object::BinaryCounterInfo::create),
+          py::init([](const int32_t counter, const py::object &sequence,
+                      const BinaryCounterQuality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::BinaryCounterInfo::create(
+                counter, toNumber<LimitedUInt5>(sequence), quality,
+                recorded_at);
+          }),
           R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5 = c104.UInt5(0), quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary counter information
@@ -681,7 +821,13 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific protection equipment single event "
       "point information")
       .def(
-          py::init(&Object::ProtectionEquipmentEventInfo::create),
+          py::init([](const EventState state, const py::object &elapsed_ms,
+                      const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ProtectionEquipmentEventInfo::create(
+                state, toNumber<LimitedUInt16>(elapsed_ms), quality,
+                recorded_at);
+          }),
           R"def(__init__(self: c104.ProtectionEventInfo, state: c104.EventState, elapsed_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create event information raised by protection equipment
@@ -727,7 +873,14 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific protection equipment packed start "
       "events point information")
       .def(
-          py::init(&Object::ProtectionEquipmentStartEventsInfo::create),
+          py::init([](const StartEvents events,
+                      const py::object &relay_duration_ms,
+                      const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ProtectionEquipmentStartEventsInfo::create(
+                events, toNumber<LimitedUInt16>(relay_duration_ms), quality,
+                recorded_at);
+          }),
           R"def(__init__(self: c104.ProtectionStartInfo, events: c104.StartEvents, relay_duration_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create packed event start information raised by protection equipment
@@ -774,7 +927,14 @@ The setter is available via point.quality=xyz)def")
       "This class represents all specific protection equipment output circuit "
       "point information")
       .def(
-          py::init(&Object::ProtectionEquipmentOutputCircuitInfo::create),
+          py::init([](const OutputCircuits circuits,
+                      const py::object &relay_operating_ms,
+                      const Quality quality,
+                      const std::optional<Object::DateTime> recorded_at) {
+            return Object::ProtectionEquipmentOutputCircuitInfo::create(
+                circuits, toNumber<LimitedUInt16>(relay_operating_ms), quality,
+                recorded_at);
+          }),
           R"def(__init__(self: c104.ProtectionCircuitInfo, circuits: c104.OutputCircuits, relay_operating_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create output circuits information raised by protection equipment

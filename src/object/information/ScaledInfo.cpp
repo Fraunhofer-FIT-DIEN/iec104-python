@@ -35,6 +35,12 @@ using namespace Object;
 InfoValue ScaledInfo::getValueImpl() const { return actual; }
 
 void ScaledInfo::setValueImpl(const InfoValue val) {
+  // plain python numbers (V3 plan C3): an int arrives as int32_t, a float
+  // as float; the limited types check the range (OverflowError)
+  if (const auto *integer = std::get_if<int32_t>(&val)) {
+    actual = LimitedInt16(static_cast<int>(*integer));
+    return;
+  }
   actual = std::get<LimitedInt16>(val);
 }
 

@@ -23,8 +23,8 @@ Remote terminal unit
 
         # add local station and points
         station = server.add_station(common_address=47)
-        measurement_point = station.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
-        command_point = station.add_point(io_address=12, type=c104.Type.C_RC_TA_1)
+        measurement_point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
+        command_point = station.add_point(io_address=12, info=c104.StepCmd(c104.Step.LOWER), timestamped=True)
 
         server.start()
 
@@ -41,8 +41,8 @@ Scada unit
         # add RTU with station and points
         connection = client.add_connection(ip="127.0.0.1", port=2404, init=c104.Init.INTERROGATION)
         station = connection.add_station(common_address=47)
-        measurement_point = station.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
-        command_point = station.add_point(io_address=12, type=c104.Type.C_RC_TA_1)
+        measurement_point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
+        command_point = station.add_point(io_address=12, info=c104.StepCmd(c104.Step.LOWER), timestamped=True)
 
         client.start()
 

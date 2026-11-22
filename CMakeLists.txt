@@ -191,6 +191,7 @@ set(c104_SOURCES
     src/object/information/BinaryInfo.h
     src/object/information/BinaryCmd.h
     src/object/information/NormalizedInfo.h
+    src/object/information/NormalizedValueInfo.h
     src/object/information/NormalizedCmd.h
     src/object/information/ScaledInfo.h
     src/object/information/ScaledCmd.h
@@ -307,6 +308,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_object_datetime.cpp
     tests/test_object_information.cpp
     tests/test_transformer.cpp
+    tests/test_point_info.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)
