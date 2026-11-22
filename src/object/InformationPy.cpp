@@ -1008,14 +1008,14 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> output_circuits = c104.ProtectionCircuitInfo(events=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
 )def",
-          "events"_a, "relay_duration_ms"_a = LimitedUInt16(0),
+          "circuits"_a, "relay_operating_ms"_a = LimitedUInt16(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly(
           "circuits",
           &Object::ProtectionEquipmentOutputCircuitInfo::getCircuits,
-          "c104.OutputCircuits: the started events (read-only)")
+          "c104.OutputCircuits: the output circuits (read-only)")
       .def_property_readonly(
           "relay_operating_ms",
           &Object::ProtectionEquipmentOutputCircuitInfo::getRelayOperating_ms,

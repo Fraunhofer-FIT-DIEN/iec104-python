@@ -2434,12 +2434,12 @@ class ProtectionCircuitInfo(Information):
 
         Example
         -------
-        >>> output_circuits = c104.ProtectionCircuitInfo(events=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
     def circuits(self) -> OutputCircuits:
         """
-        the started events
+        the output circuits
         """
     @property
     def quality(self) -> Quality:

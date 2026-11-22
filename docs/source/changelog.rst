@@ -29,6 +29,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **c104.ProtectionCircuitInfo** keyword arguments are ``circuits`` and ``relay_operating_ms`` as documented; the binding used ``events`` and ``relay_duration_ms`` since v2
 - **DoubleCmd** and **StepCmd** reject the states that IEC 60870-5-101 7.2.6.16/17 does not permit (Double.INTERMEDIATE/INDETERMINATE, Step.INVALID_0/INVALID_3) with ValueError; a server answers such a received command with a negative confirmation without calling on_receive
 - Quality flags that a type does not have raise ValueError (e.g. Overflow on SingleInfo/DoubleInfo, ElapsedTimeInvalid on measured values, Overflow on protection events, any quality on NormalizedValueInfo); received reserved quality bits are dropped
 - Protection event durations (CP16Time2a) above 59999 ms raise OverflowError at construction; received values are kept

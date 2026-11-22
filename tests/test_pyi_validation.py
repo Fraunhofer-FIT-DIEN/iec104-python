@@ -49,7 +49,14 @@ class InformationValidationTest(unittest.TestCase):
         with self.assertRaises(OverflowError):
             c104.ProtectionStartInfo(c104.StartEvents.General, relay_duration_ms=65535)
         with self.assertRaises(OverflowError):
-            c104.ProtectionCircuitInfo(c104.OutputCircuits.General, 60000)
+            c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.General, relay_operating_ms=60000)
+
+    def test_protection_circuit_keywords(self):
+        info = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1, relay_operating_ms=35)
+        self.assertEqual(info.circuits, c104.OutputCircuits.PhaseL1)
+        self.assertEqual(int(info.relay_operating_ms), 35)
+        with self.assertRaises(TypeError):
+            c104.ProtectionCircuitInfo(events=c104.OutputCircuits.PhaseL1)
 
     def test_qualifier_of_command(self):
         self.assertEqual(c104.SingleCmd(True).qualifier, c104.Qoc.NONE)
