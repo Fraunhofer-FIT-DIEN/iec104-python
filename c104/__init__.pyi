@@ -2381,6 +2381,22 @@ class Point:
         interval in milliseconds between timer callbacks, 0 = no periodic transmission
         """
     @property
+    def groups(self) -> tuple[int, ...]:
+        """
+        interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of this server-sided point, ascending; assign a list or tuple of int. Raises ValueError for other points or groups out of range.
+        """
+    @groups.setter
+    def groups(self, value: list[int] | tuple[int, ...]) -> None:
+        ...
+    @property
+    def interrogation_enabled(self) -> bool:
+        """
+        include the point in interrogation responses (default True). Objects that are only transmitted periodically need not be part of them (IEC 60870-5-101 7.4.5).
+        """
+    @interrogation_enabled.setter
+    def interrogation_enabled(self, value: bool) -> None:
+        ...
+    @property
     def timestamped(self) -> bool:
         """
         transmit with time tag (CP56Time2a) unless a transmission says otherwise. Periodic and background transmissions and interrogation responses never carry one. Raises ValueError if the information class has no such form, e.g. c104.StatusWithChangeDetection with time tag.
@@ -3613,6 +3629,31 @@ class Station:
         >>> point_2 = sv_station_1.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
         >>> point_3 = sv_station_1.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
         >>> point_4 = sv_station_1.add_point(io_address=13, info=c104.SingleInfo(False), timestamped=True)
+        """
+    def get_group(self, group: int, counter: bool = False) -> tuple[Point, ...]:
+        """
+        points of an interrogation group or a counter interrogation group
+
+        Parameters
+        ----------
+        group: int
+            interrogation group 1..16, or counter interrogation group 1..4 if counter is True
+        counter: bool
+            select a counter interrogation group
+
+        Returns
+        -------
+        tuple[c104.Point, ...]
+            members ascending by information object address
+
+        Raises
+        ------
+        ValueError
+            group is out of range
+
+        Example
+        -------
+        >>> members = sv_station_1.get_group(group=3)
         """
     def get_point(self, io_address: int) -> Point | None:
         """

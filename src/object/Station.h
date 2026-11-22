@@ -37,6 +37,10 @@
 #include "object/DateTime.h"
 #include "types.h"
 
+#include <map>
+#include <set>
+#include <vector>
+
 namespace Object {
 
 class Station : public std::enable_shared_from_this<Station> {
@@ -104,6 +108,18 @@ private:
   /// sync with `points` under points_mutex (IOA 0 is a regular key)
   std::unordered_map<std::uint_fast32_t, std::shared_ptr<DataPoint>>
       pointIoaMap{};
+
+  /// @brief members of interrogation groups 1..16 (V3 plan DEC-8), guarded
+  /// by groups_mutex
+  std::map<std::uint8_t, std::set<std::uint_fast32_t>> interrogationGroups{};
+
+  /// @brief members of counter interrogation groups 1..4, guarded by
+  /// groups_mutex
+  std::map<std::uint8_t, std::set<std::uint_fast32_t>> counterGroups{};
+
+  /// @brief guards interrogationGroups and counterGroups. Lock order:
+  /// points_mutex before groups_mutex; never held while calling out
+  mutable std::mutex groups_mutex;
 
   /// @brief time settings (V3 plan DEC-5), guarded by time_mutex
   StationTime timeSettings{};
@@ -267,6 +283,30 @@ public:
    * false.
    */
   bool removePoint(std::uint_fast32_t informationObjectAddress);
+
+  /**
+   * @brief set the group memberships of a point of this station (DEC-8)
+   * @details monitoring states and measured values: interrogation groups
+   * 1..16, counters: counter interrogation groups 1..4; replaces previous
+   * memberships, duplicates are ignored
+   * @throws std::invalid_argument for a client station, a point of another
+   * station, a point type without groups or a group out of range
+   */
+  void setPointGroups(const std::shared_ptr<DataPoint> &point,
+                      const std::vector<int> &groups);
+
+  /**
+   * @brief group memberships of a point, ascending
+   */
+  std::vector<std::uint8_t>
+  getPointGroups(std::uint_fast32_t informationObjectAddress) const;
+
+  /**
+   * @brief members of an interrogation group (1..16) or counter
+   * interrogation group (1..4), ascending by information object address
+   * @throws std::invalid_argument if the group is out of range
+   */
+  DataPointVector getGroup(int group, bool counter = false) const;
 
   /**
    * @brief test if this station belongs to a server instance and not a

@@ -233,6 +233,12 @@ class TimeTagLoopbackTest(unittest.TestCase):
         # a client point accepts both forms of its information class
         self.assertTrue(all(recorded is None for _, _, _, recorded in got))
 
+    def test_interrogation_skips_disabled_points(self):
+        self.sv_points[2].interrogation_enabled = False
+        self.assertTrue(self.connection.interrogation(common_address=7))
+        got = self.take(3)
+        self.assertEqual(sorted(ioa for ioa, _, _, _ in got), [1, 3, 4])
+
     def test_counter_interrogation_follows_timestamped(self):
         self.assertTrue(self.connection.counter_interrogation(common_address=7))
         got = self.take(1)

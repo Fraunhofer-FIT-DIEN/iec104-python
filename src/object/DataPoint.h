@@ -130,6 +130,9 @@ private:
   /// @brief send with time tag unless a transmission says otherwise (DEC-7)
   std::atomic_bool timestamped{false};
 
+  /// @brief part of interrogation responses (DEC-8)
+  std::atomic_bool interrogationEnabled{true};
+
   /**
    * @brief add or drop recorded_at according to the time tag setting
    * @details a timestamped point always has a recorded_at (now if missing),
@@ -274,6 +277,32 @@ public:
    * @brief test if the point is transmitted with time tag by default
    */
   bool isTimestamped() const;
+
+  /**
+   * @brief test if the point is part of interrogation responses (DEC-8)
+   */
+  bool isInterrogationEnabled() const;
+
+  /**
+   * @brief include or exclude the point from every interrogation response
+   * @details 101 7.4.5: objects that are only transmitted cyclically need
+   * not be part of the response
+   */
+  void setInterrogationEnabled(bool value);
+
+  /**
+   * @brief group memberships (interrogation groups 1..16 or counter
+   * interrogation groups 1..4), ascending
+   * @throws std::invalid_argument if the station reference is gone
+   */
+  std::vector<std::uint8_t> getGroups();
+
+  /**
+   * @brief replace the group memberships, see Station::setPointGroups
+   * @throws std::invalid_argument if the station reference is gone or the
+   * groups are invalid for this point
+   */
+  void setGroups(const std::vector<int> &groups);
 
   /**
    * @brief select if the point is transmitted with time tag by default

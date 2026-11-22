@@ -50,6 +50,30 @@ void init_data_point(py::module_ &m) {
           "class, in the form with time tag if ``timestamped`` is True, else "
           "without (read-only)")
       .def_property(
+          "groups",
+          [](Object::DataPoint &self) {
+            const auto groups = self.getGroups();
+            py::tuple result(groups.size());
+            for (std::size_t i = 0; i < groups.size(); ++i) {
+              result[i] = py::int_(groups[i]);
+            }
+            return result;
+          },
+          [](Object::DataPoint &self, const std::vector<int> &groups) {
+            self.setGroups(groups);
+          },
+          "tuple[int, ...] : interrogation groups 1..16 (states and measured "
+          "values) or counter interrogation groups 1..4 (counters) of this "
+          "server-sided point, ascending; assign a list or tuple of int. "
+          "Raises "
+          "ValueError for other points or groups out of range.")
+      .def_property(
+          "interrogation_enabled", &Object::DataPoint::isInterrogationEnabled,
+          &Object::DataPoint::setInterrogationEnabled,
+          "bool : include the point in interrogation responses (default True). "
+          "Objects that are only transmitted periodically need not be part of "
+          "them (IEC 60870-5-101 7.4.5).")
+      .def_property(
           "timestamped", &Object::DataPoint::isTimestamped,
           &Object::DataPoint::setTimestamped,
           "bool : transmit with time tag (CP56Time2a) unless a transmission "

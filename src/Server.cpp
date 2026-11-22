@@ -1752,8 +1752,10 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
             // states and measured values: types 1, 3, 5, 7, 9, 11, 13, 20 and
             // 21, always without time tag (101 7.4.5 table 17)
             const auto pointInfo = point->getInfo();
+            // points with interrogation_enabled = False are skipped (DEC-8)
             if (pointInfo->getCategory() !=
-                Object::InfoCategory::MONITORING_STATUS)
+                    Object::InfoCategory::MONITORING_STATUS ||
+                !point->isInterrogationEnabled())
               continue;
             const auto type = Transformer::asType(*pointInfo, false);
 

@@ -230,6 +230,30 @@ IEC60870_5_TypeID DataPoint::getType() const {
 
 bool DataPoint::isTimestamped() const { return timestamped.load(); }
 
+bool DataPoint::isInterrogationEnabled() const {
+  return interrogationEnabled.load();
+}
+
+void DataPoint::setInterrogationEnabled(const bool value) {
+  interrogationEnabled.store(value);
+}
+
+std::vector<std::uint8_t> DataPoint::getGroups() {
+  auto st = getStation();
+  if (!st) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  return st->getPointGroups(informationObjectAddress);
+}
+
+void DataPoint::setGroups(const std::vector<int> &groups) {
+  auto st = getStation();
+  if (!st) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  st->setPointGroups(shared_from_this(), groups);
+}
+
 bool DataPoint::isReturnInformation(const Information &target) {
   // COT 11/12 exist for single, double and step position information only
   // (IEC 60870-5-104 clause 9)

@@ -271,6 +271,15 @@ bool Station::removePoint(const std::uint_fast32_t informationObjectAddress) {
   auto const point = it->second;
   pointIoaMap.erase(it);
   points.erase(std::remove(points.begin(), points.end(), point), points.end());
+  {
+    // lock order: points_mutex (held) before groups_mutex
+    std::lock_guard<std::mutex> const groups_lock(groups_mutex);
+    for (auto *groups : {&interrogationGroups, &counterGroups}) {
+      for (auto &group : *groups) {
+        group.second.erase(informationObjectAddress);
+      }
+    }
+  }
   point->detach();
 
   return true;
@@ -294,4 +303,91 @@ void Station::detach() {
   std::lock_guard<std::mutex> const lock(parent_mutex);
   server.reset();
   connection.reset();
+}
+
+void Station::setPointGroups(const std::shared_ptr<DataPoint> &point,
+                             const std::vector<int> &groups) {
+  if (!isLocal()) {
+    throw std::invalid_argument("Groups are only available for server-sided "
+                                "points");
+  }
+  if (!point) {
+    throw std::invalid_argument("Point must not be None");
+  }
+  const auto category = point->getInfo()->getCategory();
+  const bool counter = category == InfoCategory::MONITORING_COUNTER;
+  if (!counter && category != InfoCategory::MONITORING_STATUS) {
+    throw std::invalid_argument(
+        "Groups are only available for monitoring states, measured values "
+        "and counters, but not for " +
+        point->getInfo()->name());
+  }
+  const int maximum = counter ? 4 : 16;
+  std::set<std::uint8_t> wanted;
+  for (const int group : groups) {
+    if (group < 1 || group > maximum) {
+      throw std::invalid_argument(
+          std::string(counter ? "Counter interrogation" : "Interrogation") +
+          " group " + std::to_string(group) + " is out of range 1.." +
+          std::to_string(maximum));
+    }
+    wanted.insert(static_cast<std::uint8_t>(group));
+  }
+
+  const auto ioa = point->getInformationObjectAddress();
+  // lock order: points_mutex before groups_mutex
+  std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
+  auto const it = pointIoaMap.find(ioa);
+  if (it == pointIoaMap.end() || it->second != point) {
+    throw std::invalid_argument("Point does not belong to this station");
+  }
+  std::lock_guard<std::mutex> const groups_lock(groups_mutex);
+  auto &target = counter ? counterGroups : interrogationGroups;
+  for (auto &group : target) {
+    group.second.erase(ioa);
+  }
+  for (const auto group : wanted) {
+    target[group].insert(ioa);
+  }
+}
+
+std::vector<std::uint8_t> Station::getPointGroups(
+    const std::uint_fast32_t informationObjectAddress) const {
+  std::vector<std::uint8_t> result;
+  std::lock_guard<std::mutex> const groups_lock(groups_mutex);
+  for (const auto *groups : {&interrogationGroups, &counterGroups}) {
+    for (const auto &group : *groups) {
+      if (group.second.count(informationObjectAddress) > 0) {
+        result.push_back(group.first);
+      }
+    }
+  }
+  // a point is either a counter or not: one of the maps is empty for it
+  return result;
+}
+
+DataPointVector Station::getGroup(const int group, const bool counter) const {
+  const int maximum = counter ? 4 : 16;
+  if (group < 1 || group > maximum) {
+    throw std::invalid_argument(
+        std::string(counter ? "Counter interrogation" : "Interrogation") +
+        " group " + std::to_string(group) + " is out of range 1.." +
+        std::to_string(maximum));
+  }
+  DataPointVector result;
+  // lock order: points_mutex before groups_mutex
+  std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
+  std::lock_guard<std::mutex> const groups_lock(groups_mutex);
+  const auto &source = counter ? counterGroups : interrogationGroups;
+  auto const members = source.find(static_cast<std::uint8_t>(group));
+  if (members == source.end()) {
+    return result;
+  }
+  for (const auto ioa : members->second) {
+    auto const it = pointIoaMap.find(ioa);
+    if (it != pointIoaMap.end()) {
+      result.push_back(it->second);
+    }
+  }
+  return result;
 }

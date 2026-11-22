@@ -295,6 +295,37 @@ Example
           "related_io_address"_a = std::nullopt,
           "related_io_autoreturn"_a = false, "command_mode"_a = DIRECT_COMMAND,
           "type"_a = py::none(), "timestamped"_a = std::nullopt)
+      .def(
+          "get_group",
+          [](const Object::Station &self, const int group, const bool counter) {
+            return Module::vector_to_tuple(self.getGroup(group, counter));
+          },
+          R"def(get_group(self: c104.Station, group: int, counter: bool = False) -> tuple[c104.Point, ...]
+
+points of an interrogation group or a counter interrogation group
+
+Parameters
+----------
+group: int
+    interrogation group 1..16, or counter interrogation group 1..4 if counter is True
+counter: bool
+    select a counter interrogation group
+
+Returns
+-------
+tuple[c104.Point, ...]
+    members ascending by information object address
+
+Raises
+------
+ValueError
+    group is out of range
+
+Example
+-------
+>>> members = sv_station_1.get_group(group=3)
+)def",
+          "group"_a, "counter"_a = false)
       .def("remove_point", &Object::Station::removePoint,
            R"def(remove_point(self: c104.Station, io_address: int) -> bool
 

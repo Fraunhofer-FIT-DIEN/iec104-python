@@ -7,6 +7,8 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Point.groups**: membership in interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of server-sided points; **Station.get_group()** lists the members
+- **Point.interrogation_enabled** to exclude a point from station interrogation responses
 - ``report_ms`` is available for M_PS_NA_1 and M_ME_ND_1 points
 - **Station.add_point()** accepts ``info=``: the class of the information object defines the point, the point stores a copy of it; new keyword ``timestamped``
 - **Point.timestamped** (read/write): transmit with time tag by default; ``Point.type`` follows it
