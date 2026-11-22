@@ -21,7 +21,7 @@ Breaking changes
 
 - **BC timestamps are c104.DateTime** \
   ``recorded_at`` and ``processed_at`` of **Information** and **Point** return the new **c104.DateTime** (instant, timezone, and the CP56Time2a flags ``invalid``, ``substituted`` and ``daylight_saving_time``) instead of ``datetime.datetime``; ``.value`` gives the timezone-aware datetime.
-  Constructors accept ``c104.DateTime`` or ``datetime.datetime``; a naive ``datetime.datetime`` is now interpreted as UTC (v2: local time). The **Server.on_clock_sync** callback receives a ``c104.DateTime``. See :doc:`migrate_v3`.
+  Constructors accept ``c104.DateTime`` or ``datetime.datetime``; a naive ``datetime.datetime`` is still interpreted as local time of the host, as in v2. The **Server.on_clock_sync** callback receives a ``c104.DateTime``. See :doc:`migrate_v3`.
 - **BC IEC 60870-5-104 default for t0 and enforced t2 < t1** \
   ``connection_timeout`` (t0) now defaults to 30 s as specified in IEC 60870-5-104 9.6 (lib60870 used 10 s); t1 15 s, t2 10 s, t3 20 s, k 12 and w 8 are unchanged.
   ``confirm_interval`` (t2) must be smaller than ``message_timeout`` (t1), otherwise the peer's t1 expires before the acknowledgement is due; a violating write raises ``ValueError``. When changing both, set t1 first when increasing and t2 first when decreasing.

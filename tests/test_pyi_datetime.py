@@ -9,12 +9,15 @@ UTC = datetime.timezone.utc
 
 
 class DateTimeTestCase(unittest.TestCase):
-    def test_naive_datetime_is_utc(self):
-        naive = datetime.datetime(2024, 3, 1, 12, 34, 56, 789000)
-        dt = c104.DateTime(naive)
-        self.assertEqual(dt.value, naive.replace(tzinfo=UTC))
-        self.assertEqual(dt.timezone_offset, datetime.timedelta(0))
-        self.assertFalse(dt.readonly)
+    def test_naive_datetime_is_local_time(self):
+        # as in c104 v2: a naive datetime is local time of this host
+        for naive in (datetime.datetime(2024, 1, 15, 12, 34, 56, 789000), datetime.datetime(2024, 7, 15, 12, 34, 56)):
+            dt = c104.DateTime(naive)
+            self.assertEqual(dt.value, naive.astimezone())  # same instant
+            self.assertEqual(dt.value.timestamp(), naive.timestamp())
+            self.assertEqual(dt.timezone_offset, datetime.timedelta(0))
+            self.assertFalse(dt.daylight_saving_time)
+            self.assertFalse(dt.readonly)
 
     def test_aware_datetime_keeps_offset_and_instant(self):
         zone = datetime.timezone(datetime.timedelta(hours=-3, minutes=-30))
@@ -29,7 +32,7 @@ class DateTimeTestCase(unittest.TestCase):
         self.assertEqual(c104.DateTime(naive).value.microsecond, 123456)
 
     def test_flags(self):
-        dt = c104.DateTime(datetime.datetime(2024, 3, 1), substituted=True, invalid=True)
+        dt = c104.DateTime(datetime.datetime(2024, 3, 1, tzinfo=UTC), substituted=True, invalid=True)
         self.assertTrue(dt.substituted)
         self.assertTrue(dt.invalid)
         self.assertFalse(dt.daylight_saving_time)
@@ -43,18 +46,22 @@ class DateTimeTestCase(unittest.TestCase):
 
     def test_range(self):
         with self.assertRaises(ValueError):
-            c104.DateTime(datetime.datetime(1999, 12, 31, 23, 59, 59))
+            c104.DateTime(datetime.datetime(1999, 12, 31, 23, 59, 59, tzinfo=UTC))
         with self.assertRaises(ValueError):
-            c104.DateTime(datetime.datetime(2100, 1, 1))
-        c104.DateTime(datetime.datetime(2000, 1, 1))
-        c104.DateTime(datetime.datetime(2099, 12, 31, 23, 59, 59))
+            c104.DateTime(datetime.datetime(2100, 1, 1, tzinfo=UTC))
+        c104.DateTime(datetime.datetime(2000, 1, 1, tzinfo=UTC))
+        c104.DateTime(datetime.datetime(2099, 12, 31, 23, 59, 59, tzinfo=UTC))
+        with self.assertRaises(ValueError):
+            c104.DateTime(datetime.datetime(1990, 1, 1))  # naive, local time
+        with self.assertRaises(ValueError):
+            c104.DateTime(datetime.datetime(1, 1, 1))  # naive, outside the platform time range
 
     def test_type_error(self):
         with self.assertRaises(TypeError):
             c104.DateTime("2024-03-01")
 
     def test_equality_and_repr(self):
-        a = c104.DateTime(datetime.datetime(2024, 3, 1))
+        a = c104.DateTime(datetime.datetime(2024, 3, 1, tzinfo=UTC))
         b = c104.DateTime(datetime.datetime(2024, 3, 1, 1, tzinfo=datetime.timezone(datetime.timedelta(hours=1))))
         self.assertEqual(a, b)  # same instant, same flags
         b.invalid = True

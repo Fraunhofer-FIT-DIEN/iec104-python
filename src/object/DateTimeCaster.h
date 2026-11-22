@@ -40,7 +40,8 @@
 
 /**
  * @brief convert a datetime.datetime into a DateTime (V3 plan DEC-4)
- * @details naive values are UTC, aware values contribute their UTC offset;
+ * @details naive values are local time (as in v2), aware values contribute
+ * their UTC offset;
  * integer microseconds, never a float timestamp
  * @throws pybind11::type_error if value is not a datetime.datetime
  * @throws std::invalid_argument (ValueError) outside 2000..2099

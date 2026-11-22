@@ -19,8 +19,8 @@ with
 
 >>> print(point.recorded_at.value.isoformat())
 
-Constructors still accept a ``datetime.datetime``; a naive datetime is interpreted as UTC (in v2 it was interpreted as
-local time). Use a DateTime to send time quality flags:
+Constructors still accept a ``datetime.datetime``; a naive datetime is still interpreted as local time of the
+host, as in v2. Use a DateTime to send time quality flags:
 
 >>> info = c104.SingleInfo(on=True, recorded_at=c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True))
 

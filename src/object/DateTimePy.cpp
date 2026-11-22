@@ -62,10 +62,26 @@ Object::DateTime DateTime_fromPython(const py::handle &value,
       datetime.attr("timedelta")("microseconds"_a = 1);
   py::object local = naive.attr("__sub__")(epoch);
 
-  const py::object utcOffset = value.attr("utcoffset")();
   std::chrono::seconds offset{0};
   bool dst = daylightSavingTime;
-  if (!utcOffset.is_none()) {
+  const py::object utcOffset = value.attr("utcoffset")();
+  if (utcOffset.is_none()) {
+    // naive values are local time of this host, as in c104 v2 (DEC-4); the
+    // time tag keeps timezone offset 0 (UTC wall clock on the wire, as in v2)
+    py::object localOffset;
+    try {
+      localOffset = value.attr("astimezone")().attr("utcoffset")();
+    } catch (py::error_already_set &e) {
+      if (!e.matches(PyExc_OverflowError) && !e.matches(PyExc_OSError) &&
+          !e.matches(PyExc_ValueError)) {
+        throw;
+      }
+      throw std::invalid_argument(
+          "datetime cannot be represented as CP56Time2a, the supported "
+          "range is 2000-01-01T00:00:00Z up to 2099-12-31T23:59:59.999Z");
+    }
+    local = local.attr("__sub__")(localOffset);
+  } else {
     // aware: the UTC offset becomes the timezone offset; a summer time part
     // reported by the tzinfo is kept as the SU flag instead (wall clock =
     // instant + offset + 1 h)
@@ -82,8 +98,8 @@ Object::DateTime DateTime_fromPython(const py::handle &value,
             .cast<long long>());
     local = local.attr("__sub__")(utcOffset);
   }
-  // naive values are UTC (DEC-4); a requested SU flag does not move the
-  // instant, it only changes the wall clock on the wire
+  // a requested SU flag does not move the instant, it only changes the wall
+  // clock on the wire
   const auto us = local.attr("__floordiv__")(microsecond).cast<long long>();
   const auto instant = std::chrono::system_clock::time_point(
       std::chrono::duration_cast<std::chrono::system_clock::duration>(
@@ -120,14 +136,14 @@ void init_date_time(py::module_ &m) {
 
 create a new time tag
 
-A naive datetime is interpreted as UTC. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
+A naive datetime is interpreted as local time of this host (as in c104 v2) and gets timezone_offset 0. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
 time part reported by its tzinfo sets daylight_saving_time. The instant never changes when the timezone changes, only the
 wall clock that is transmitted (CP56Time2a carries local wall-clock time).
 
 Parameters
 ----------
 value: datetime.datetime
-    the instant, naive values are UTC
+    the instant, naive values are local time
 substituted: bool
     the time tag was not taken at the source but substituted by an intermediate device (RES1 bit)
 invalid: bool

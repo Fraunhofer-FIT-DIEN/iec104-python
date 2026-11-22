@@ -344,7 +344,7 @@
     "__ge__": "callable:8642b84df31e73ac",
     "__gt__": "callable:827d97d55c7fb782",
     "__hash__": "attribute",
-    "__init__": "callable:d34e0ed9da027aec",
+    "__init__": "callable:6be43685f9baa1e0",
     "__le__": "callable:00e0623a44f388bd",
     "__lt__": "callable:fb9e57b7415a20bd",
     "__ne__": "callable:e3b0c44298fc1c14",

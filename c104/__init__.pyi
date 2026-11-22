@@ -1207,14 +1207,14 @@ class DateTime:
         """
         create a new time tag
 
-        A naive datetime is interpreted as UTC. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
+        A naive datetime is interpreted as local time of this host (as in c104 v2) and gets timezone_offset 0. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
         time part reported by its tzinfo sets daylight_saving_time. The instant never changes when the timezone changes, only the
         wall clock that is transmitted (CP56Time2a carries local wall-clock time).
 
         Parameters
         ----------
         value: datetime.datetime
-            the instant, naive values are UTC
+            the instant, naive values are local time
         substituted: bool
             the time tag was not taken at the source but substituted by an intermediate device (RES1 bit)
         invalid: bool
