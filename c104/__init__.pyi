@@ -1086,6 +1086,30 @@ class Connection:
         >>>     raise ValueError("Cannot unmute connection")
         """
     @property
+    def await_activation_termination(self) -> bool:
+        """
+        Point.transmit() of a direct command waits for the activation termination (ACT_TERM) after the ACT_CON, default False as in v2. Select-and-execute commands always wait for it. IEC 60870-5-101 7.4.7 requires ACT_TERM for single, double and regulating step commands in both modes; not every server sends it in direct mode (c104 before 3.0 did not).
+        """
+    @await_activation_termination.setter
+    def await_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def await_bitstring_termination(self) -> bool:
+        """
+        bitstring commands (C_BO) wait for the activation termination when await_activation_termination is True, default False.
+        """
+    @await_bitstring_termination.setter
+    def await_bitstring_termination(self, value: bool) -> None:
+        ...
+    @property
+    def await_setpoint_termination(self) -> bool:
+        """
+        set-point commands wait for the activation termination where commands wait for it (select-and-execute, or direct with await_activation_termination), default True. ACT_TERM is optional for set-points (IEC 60870-5-101 7.4.7).
+        """
+    @await_setpoint_termination.setter
+    def await_setpoint_termination(self, value: bool) -> None:
+        ...
+    @property
     def connected_at(self) -> datetime.datetime | None:
         """
         datetime of last connection opening, if connection is open
@@ -3515,6 +3539,30 @@ class Server:
         """
     @counter_freeze_enabled.setter
     def counter_freeze_enabled(self, value: bool) -> None:
+        ...
+    @property
+    def send_activation_termination(self) -> bool:
+        """
+        send the activation termination (ACT_TERM) after the positive ACT_CON of executed direct commands too, default True (IEC 60870-5-101 7.4.7). False restores the behaviour before c104 3.0: ACT_TERM for select-and-execute commands only. ACT_TERM is built from the EXECUTE command and follows the ACT_CON and the return information; it is never sent after a negative ACT_CON, a SELECT or a select timeout, and not when on_receive returned c104.ResponseState.NONE.
+        """
+    @send_activation_termination.setter
+    def send_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def setpoint_activation_termination(self) -> bool:
+        """
+        set-point commands get an activation termination, default True (optional in IEC 60870-5-101 7.4.7)
+        """
+    @setpoint_activation_termination.setter
+    def setpoint_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def bitstring_activation_termination(self) -> bool:
+        """
+        bitstring commands (C_BO) get an activation termination, default False
+        """
+    @bitstring_activation_termination.setter
+    def bitstring_activation_termination(self, value: bool) -> None:
         ...
 class ShortCmd(Information):
     """

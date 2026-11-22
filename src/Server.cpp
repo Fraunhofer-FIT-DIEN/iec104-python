@@ -666,10 +666,11 @@ void Server::cleanupSelections() {
   std::erase_if(selectionVector, [this, now](const Selection &s) {
     if ((now - s.created) < selectTimeout_ms) {
       return false;
-    } else {
-      unselect(s);
-      return true;
     }
+    // no activation termination on a select timeout: nothing was executed
+    // (101 7.4.7, V3 plan DEC-11)
+    CS101_ASDU_destroy(s.asdu);
+    return true;
   });
 }
 
@@ -679,7 +680,7 @@ void Server::dropConnectionSelections(const std::uint64_t connectionId) {
     if (s.connectionId != connectionId) {
       return false;
     }
-    // no unselect: the connection is gone,
+    // no activation termination: the connection is gone,
     // nobody is left to receive the
     // activation termination
     CS101_ASDU_destroy(s.asdu);
@@ -754,14 +755,9 @@ bool Server::select(
     return false;
   }
 
-  if (owner) {
-    // the same master re-selects: supersede silently
-    CS101_ASDU_destroy(it->asdu);
-  } else {
-    // expired selection of another master: terminate it (as the periodic
-    // cleanup would have done) and transfer the ownership completely
-    unselect(*it);
-  }
+  // the same master re-selects, or an expired selection of another master is
+  // taken over: both end silently, nothing was executed (DEC-11)
+  CS101_ASDU_destroy(it->asdu);
   it->asdu = Remote::cloneAsdu(message->getAsdu(), appLayerParameters);
   it->oa = oa;
   it->connection = connection;
@@ -769,31 +765,6 @@ bool Server::select(
   it->created = now;
 
   return true;
-}
-
-void Server::unselect(const Selection &selection,
-                      const std::int_fast32_t delay) {
-  std::weak_ptr<Server> weakSelf =
-      shared_from_this(); // Weak reference to `this`
-
-  // the task owns the cloned asdu, so it is freed even if the task is dropped
-  // because the server stopped before it ran
-  std::shared_ptr<std::remove_pointer_t<CS101_ASDU>> const asdu(
-      selection.asdu, [](CS101_ASDU a) { CS101_ASDU_destroy(a); });
-  IMasterConnection const connection = selection.connection;
-  std::uint64_t const connectionId = selection.connectionId;
-
-  scheduleTask(
-      [weakSelf, asdu, connection, connectionId]() {
-        auto self = weakSelf.lock();
-        if (!self)
-          return; // Prevent running if `this` was destroyed
-
-        // only the peer that selected may receive the termination, not a new
-        // peer that lib60870 handed the same connection object to
-        self->sendActivationTermination(connection, asdu.get(), connectionId);
-      },
-      delay);
 }
 
 bool Server::cancelSelection(
@@ -822,8 +793,8 @@ bool Server::cancelSelection(
   }
 
   // the cloned asdu belongs to the selection and is freed with it; no
-  // unselect(): a termination would announce an execution that never happens,
-  // the caller's DEACT_CON already reports the cancellation
+  // activation termination: it would announce an execution that never
+  // happens, the caller's DEACT_CON already reports the cancellation
   CS101_ASDU_destroy(it->asdu);
   selectionVector.erase(it);
   return true;
@@ -875,23 +846,12 @@ Server::execute(IMasterConnection connection,
     selectionVector.erase(it);
   }
 
-  CommandResponseState res = RESPONSE_STATE_FAILURE;
-  try {
-    res = point->onReceive(std::move(message));
-  } catch (...) {
-    if (consumed.has_value()) {
-      unselect(consumed.value(), 1);
-    }
-    throw;
-  }
-
+  // the selection ends with the EXECUTE; the activation termination is built
+  // from the EXECUTE frame after the ACT_CON (DEC-11, scheduleCommandFollowUp)
   if (consumed.has_value()) {
-    // delayed, so the activation termination follows the command response
-    // (ACT_CON) sent by the caller; unselect() takes over the ASDU
-    unselect(consumed.value(), 1);
+    CS101_ASDU_destroy(consumed->asdu);
   }
-
-  return res;
+  return point->onReceive(std::move(message));
 }
 
 std::shared_ptr<ProtocolParameters> Server::getParameters() const {
@@ -1163,6 +1123,115 @@ void Server::onUnexpectedMessage(
 
 void Server::setOnConnectCallback(py::object &callable) {
   py_onConnect.reset(callable);
+}
+
+bool Server::isSendActivationTermination() const {
+  return directActivationTermination.load();
+}
+
+void Server::setSendActivationTermination(const bool value) {
+  directActivationTermination.store(value);
+}
+
+bool Server::isSetpointActivationTermination() const {
+  return setpointActivationTermination.load();
+}
+
+void Server::setSetpointActivationTermination(const bool value) {
+  setpointActivationTermination.store(value);
+}
+
+bool Server::isBitstringActivationTermination() const {
+  return bitstringActivationTermination.load();
+}
+
+void Server::setBitstringActivationTermination(const bool value) {
+  bitstringActivationTermination.store(value);
+}
+
+bool Server::terminatesCommand(const IEC60870_5_TypeID type,
+                               const bool selectAndExecute) const {
+  // 101 7.4.7: C_SC, C_DC, C_RC use ACT_TERM; for C_SE it is optional, C_BO
+  // is not named there (104 lists it with the termination primitives)
+  if (!selectAndExecute && !directActivationTermination.load()) {
+    return false; // v2: direct commands without termination
+  }
+  switch (Transformer::withoutTimeTag(type)) {
+  case C_SC_NA_1:
+  case C_DC_NA_1:
+  case C_RC_NA_1:
+    return true;
+  case C_SE_NA_1:
+  case C_SE_NB_1:
+  case C_SE_NC_1:
+    return setpointActivationTermination.load();
+  case C_BO_NA_1:
+    return bitstringActivationTermination.load();
+  default:
+    return false;
+  }
+}
+
+void Server::scheduleCommandFollowUp(IMasterConnection connection,
+                                     CS101_ASDU asdu,
+                                     const std::uint_fast8_t originator,
+                                     std::shared_ptr<Object::DataPoint> related,
+                                     const bool terminate) {
+  // to the commanding client only; the id detects a connection object
+  // recycled in the meantime
+  const auto connectionId = getConnectionId(connection);
+  if (!connectionId.has_value()) {
+    return;
+  }
+  // the termination is built from the EXECUTE frame (S/E = 0)
+  std::shared_ptr<std::remove_pointer_t<CS101_ASDU>> termination;
+  if (terminate) {
+    termination.reset(Remote::cloneAsdu(asdu, appLayerParameters),
+                      [](CS101_ASDU a) {
+                        if (a)
+                          CS101_ASDU_destroy(a);
+                      });
+  }
+  std::weak_ptr<Server> weakSelf = shared_from_this();
+  std::weak_ptr<Object::DataPoint> weakRelated = related;
+  const bool hasRelated = static_cast<bool>(related);
+  const std::uint64_t id = connectionId.value();
+
+  // scheduled after the ACT_CON was queued: ACT_CON, return information,
+  // ACT_TERM (DEC-11)
+  scheduleTask(
+      [weakSelf, weakRelated, hasRelated, termination, originator, connection,
+       id]() {
+        auto self = weakSelf.lock();
+        if (!self)
+          return; // Prevent running if `this` was destroyed
+
+        if (hasRelated) {
+          if (auto point = weakRelated.lock()) {
+            try {
+              self->transmit(
+                  point,
+                  // return information (COT 11) exists for single, double
+                  // and step position only, other related points are sent
+                  // spontaneously (104 clause 9, V3 plan C6)
+                  Object::DataPoint::isReturnInformation(*point->getInfo())
+                      ? CS101_COT_RETURN_INFO_REMOTE
+                      : CS101_COT_SPONTANEOUS,
+                  originator, connection, id);
+            } catch (const std::exception &e) {
+              std::cerr << "[c104.Server] asdu_handler] Auto transmit "
+                           "related point failed for "
+                        << TypeID_toString(point->getType()) << " at IOA "
+                        << point->getInformationObjectAddress() << ": "
+                        << e.what() << std::endl;
+            }
+          }
+        }
+        if (termination) {
+          self->sendActivationTermination(connection, termination.get(), id);
+        }
+      },
+      0);
 }
 
 bool Server::isCounterFreezeEnabled() const {
@@ -2195,6 +2264,10 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
 
     CommandResponseState responseState = RESPONSE_STATE_FAILURE;
     UnexpectedMessageCause cause = NO_ERROR_CAUSE;
+    // after a positive ACT_CON of an executed command: return information
+    // and activation termination (DEC-11)
+    std::shared_ptr<Object::DataPoint> followUpRelated;
+    bool followUpTerminate = false;
 
     // clock synchronization (IEC 60870-5-104 7.6)
     if (message->getType() == C_CS_NA_1) {
@@ -2325,60 +2398,16 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
               } else {
                 responseState = instance->execute(connection, message, point);
 
-                if (responseState == RESPONSE_STATE_SUCCESS &&
-                    point->getRelatedInformationObjectAutoReturn()) {
-                  const auto related_ioa =
-                      point->getRelatedInformationObjectAddress();
-                  // send related point info in case of auto return
-                  if (related_ioa.has_value()) {
-                    auto related_point = station->getPoint(related_ioa.value());
-                    auto originator = message->getOriginatorAddress();
-                    // return the info to the commanding client only; the id
-                    // detects a connection object recycled in the meantime
-                    const auto connectionId =
-                        instance->getConnectionId(connection);
-                    std::weak_ptr<Server> weakSelf =
-                        instance; // Weak reference to Server
-                    std::weak_ptr<Object::DataPoint> weakPoint =
-                        related_point; // Weak reference to Point
-                    instance->scheduleTask(
-                        [weakSelf, weakPoint, originator, connection,
-                         connectionId]() {
-                          auto self = weakSelf.lock();
-                          if (!self)
-                            return; // Prevent running if `this` was destroyed
-
-                          auto related = weakPoint.lock();
-                          if (!related)
-                            return; // Prevent running if `related_point` was
-                                    // destroyed
-
-                          try {
-                            if (!connectionId.has_value()) {
-                              return; // requesting connection unknown
-                            }
-                            self->transmit(
-                                related,
-                                // return information (COT 11) exists for
-                                // single, double and step position only,
-                                // other related points are sent
-                                // spontaneously (104 clause 9, V3 plan C6)
-                                Object::DataPoint::isReturnInformation(
-                                    *related->getInfo())
-                                    ? CS101_COT_RETURN_INFO_REMOTE
-                                    : CS101_COT_SPONTANEOUS,
-                                originator, connection, connectionId);
-                          } catch (const std::exception &e) {
-                            std::cerr
-                                << "[c104.Server] asdu_handler] Auto transmit "
-                                   "related point failed for "
-                                << TypeID_toString(related->getType())
-                                << " at IOA "
-                                << related->getInformationObjectAddress()
-                                << ": " << e.what() << std::endl;
-                          }
-                        },
-                        2);
+                if (responseState == RESPONSE_STATE_SUCCESS) {
+                  followUpTerminate = instance->terminatesCommand(
+                      message->getType(),
+                      SELECT_AND_EXECUTE_COMMAND == point->getCommandMode());
+                  if (point->getRelatedInformationObjectAutoReturn()) {
+                    // send related point info in case of auto return
+                    if (const auto related_ioa =
+                            point->getRelatedInformationObjectAddress()) {
+                      followUpRelated = station->getPoint(related_ioa.value());
+                    }
                   }
                 }
 
@@ -2410,6 +2439,13 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
       const bool negative = responseState == RESPONSE_STATE_FAILURE;
       if (message->getCauseOfTransmission() == CS101_COT_ACTIVATION) {
         instance->sendActivationConfirmation(connection, asdu, negative);
+        // only after a positive ACT_CON sent by the server itself; with
+        // ResponseState.NONE the application confirms and terminates
+        if (!negative && (followUpRelated || followUpTerminate)) {
+          instance->scheduleCommandFollowUp(
+              connection, asdu, message->getOriginatorAddress(),
+              std::move(followUpRelated), followUpTerminate);
+        }
       } else if (message->getCauseOfTransmission() == CS101_COT_DEACTIVATION) {
         instance->sendDeactivationConfirmation(connection, asdu, negative);
       }

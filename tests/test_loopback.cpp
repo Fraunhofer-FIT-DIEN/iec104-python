@@ -1347,3 +1347,173 @@ TEST_CASE("D5: reset process frames without callback",
   }
   server->stop();
 }
+
+namespace {
+struct TermFrame {
+  int type;
+  int cot;
+  bool negative;
+  int select; // S/E of a single command, -1 otherwise
+};
+
+struct TermLog {
+  std::mutex mutex;
+  std::vector<TermFrame> frames;
+
+  static bool handler(void *parameter, int /*address*/, CS101_ASDU asdu) {
+    auto *self = static_cast<TermLog *>(parameter);
+    TermFrame frame{static_cast<int>(CS101_ASDU_getTypeID(asdu)),
+                    static_cast<int>(CS101_ASDU_getCOT(asdu)),
+                    CS101_ASDU_isNegative(asdu), -1};
+    if (CS101_ASDU_getTypeID(asdu) == C_SC_NA_1) {
+      if (auto io = CS101_ASDU_getElement(asdu, 0)) {
+        frame.select =
+            SingleCommand_isSelect(reinterpret_cast<SingleCommand>(io)) ? 1 : 0;
+        InformationObject_destroy(io);
+      }
+    }
+    std::lock_guard<std::mutex> const lock(self->mutex);
+    self->frames.push_back(frame);
+    return true;
+  }
+
+  std::vector<TermFrame> settle() {
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    std::lock_guard<std::mutex> const lock(mutex);
+    auto out = frames;
+    frames.clear();
+    return out;
+  }
+};
+
+InformationObject singleCommandSE(const int ioa, const bool select) {
+  return reinterpret_cast<InformationObject>(
+      SingleCommand_create(nullptr, ioa, true, select, 0));
+}
+} // namespace
+
+TEST_CASE("D6: activation termination of executed commands",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26217;
+
+  auto server = Server::create("127.0.0.1", port, 50, 1000, 8);
+  auto station = server->addStation(5);
+  station->addPoint(11, C_SC_NA_1);            // direct
+  auto sbo = station->addPoint(12, C_SC_NA_1); // select and execute
+  sbo->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(13, C_SE_NC_1);            // set-point
+  station->addPoint(14, C_BO_NA_1);            // bitstring
+  auto ret = station->addPoint(15, C_SC_NA_1); // with auto return
+  station->addPoint(20, M_SP_NA_1);
+  ret->setRelatedInformationObjectAddress(20);
+  ret->setRelatedInformationObjectAutoReturn(true);
+  REQUIRE_NOTHROW(server->start());
+
+  TermLog log;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &TermLog::handler, &log);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto cots = [](const std::vector<TermFrame> &frames) {
+    std::vector<int> out;
+    for (const auto &f : frames) {
+      out.push_back(f.negative ? -f.cot : f.cot);
+    }
+    return out;
+  };
+  const auto setpoint = [] {
+    return reinterpret_cast<InformationObject>(
+        SetpointCommandShort_create(nullptr, 13, 1.5f, false, 0));
+  };
+  const auto bitstring = [] {
+    return reinterpret_cast<InformationObject>(
+        Bitstring32Command_create(nullptr, 14, 0x0F));
+  };
+
+  SECTION("direct single command: ACT_CON, ACT_TERM from the EXECUTE") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(11); });
+    const auto frames = log.settle();
+    REQUIRE(cots(frames) == std::vector<int>{7, 10});
+    REQUIRE(frames[1].select == 0);
+  }
+  SECTION("send_activation_termination = False: as v2") {
+    server->setSendActivationTermination(false);
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(11); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+    // select and execute still terminates
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, true); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, false); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{7, 10});
+  }
+  SECTION("select and execute: no ACT_TERM after SELECT, S/E = 0 after "
+          "EXECUTE") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, true); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, false); });
+    const auto frames = log.settle();
+    REQUIRE(cots(frames) == std::vector<int>{7, 10});
+    REQUIRE(frames[1].select == 0);
+  }
+  SECTION("no ACT_TERM after a negative ACT_CON") {
+    // execute without selection
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, false); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{-7});
+  }
+  SECTION("no ACT_TERM on a select timeout") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, true); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    }
+    REQUIRE(log.settle().empty());
+    // the expired selection cannot be executed
+    sendRaw(con, CS101_COT_ACTIVATION, 5,
+            [] { return singleCommandSE(12, false); });
+    REQUIRE(cots(log.settle()) == std::vector<int>{-7});
+  }
+  SECTION("set-point: ACT_TERM per option") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, setpoint);
+    REQUIRE(cots(log.settle()) == std::vector<int>{7, 10});
+    server->setSetpointActivationTermination(false);
+    sendRaw(con, CS101_COT_ACTIVATION, 5, setpoint);
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+  }
+  SECTION("bitstring: ACT_TERM per option") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, bitstring);
+    REQUIRE(cots(log.settle()) == std::vector<int>{7});
+    server->setBitstringActivationTermination(true);
+    sendRaw(con, CS101_COT_ACTIVATION, 5, bitstring);
+    REQUIRE(cots(log.settle()) == std::vector<int>{7, 10});
+  }
+  SECTION("order: ACT_CON, return information, ACT_TERM") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(15); });
+    const auto frames = log.settle();
+    REQUIRE(cots(frames) == std::vector<int>{7, 11, 10});
+    REQUIRE(frames[1].type == M_SP_NA_1);
+  }
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

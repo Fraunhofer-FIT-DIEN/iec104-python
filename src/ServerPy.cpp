@@ -77,6 +77,29 @@ Example
           "counters (FRZ 1..3), default False. **Any connected master can then "
           "freeze and reset the counters of this server.** Reading counters "
           "(FRZ 0) is always accepted.")
+      .def_property(
+          "send_activation_termination", &Server::isSendActivationTermination,
+          &Server::setSendActivationTermination,
+          "bool: send the activation termination (ACT_TERM) after the "
+          "positive ACT_CON of executed direct commands too, default True "
+          "(IEC 60870-5-101 7.4.7). False restores the behaviour before c104 "
+          "3.0: ACT_TERM for select-and-execute commands only. ACT_TERM is "
+          "built from the EXECUTE command and follows the ACT_CON and the "
+          "return information; it is never sent after a negative ACT_CON, a "
+          "SELECT or a select timeout, and not when on_receive returned "
+          "c104.ResponseState.NONE.")
+      .def_property(
+          "setpoint_activation_termination",
+          &Server::isSetpointActivationTermination,
+          &Server::setSetpointActivationTermination,
+          "bool: set-point commands get an activation termination, default "
+          "True (optional in IEC 60870-5-101 7.4.7)")
+      .def_property(
+          "bitstring_activation_termination",
+          &Server::isBitstringActivationTermination,
+          &Server::setBitstringActivationTermination,
+          "bool: bitstring commands (C_BO) get an activation termination, "
+          "default False")
       .def_property_readonly("ip", &Server::getIP,
                              "str: ip address the server will accept "
                              "connections on, \"0.0.0.0\" = any (read-only)")

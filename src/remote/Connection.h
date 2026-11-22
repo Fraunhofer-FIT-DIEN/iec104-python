@@ -124,6 +124,27 @@ public:
    */
   std::uint_fast8_t getOriginatorAddress() const;
 
+  /// @brief test if direct commands wait for the activation termination
+  bool isAwaitActivationTermination() const;
+
+  /**
+   * @brief wait for ACT_TERM after ACT_CON for direct commands too (DEC-11);
+   * select-and-execute commands always wait, as in v2
+   */
+  void setAwaitActivationTermination(bool value);
+
+  /// @brief test if set-point commands wait for the activation termination
+  bool isAwaitSetpointTermination() const;
+
+  /// @brief set-point commands wait for ACT_TERM (optional, 101 7.4.7)
+  void setAwaitSetpointTermination(bool value);
+
+  /// @brief test if bitstring commands wait for the activation termination
+  bool isAwaitBitstringTermination() const;
+
+  /// @brief bitstring commands wait for ACT_TERM (direct mode only)
+  void setAwaitBitstringTermination(bool value);
+
   /**
    * @brief getter for client
    * @return shared pointer to the owning client instance, optional
@@ -605,6 +626,15 @@ private:
 
   /// @brief originator address of outgoing messages
   std::atomic_uint_fast8_t originatorAddress{0};
+
+  /// @brief direct commands wait for ACT_TERM (DEC-11, default as v2)
+  std::atomic_bool awaitActivationTermination{false};
+
+  /// @brief set-point commands wait for ACT_TERM (DEC-11)
+  std::atomic_bool awaitSetpointTermination{true};
+
+  /// @brief bitstring commands wait for ACT_TERM (DEC-11)
+  std::atomic_bool awaitBitstringTermination{false};
 
   /// @brief connectionString to remote server (ip:port)
   std::string connectionString = "";

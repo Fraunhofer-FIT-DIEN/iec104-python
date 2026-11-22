@@ -200,3 +200,22 @@ D      client command, ``counter_freeze_enabled``  spontaneous, ``transmit_on_fr
 ``report_ms`` on a counter does not freeze: it keeps sending the counter with cause SPONTANEOUS at that interval as in
 v2 (the frozen reading once the counter was frozen). Substations usually freeze on a clock grid, e.g. every full quarter
 hour; run such a timer in the application and call ``point.freeze()``.
+
+Activation termination
+----------------------
+
+A server now sends the activation termination (ACT_TERM) after the positive ACT_CON of executed direct single, double,
+regulating step and set-point commands too, as IEC 60870-5-101 7.4.7 requires; v2 sent it for select-and-execute
+commands only. ACT_TERM is built from the EXECUTE command and follows the ACT_CON and the return information
+(``related_io_autoreturn``). It is no longer sent after a negative ACT_CON, on a select timeout or when the expired
+selection of another client is taken over, and not when ``on_receive`` returned ``c104.ResponseState.NONE`` (the
+application confirms and terminates itself with ``point.transmit()``).
+
+>>> server.send_activation_termination = False      # v2: ACT_TERM for select-and-execute commands only
+>>> server.setpoint_activation_termination = True   # default, optional for set-points
+>>> server.bitstring_activation_termination = False # default
+
+A client keeps the v2 behaviour: ``Point.transmit()`` of a direct command completes on the ACT_CON, a select-and-execute
+command waits for the ACT_TERM. To wait for the ACT_TERM of direct commands too:
+
+>>> connection.await_activation_termination = True

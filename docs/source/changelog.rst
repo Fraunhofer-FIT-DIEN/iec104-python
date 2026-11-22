@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Server.send_activation_termination**, **Server.setpoint_activation_termination**, **Server.bitstring_activation_termination** select which executed commands get an activation termination; **Connection.await_activation_termination** (default False as in v2), **await_setpoint_termination** and **await_bitstring_termination** select which commands wait for it
 - Reset process (C_RP_NA_1, IEC 60870-5-104 7.1): **Connection.reset_process()** with **c104.Qrp** and **Server.on_reset_process**; after a positive confirmation of a general reset the server closes the requesting connection and sends an end of initialization (``c104.Coi.REMOTE_RESET``) for the reset stations on the next started connection
 - **Point.freeze()** freezes a server-sided counter locally and **Point.transmit_on_freeze** sends the frozen reading with cause SPONTANEOUS after every freeze, local or by command (IEC 60870-5-101 7.4.8 modes A and D); the time tag of a frozen reading is the time of the freeze
 - Counter interrogation of counter groups 1..4 (RQT 1..4, COT 38..41, ``Point.groups``) and, behind **Server.counter_freeze_enabled** (default False), freeze, freeze with reset and counter reset (FRZ 1..3, IEC 60870-5-101 7.4.8 mode C); frozen readings carry an incremented sequence number and the CY/CA flags, **BinaryCounterInfo.frozen_value** shows the frozen value
@@ -37,6 +38,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- a server sends the activation termination (ACT_TERM) after the positive ACT_CON of executed direct commands too (IEC 60870-5-101 7.4.7), built from the EXECUTE command and after the return information; no ACT_TERM after a negative ACT_CON, a select timeout, a taken-over selection or when **on_receive** returned ``ResponseState.NONE``; **Server.send_activation_termination** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - Counter interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn; a counter that was frozen is transmitted with its frozen reading (counters that are never frozen behave as in v2)
 - Interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn (v2 sent all ACT_CONs first and all ACT_TERMs last); **Connection.interrogation()** with the global common address waits for the ACT_TERM of every known station
 - Interrogation qualifiers 21..36 are answered (v2: negative ACT_CON and on_unexpected_message with UNIMPLEMENTED_GROUP); qualifiers outside 20..36 are still refused

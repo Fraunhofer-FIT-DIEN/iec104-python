@@ -452,6 +452,48 @@ public:
    */
   bool isCounterFreezeEnabled() const;
 
+  /// @brief test if executed direct commands get an activation termination
+  bool isSendActivationTermination() const;
+
+  /**
+   * @brief send ACT_TERM after the positive ACT_CON of executed direct
+   * commands too (101 7.4.7, DEC-11); false: only select-and-execute (v2)
+   */
+  void setSendActivationTermination(bool value);
+
+  /// @brief test if set-point commands get an activation termination
+  bool isSetpointActivationTermination() const;
+
+  /// @brief send ACT_TERM for set-point commands (optional, 101 7.4.7)
+  void setSetpointActivationTermination(bool value);
+
+  /// @brief test if bitstring commands get an activation termination
+  bool isBitstringActivationTermination() const;
+
+  /// @brief send ACT_TERM for bitstring commands (optional)
+  void setBitstringActivationTermination(bool value);
+
+  /**
+   * @brief test if an executed command of this type gets an ACT_TERM
+   * @param type command type
+   * @param selectAndExecute the command was selected before
+   */
+  bool terminatesCommand(IEC60870_5_TypeID type, bool selectAndExecute) const;
+
+  /**
+   * @brief schedule return information and activation termination after the
+   * positive ACT_CON of an executed command, in this order (DEC-11)
+   * @param connection commanding connection
+   * @param asdu EXECUTE frame, cloned for the termination
+   * @param originator originator address of the command
+   * @param related related point for auto return, or nullptr
+   * @param terminate send the activation termination
+   */
+  void scheduleCommandFollowUp(IMasterConnection connection, CS101_ASDU asdu,
+                               std::uint_fast8_t originator,
+                               std::shared_ptr<Object::DataPoint> related,
+                               bool terminate);
+
   /**
    * @brief allow counter interrogation commands with FRZ 1..3 (freeze,
    * freeze with reset, reset) from any connected master
@@ -732,7 +774,8 @@ private:
    * The `cleanupSelections` method removes outdated selections from the
    * server's selection list. This process iterates through the current
    * selections to determine if their lifetime has exceeded the configured
-   * selection timeout. Removed selections will trigger an unselect operation.
+   * selection timeout. Expired selections end without activation
+   * termination (DEC-11).
    */
   void cleanupSelections();
 
@@ -742,8 +785,7 @@ private:
    *
    * This method iterates over the current selections and removes any selections
    * that are tied to the provided master connection id and frees their ASDU
-   * copies. Removed selections will NOT trigger an unselect operation, because
-   * the connection is expected to be lost.
+   * copies, because the connection is expected to be lost.
    *
    * @param connectionId The id of the master connection whose associated
    * selections are to be removed, see getConnectionId().
@@ -766,9 +808,9 @@ private:
    * the control point type is valid, or it is not time-expired), the selection
    * is registered or updated. If the control point is selected by another
    * connection and that selection has not expired, the new selection is
-   * rejected. An expired selection of another connection is taken over: its
-   * owner receives an activation termination and @p connection becomes the
-   * owner. A connection without an entry in the connection map cannot select.
+   * rejected. An expired selection of another connection is taken over
+   * silently and @p connection becomes the owner. A connection without an
+   * entry in the connection map cannot select.
    *
    * @param connection The master connection that initiated the selection
    * process.
@@ -783,22 +825,6 @@ private:
               const std::shared_ptr<Remote::Message::IncomingMessage> &message);
 
   /**
-   * @brief Cancels a previously made selection and performs necessary cleanup.
-   *
-   * The `unselect` method is responsible for terminating an active selection
-   * initiated by a client. It schedules a task to send an activation
-   * termination message to the originating connection and releases any
-   * resources associated with the selection.
-   *
-   * @param selection The `Selection` object representing the active selection
-   * to be canceled, including information about the master connection and ASDU.
-   * The task takes over the selection ASDU.
-   * @param delay delay of the termination task in milliseconds, see
-   * scheduleTask()
-   */
-  void unselect(const Selection &selection, std::int_fast32_t delay = 0);
-
-  /**
    * @brief Cancels the requesting connection's own selection.
    *
    * Handles a command DEACTIVATION: looks up the selection addressed by the
@@ -808,7 +834,7 @@ private:
    * expired selection is left untouched, so no peer can affect another
    * peer's selection through a cancel request.
    *
-   * Unlike unselect() no activation termination is scheduled: the caller
+   * No activation termination is scheduled: the caller
    * answers with a DEACT_CON that already reports the outcome, and the
    * cancelled command must never execute afterwards.
    *
@@ -831,8 +857,8 @@ private:
    * it on a target data point. In the case of select-and-execute command mode,
    * it ensures that the command was properly selected before execution. If the
    * selection conditions are not met, the command execution fails.
-   * Additionally, it schedules cleanup tasks for selections once the command is
-   * executed.
+   * A consumed selection ends here; the activation termination follows the
+   * ACT_CON, see scheduleCommandFollowUp() (DEC-11).
    *
    * @param connection A reference to the master connection initiating the
    * command.
@@ -890,6 +916,15 @@ private:
 
   /// @brief counter interrogation may freeze and reset counters (DEC-9)
   std::atomic_bool counterFreezeEnabled{false};
+
+  /// @brief ACT_TERM for executed direct commands (DEC-11)
+  std::atomic_bool directActivationTermination{true};
+
+  /// @brief ACT_TERM for set-point commands (DEC-11)
+  std::atomic_bool setpointActivationTermination{true};
+
+  /// @brief ACT_TERM for bitstring commands (DEC-11)
+  std::atomic_bool bitstringActivationTermination{false};
 
   /// @brief MUTEX Lock to access connectionMap
   mutable Module::GilAwareMutex connection_mutex{"Server::connection_mutex"};

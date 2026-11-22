@@ -63,6 +63,31 @@ void init_connection(py::module_ &m) {
       .def_property_readonly(
           "is_muted", &Remote::Connection::isMuted,
           "bool: test if the connection is muted (read-only)")
+      .def_property(
+          "await_activation_termination",
+          &Remote::Connection::isAwaitActivationTermination,
+          &Remote::Connection::setAwaitActivationTermination,
+          "bool: Point.transmit() of a direct command waits for the "
+          "activation termination (ACT_TERM) after the ACT_CON, default "
+          "False as in v2. Select-and-execute commands always wait for it. "
+          "IEC 60870-5-101 7.4.7 requires ACT_TERM for single, double and "
+          "regulating step commands in both modes; not every server sends it "
+          "in direct mode (c104 before 3.0 did not).")
+      .def_property(
+          "await_setpoint_termination",
+          &Remote::Connection::isAwaitSetpointTermination,
+          &Remote::Connection::setAwaitSetpointTermination,
+          "bool: set-point commands wait for the activation termination where "
+          "commands wait for it (select-and-execute, or direct with "
+          "await_activation_termination), default True. ACT_TERM is optional "
+          "for set-points (IEC 60870-5-101 7.4.7).")
+      .def_property(
+          "await_bitstring_termination",
+          &Remote::Connection::isAwaitBitstringTermination,
+          &Remote::Connection::setAwaitBitstringTermination,
+          "bool: bitstring commands (C_BO) wait for the activation "
+          "termination when await_activation_termination is True, default "
+          "False.")
       .def_property("originator_address",
                     &Remote::Connection::getOriginatorAddress,
                     &Remote::Connection::setOriginatorAddress,

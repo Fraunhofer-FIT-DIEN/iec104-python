@@ -1455,6 +1455,30 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
   return result;
 }
 
+bool Connection::isAwaitActivationTermination() const {
+  return awaitActivationTermination.load();
+}
+
+void Connection::setAwaitActivationTermination(const bool value) {
+  awaitActivationTermination.store(value);
+}
+
+bool Connection::isAwaitSetpointTermination() const {
+  return awaitSetpointTermination.load();
+}
+
+void Connection::setAwaitSetpointTermination(const bool value) {
+  awaitSetpointTermination.store(value);
+}
+
+bool Connection::isAwaitBitstringTermination() const {
+  return awaitBitstringTermination.load();
+}
+
+void Connection::setAwaitBitstringTermination(const bool value) {
+  awaitBitstringTermination.store(value);
+}
+
 bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
                           const CS101_CauseOfTransmission cause,
                           const std::optional<bool> timestamp) {
@@ -1477,11 +1501,28 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
 
   auto message = Message::OutgoingMessage::create(point, false, timestamp);
   message->setCauseOfTransmission(cause);
-  if (selectAndExecute) {
-    // wait for ACT_TERM after ACT_CON
-    return command(std::move(message), true, COMMAND_AWAIT_CON_TERM);
+
+  // wait for ACT_TERM after ACT_CON (DEC-11): select-and-execute as in v2,
+  // direct commands only if configured; set-points and bitstrings optional
+  bool awaitTermination = selectAndExecute || awaitActivationTermination.load();
+  switch (Transformer::withoutTimeTag(message->getType())) {
+  case C_SE_NA_1:
+  case C_SE_NB_1:
+  case C_SE_NC_1:
+    awaitTermination = awaitTermination && awaitSetpointTermination.load();
+    break;
+  case C_BO_NA_1:
+    awaitTermination = awaitTermination && awaitBitstringTermination.load();
+    break;
+  default:
+    break;
   }
-  return command(std::move(message), true);
+  if (cause != CS101_COT_ACTIVATION) {
+    // a deactivation is answered by DEACT_CON only
+    awaitTermination = false;
+  }
+  return command(std::move(message), true,
+                 awaitTermination ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
 }
 
 bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
