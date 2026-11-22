@@ -312,6 +312,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_info_validation.cpp
     tests/test_groups.cpp
     tests/test_interrogation_groups.cpp
+    tests/test_counter_freeze.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)

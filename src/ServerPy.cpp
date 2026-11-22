@@ -70,6 +70,13 @@ Example
       .def_property_readonly(
           "tick_rate_ms", &Server::getTickRate_ms,
           "int: the servers tick rate in milliseconds (read-only)")
+      .def_property(
+          "counter_freeze_enabled", &Server::isCounterFreezeEnabled,
+          &Server::setCounterFreezeEnabled,
+          "bool: accept counter interrogation commands that freeze or reset "
+          "counters (FRZ 1..3), default False. **Any connected master can then "
+          "freeze and reset the counters of this server.** Reading counters "
+          "(FRZ 0) is always accepted.")
       .def_property_readonly("ip", &Server::getIP,
                              "str: ip address the server will accept "
                              "connections on, \"0.0.0.0\" = any (read-only)")

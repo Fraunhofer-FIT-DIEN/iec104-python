@@ -261,8 +261,10 @@ namespace {
 /// runs one C_IC / C_CI request through the handler, returns the peer state
 Test::MockPeerState runInterrogation(const IEC60870_5_TypeID type,
                                      const CS101_CauseOfTransmission cot,
-                                     const std::uint8_t qualifier) {
+                                     const std::uint8_t qualifier,
+                                     const bool freezeEnabled = false) {
   auto server = Server::create("127.0.0.1", 2532, 100);
+  server->setCounterFreezeEnabled(freezeEnabled);
   auto station = server->addStation(1);
   station->addPoint(11, M_IT_NA_1);
   station->addPoint(12, M_SP_NA_1);
@@ -303,21 +305,37 @@ bool onlyNegative(const Test::MockPeerState &state,
 
 TEST_CASE("SEC-15: unsupported counter interrogation qualifiers are refused",
           "[security][reaudit][server][counter]") {
-  // RQT 1..5 x FRZ 0..3, plus "no counter" (0) and reserved RQTs
-  for (int frz = 0; frz < 4; ++frz) {
-    for (int rqt : {0, 1, 2, 3, 4, 5, 6, 37, 63}) {
-      auto const qcc = static_cast<std::uint8_t>((frz << 6) | rqt);
-      auto const state = runInterrogation(C_CI_NA_1, CS101_COT_ACTIVATION, qcc);
-      INFO("rqt=" << rqt << " frz=" << frz);
-      if (rqt == IEC60870_QCC_RQT_GENERAL && frz == 0) {
-        // ACT_CON, counter dump, ACT_TERM
-        REQUIRE(state.sendASDU_count == 3);
-        REQUIRE(state.cot.at(0) == CS101_COT_ACTIVATION_CON);
-        REQUIRE_FALSE(state.negative.at(0));
-        REQUIRE(state.cot.at(1) == CS101_COT_REQUESTED_BY_GENERAL_COUNTER);
-        REQUIRE(state.cot.at(2) == CS101_COT_ACTIVATION_TERMINATION);
-      } else {
-        REQUIRE(onlyNegative(state, CS101_COT_ACTIVATION_CON));
+  // RQT 1..5 x FRZ 0..3, plus "no counter" (0) and reserved RQTs; D3: groups
+  // are read, freeze and reset only with counter_freeze_enabled
+  for (const bool enabled : {false, true}) {
+    for (int frz = 0; frz < 4; ++frz) {
+      for (int rqt : {0, 1, 2, 3, 4, 5, 6, 37, 63}) {
+        auto const qcc = static_cast<std::uint8_t>((frz << 6) | rqt);
+        auto const state =
+            runInterrogation(C_CI_NA_1, CS101_COT_ACTIVATION, qcc, enabled);
+        INFO("rqt=" << rqt << " frz=" << frz << " enabled=" << enabled);
+        const bool validRqt = rqt >= 1 && rqt <= IEC60870_QCC_RQT_GENERAL;
+        if (!validRqt || (frz != 0 && !enabled)) {
+          REQUIRE(onlyNegative(state, CS101_COT_ACTIVATION_CON));
+        } else if (frz != 0) {
+          // freeze/reset: ACT_CON only
+          REQUIRE(state.sendASDU_count == 1);
+          REQUIRE(state.cot.at(0) == CS101_COT_ACTIVATION_CON);
+          REQUIRE_FALSE(state.negative.at(0));
+        } else if (rqt == IEC60870_QCC_RQT_GENERAL) {
+          // ACT_CON, counter dump, ACT_TERM
+          REQUIRE(state.sendASDU_count == 3);
+          REQUIRE(state.cot.at(0) == CS101_COT_ACTIVATION_CON);
+          REQUIRE_FALSE(state.negative.at(0));
+          REQUIRE(state.cot.at(1) == CS101_COT_REQUESTED_BY_GENERAL_COUNTER);
+          REQUIRE(state.cot.at(2) == CS101_COT_ACTIVATION_TERMINATION);
+        } else {
+          // empty counter group: ACT_CON and ACT_TERM without data
+          REQUIRE(state.sendASDU_count == 2);
+          REQUIRE(state.cot.at(0) == CS101_COT_ACTIVATION_CON);
+          REQUIRE_FALSE(state.negative.at(0));
+          REQUIRE(state.cot.at(1) == CS101_COT_ACTIVATION_TERMINATION);
+        }
       }
     }
   }

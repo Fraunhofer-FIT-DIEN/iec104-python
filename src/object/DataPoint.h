@@ -305,6 +305,19 @@ public:
   void setGroups(const std::vector<int> &groups);
 
   /**
+   * @brief freeze a counter point (DEC-9): copy the running value to the
+   * frozen reading, optionally reset the running value afterwards
+   * @throws std::invalid_argument if the point is no counter
+   */
+  void freezeCounter(bool reset);
+
+  /**
+   * @brief reset the running value of a counter point to 0 (FRZ 3)
+   * @throws std::invalid_argument if the point is no counter
+   */
+  void resetCounter();
+
+  /**
    * @brief select if the point is transmitted with time tag by default
    * @details switching on keeps recorded_at (processed_at is used as time tag
    * while none is set), switching off drops recorded_at

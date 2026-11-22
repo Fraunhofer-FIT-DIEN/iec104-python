@@ -420,6 +420,18 @@ public:
   std::uint_fast16_t getTickRate_ms() const;
 
   /**
+   * @brief test if counter interrogation commands may freeze and reset
+   * counters (DEC-9)
+   */
+  bool isCounterFreezeEnabled() const;
+
+  /**
+   * @brief allow counter interrogation commands with FRZ 1..3 (freeze,
+   * freeze with reset, reset) from any connected master
+   */
+  void setCounterFreezeEnabled(bool enabled);
+
+  /**
    * @brief transmit a datapoint related message to a remote client
    * @param point datapoint that should be send via server
    * @param cause reason for transmission
@@ -848,6 +860,9 @@ private:
 
   /// @brief parameters of current server intance
   CS101_AppLayerParameters appLayerParameters;
+
+  /// @brief counter interrogation may freeze and reset counters (DEC-9)
+  std::atomic_bool counterFreezeEnabled{false};
 
   /// @brief MUTEX Lock to access connectionMap
   mutable Module::GilAwareMutex connection_mutex{"Server::connection_mutex"};

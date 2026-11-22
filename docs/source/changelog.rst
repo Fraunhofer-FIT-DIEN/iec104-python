@@ -7,6 +7,8 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- Counter interrogation of counter groups 1..4 (RQT 1..4, COT 38..41, ``Point.groups``) and, behind **Server.counter_freeze_enabled** (default False), freeze, freeze with reset and counter reset (FRZ 1..3, IEC 60870-5-101 7.4.8 mode C); frozen readings carry an incremented sequence number and the CY/CA flags, **BinaryCounterInfo.frozen_value** shows the frozen value
+- **Connection.counter_interrogation()** completes a freeze or reset on ACT_CON and waits for every known station when reading with the global common address
 - Group interrogation: a server answers QOI 21..36 with the members of interrogation group 1..16 (``Point.groups``), COT = QOI, without time tag; an empty group gets ACT_CON and ACT_TERM
 - **Point.groups**: membership in interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of server-sided points; **Station.get_group()** lists the members
 - **Point.interrogation_enabled** to exclude a point from station interrogation responses
@@ -33,6 +35,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- Counter interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn; a counter that was frozen is transmitted with its frozen reading (counters that are never frozen behave as in v2)
 - Interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn (v2 sent all ACT_CONs first and all ACT_TERMs last); **Connection.interrogation()** with the global common address waits for the ACT_TERM of every known station
 - Interrogation qualifiers 21..36 are answered (v2: negative ACT_CON and on_unexpected_message with UNIMPLEMENTED_GROUP); qualifiers outside 20..36 are still refused
 - A server answers a rejected ASDU with exactly one reply, the mirror with P/N = 1 and COT 44..47 (IEC 60870-5-101 7.2.3); v2 additionally sent a negative ACT_CON for unknown common address, information object address, cause or type. A negative ACT_CON is sent only for requests that were understood but refused

@@ -166,6 +166,11 @@ class BinaryCounterInfo(Information):
         the value
         """
     @property
+    def frozen_value(self) -> int | None:
+        """
+        counter value of the last freeze, None until the counter is frozen. Once frozen, the frozen reading is transmitted instead of the running value.
+        """
+    @property
     def quality(self) -> BinaryCounterQuality:
         """
         the quality
@@ -3376,6 +3381,14 @@ class Server:
         """
         the servers tick rate in milliseconds
         """
+    @property
+    def counter_freeze_enabled(self) -> bool:
+        """
+        accept counter interrogation commands that freeze or reset counters (FRZ 1..3), default False. **Any connected master can then freeze and reset the counters of this server.** Reading counters (FRZ 0) is always accepted.
+        """
+    @counter_freeze_enabled.setter
+    def counter_freeze_enabled(self, value: bool) -> None:
+        ...
 class ShortCmd(Information):
     """
     This class represents all specific short set point command information

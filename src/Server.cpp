@@ -1069,6 +1069,14 @@ void Server::setOnConnectCallback(py::object &callable) {
   py_onConnect.reset(callable);
 }
 
+bool Server::isCounterFreezeEnabled() const {
+  return counterFreezeEnabled.load();
+}
+
+void Server::setCounterFreezeEnabled(const bool enabled) {
+  counterFreezeEnabled.store(enabled);
+}
+
 std::uint_fast16_t Server::getTickRate_ms() const { return tickRate_ms; }
 
 bool Server::connectionRequestHandler(void *parameter, const char *ipAddress) {
@@ -1860,62 +1868,93 @@ bool Server::counterInterrogationHandler(void *parameter,
     if (message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
       // see interrogationHandler: a DEACTIVATION is never a new activation
       instance->sendDeactivationConfirmation(connection, asdu, true);
-    } else if (rqt == CS101_QualifierOfCounterInterrogation::GENERAL &&
-               frz == CS101_FreezeOfCounterInterrogation::READ) {
-      // todo support GROUPS and FREEZE/RESET: only a plain general read is
-      // implemented, everything else (incl. reserved qualifiers) is refused
-
-      // confirm activation
-      instance->sendActivationConfirmation(connection, asdu, false);
-
+    } else if (rqt >= CS101_QualifierOfCounterInterrogation::GROUP_1 &&
+               rqt <= CS101_QualifierOfCounterInterrogation::GENERAL &&
+               (frz == CS101_FreezeOfCounterInterrogation::READ ||
+                instance->isCounterFreezeEnabled())) {
+      // validated: CA, COT, RQT, FRZ, option (DEC-9); RQT 1..4 select counter
+      // group 1..4 (COT 38..41), RQT 5 all counters (COT 37). With the
+      // global common address every station answers on its own (as D2).
       const auto commonAddress = CS101_ASDU_getCA(asdu);
-
-      // batch messages per station by type
-      std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
-          batchMap;
+      const bool general =
+          rqt == CS101_QualifierOfCounterInterrogation::GENERAL;
+      const auto cause = static_cast<CS101_CauseOfTransmission>(
+          general
+              ? CS101_COT_REQUESTED_BY_GENERAL_COUNTER
+              : CS101_COT_REQUESTED_BY_GENERAL_COUNTER + static_cast<int>(rqt));
 
       for (const auto &station : instance->getStations()) {
-        if (isGlobalCommonAddress(commonAddress) ||
-            station->getCommonAddress() == commonAddress) {
+        if (!isGlobalCommonAddress(commonAddress) &&
+            station->getCommonAddress() != commonAddress) {
+          continue;
+        }
+        const auto stationAddress = station->getCommonAddress();
+        Object::DataPointVector members;
+        for (const auto &point :
+             general ? station->getPoints()
+                     : station->getGroup(static_cast<int>(rqt), true)) {
+          if (point->getInfo()->getCategory() ==
+              Object::InfoCategory::MONITORING_COUNTER) {
+            members.push_back(point);
+          }
+        }
 
-          for (const auto &point : station->getPoints()) {
-            // M_IT_NA_1 or M_IT_TB_1, as selected by Point.timestamped
-            if (point->getInfo()->getCategory() !=
-                Object::InfoCategory::MONITORING_COUNTER)
-              continue;
-            const auto type = point->getType();
+        instance->sendStationReply(connection, asdu, stationAddress,
+                                   CS101_COT_ACTIVATION_CON, false);
 
+        if (frz != CS101_FreezeOfCounterInterrogation::READ) {
+          // freeze / freeze with reset / reset: ACT_CON only, no data and no
+          // ACT_TERM (101 7.4.8 mode C)
+          for (const auto &point : members) {
             try {
-              // add message to group
-              auto g = batchMap.find(type);
-              if (g == batchMap.end()) {
-                auto b = Remote::Message::Batch::create(
-                    CS101_COT_REQUESTED_BY_GENERAL_COUNTER);
-                b->setOriginatorAddress(message->getOriginatorAddress());
-                b->addPoint(point);
-                batchMap[type] = std::move(b);
+              if (frz == CS101_FreezeOfCounterInterrogation::COUNTER_RESET) {
+                point->resetCounter();
               } else {
-                g->second->addPoint(point);
+                point->freezeCounter(
+                    frz ==
+                    CS101_FreezeOfCounterInterrogation::FREEZE_WITH_RESET);
               }
             } catch (const std::exception &e) {
               DEBUG_PRINT(Debug::Server,
-                          "Invalid point message for counter interrogation: " +
+                          "counter_interrogation] Freeze failed: " +
                               std::string(e.what()));
             }
           }
-
-          // send batched messages of current station
-          for (auto &batch : batchMap) {
-            instance->sendBatch(std::move(batch.second), connection);
-          }
-          batchMap.clear();
+          continue;
         }
-      }
 
-      // Notify Master of command finalization
-      instance->sendActivationTermination(connection, asdu);
+        // read: frozen values (running if never frozen), M_IT_NA_1 or
+        // M_IT_TB_1 as selected by Point.timestamped
+        std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>>
+            batchMap;
+        for (const auto &point : members) {
+          try {
+            const auto type = point->getType();
+            auto g = batchMap.find(type);
+            if (g == batchMap.end()) {
+              auto b = Remote::Message::Batch::create(cause);
+              b->setOriginatorAddress(message->getOriginatorAddress());
+              b->addPoint(point);
+              batchMap[type] = std::move(b);
+            } else {
+              g->second->addPoint(point);
+            }
+          } catch (const std::exception &e) {
+            DEBUG_PRINT(Debug::Server,
+                        "Invalid point message for counter interrogation: " +
+                            std::string(e.what()));
+          }
+        }
+        for (auto &batch : batchMap) {
+          instance->sendBatch(std::move(batch.second), connection);
+        }
+        // no matching counter: ACT_CON and ACT_TERM without data (as v2)
+        instance->sendStationReply(connection, asdu, stationAddress,
+                                   CS101_COT_ACTIVATION_TERMINATION, false);
+      }
     } else {
-      // special groups, freeze and reset are not supported
+      // RQT 0 or above 5, or FRZ 1..3 while counter_freeze_enabled is off:
+      // refused (DEC-9, DEC-18)
       instance->sendActivationConfirmation(connection, asdu, true);
 
       instance->onUnexpectedMessage(connection, message, UNIMPLEMENTED_GROUP);

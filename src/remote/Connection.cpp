@@ -1305,7 +1305,21 @@ bool Connection::counterInterrogation(
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CI_NA_1-0";
   if (wait_for_response) {
-    prepareCommandSuccess(cmdId, COMMAND_AWAIT_CON_TERM);
+    // a freeze or reset is confirmed by ACT_CON only, no ACT_TERM follows
+    // (101 7.4.8); a read with the global common address waits for the
+    // ACT_TERM of every known station (V3 plan D3)
+    const bool read = freeze == CS101_FreezeOfCounterInterrogation::READ;
+    const std::size_t stations =
+        read && commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS
+            ? std::max<std::size_t>(1, getStations().size())
+            : 0;
+    prepareCommandSuccess(cmdId,
+                          read ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
+    if (stations > 0) {
+      std::lock_guard<Module::GilAwareMutex> const map_lock(
+          expectedResponseMap_mutex);
+      expectedTerminations[cmdId] = stations;
+    }
   }
 
   const auto qcc = static_cast<std::uint_fast8_t>(qualifier) |

@@ -48,6 +48,22 @@ protected:
   /// @brief measurement quality
   BinaryCounterQuality quality;
 
+public:
+  /// @brief a counter reading as transmitted (BCR, 101 7.2.6.9)
+  struct Reading {
+    int32_t value;
+    LimitedUInt5 sequence;
+    BinaryCounterQuality quality;
+  };
+
+protected:
+  /// @brief frozen reading (V3 plan DEC-9), empty until the first freeze
+  std::optional<Reading> frozen{};
+  /// @brief the running value wrapped since the last freeze (CY)
+  bool carryPending{false};
+  /// @brief the counter was reset since the last freeze (CA)
+  bool adjustedPending{false};
+
   [[nodiscard]] InfoValue getValueImpl() const override;
   void setValueImpl(InfoValue val) override;
 
@@ -83,6 +99,39 @@ public:
   [[nodiscard]] InfoCategory getCategory() const override {
     return InfoCategory::MONITORING_COUNTER;
   }
+
+  /**
+   * @brief the reading to transmit: the frozen one, or the running value if
+   * the counter was never frozen (DEC-9)
+   */
+  [[nodiscard]] Reading getReported() const;
+
+  /// @brief frozen counter value, empty until the first freeze
+  [[nodiscard]] std::optional<int32_t> getFrozenValue() const;
+
+  /**
+   * @brief copy the running value to the frozen reading
+   * @details the sequence number is incremented modulo 32 (DEC-10); the
+   * frozen flags are the application's flags OR carry (wrap detected since
+   * the last freeze) OR adjusted (counter reset since the last freeze)
+   * @param reset set the running value to 0 afterwards
+   * @throws std::domain_error for read-only information
+   */
+  void freeze(bool reset);
+
+  /**
+   * @brief set the running value to 0 (counter reset, FRZ 3)
+   * @details increments the sequence number, the next frozen reading
+   * carries CA
+   * @throws std::domain_error for read-only information
+   */
+  void reset();
+
+  /**
+   * @brief take over frozen reading and pending flags of the information
+   * this one replaces (DataPoint::setInfo)
+   */
+  void adoptFreezeState(const BinaryCounterInfo &previous);
 
   [[nodiscard]] std::string name() const override {
     return "BinaryCounterInfo";

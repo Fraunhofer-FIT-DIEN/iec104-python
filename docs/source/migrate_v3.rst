@@ -170,3 +170,16 @@ groups with ``point.groups = [1, 3]``. In v2 group interrogations were refused a
 
 With the global common address every station answers on its own, ACT_CON, data and ACT_TERM, one station after the
 other.
+
+Counter interrogation
+---------------------
+
+Counter interrogations of counter groups (``c104.Rqt.GROUP_1`` .. ``GROUP_4``) are answered with the counters of that
+group (``point.groups``). A master may freeze and reset counters (``c104.Frz``) only if the server allows it:
+
+>>> server.counter_freeze_enabled = True  # any connected master can then freeze and reset counters
+
+Once a counter is frozen, the frozen reading is transmitted instead of the running value (``info.frozen_value``);
+counters that are never frozen are reported with their running value as in v2. The frozen reading gets the next
+sequence number and CY/CA: the flags the application set, plus carry after a wrap of the running value and adjusted
+after a reset.

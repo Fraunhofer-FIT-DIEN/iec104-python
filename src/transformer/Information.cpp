@@ -675,31 +675,35 @@ InformationObject Transformer::asInformationObject(
 
   case M_IT_NA_1: {
     auto i = as<Object::BinaryCounterInfo>(info);
-    auto q = std::get<BinaryCounterQuality>(i->getQuality());
+    // the frozen reading, or the running one if never frozen (DEC-9)
+    const auto reading = i->getReported();
+    const auto q = reading.quality;
     // The BCR is copied into the information object, so a zero-initialized
     // stack instance is enough: no heap allocation and no destroy (see
     // BinaryCounterReading_create / IntegratedTotals_create).
     sBinaryCounterReading bcr{};
-    BinaryCounterReading _value = BinaryCounterReading_create(
-        &bcr, i->getCounter(), i->getSequence().get(),
-        ::test(q, BinaryCounterQuality::Carry),
-        ::test(q, BinaryCounterQuality::Adjusted),
-        ::test(q, BinaryCounterQuality::Invalid));
+    BinaryCounterReading _value =
+        BinaryCounterReading_create(&bcr, reading.value, reading.sequence.get(),
+                                    ::test(q, BinaryCounterQuality::Carry),
+                                    ::test(q, BinaryCounterQuality::Adjusted),
+                                    ::test(q, BinaryCounterQuality::Invalid));
     io = reinterpret_cast<InformationObject>(
         IntegratedTotals_create(nullptr, informationObjectAddress, _value));
   } break;
 
   case M_IT_TB_1: {
     auto i = as<Object::BinaryCounterInfo>(info);
-    auto q = std::get<BinaryCounterQuality>(i->getQuality());
+    // the frozen reading, or the running one if never frozen (DEC-9)
+    const auto reading = i->getReported();
+    const auto q = reading.quality;
     sCP56Time2a time{};
     encodeTime(time);
     sBinaryCounterReading bcr{};
-    BinaryCounterReading _value = BinaryCounterReading_create(
-        &bcr, i->getCounter(), i->getSequence().get(),
-        ::test(q, BinaryCounterQuality::Carry),
-        ::test(q, BinaryCounterQuality::Adjusted),
-        ::test(q, BinaryCounterQuality::Invalid));
+    BinaryCounterReading _value =
+        BinaryCounterReading_create(&bcr, reading.value, reading.sequence.get(),
+                                    ::test(q, BinaryCounterQuality::Carry),
+                                    ::test(q, BinaryCounterQuality::Adjusted),
+                                    ::test(q, BinaryCounterQuality::Invalid));
     io = reinterpret_cast<InformationObject>(
         IntegratedTotalsWithCP56Time2a_create(nullptr, informationObjectAddress,
                                               _value, &time));

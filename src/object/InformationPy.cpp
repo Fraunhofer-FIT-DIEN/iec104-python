@@ -865,6 +865,11 @@ Example
 
 The setter is available via point.value=xyz)def")
       .def_property_readonly(
+          "frozen_value", &Object::BinaryCounterInfo::getFrozenValue,
+          "int | None: counter value of the last freeze, None until the "
+          "counter is frozen (read-only). Once frozen, the frozen reading is "
+          "transmitted instead of the running value.")
+      .def_property_readonly(
           "quality", &Object::BinaryCounterInfo::getQuality,
           R"def(c104.BinaryCounterQuality: the quality (read-only)
 

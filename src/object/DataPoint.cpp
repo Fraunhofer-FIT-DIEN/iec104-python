@@ -246,6 +246,25 @@ std::vector<std::uint8_t> DataPoint::getGroups() {
   return st->getPointGroups(informationObjectAddress);
 }
 
+void DataPoint::freezeCounter(const bool reset) {
+  // info_mutex before the information's state mutex, as in setInfo
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(info);
+  if (!counter) {
+    throw std::invalid_argument("Only counter points can be frozen");
+  }
+  counter->freeze(reset);
+}
+
+void DataPoint::resetCounter() {
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(info);
+  if (!counter) {
+    throw std::invalid_argument("Only counter points can be reset");
+  }
+  counter->reset();
+}
+
 void DataPoint::setGroups(const std::vector<int> &groups) {
   auto st = getStation();
   if (!st) {
@@ -312,6 +331,12 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   normalizeTimeTag(*new_info, timestamped.load());
 
   std::lock_guard<std::mutex> const lock(info_mutex);
+  // a counter keeps its frozen reading and pending flags (DEC-9)
+  if (auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(new_info)) {
+    if (auto previous = std::dynamic_pointer_cast<BinaryCounterInfo>(info)) {
+      counter->adoptFreezeState(*previous);
+    }
+  }
   info = std::move(new_info);
 }
 
