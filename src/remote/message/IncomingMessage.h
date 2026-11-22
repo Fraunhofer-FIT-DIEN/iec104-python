@@ -43,6 +43,22 @@ namespace Message {
 /**
  * @brief facade model to read incoming messages (ASDU packages)
  */
+/**
+ * @brief an ASDU that is refused with a negative mirror (101 7.2.3)
+ * @details thrown while an IncomingMessage is created, the receiver answers
+ * with the mirrored ASDU, P/N = 1 and the given cause (44 unknown type, 46
+ * unknown common address)
+ */
+class RejectedMessageError : public std::invalid_argument {
+public:
+  RejectedMessageError(const std::string &what,
+                       const CS101_CauseOfTransmission cause)
+      : std::invalid_argument(what), cause(cause) {}
+
+  /// @brief cause of transmission of the negative mirror
+  const CS101_CauseOfTransmission cause;
+};
+
 class IncomingMessage : public IMessageInterface,
                         public std::enable_shared_from_this<IncomingMessage> {
 public:

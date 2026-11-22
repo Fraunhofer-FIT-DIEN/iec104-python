@@ -95,6 +95,12 @@ void IncomingMessage::extractMetaData() {
     commonAddress = CS101_ASDU_getCA(asdu);
     originatorAddress = CS101_ASDU_getOA(asdu);
     // checked: a peer octet above 127 cannot be held by the type enum
+    if (Remote::rawTypeId(asdu, &parameters) > 127) {
+      throw RejectedMessageError(
+          "Unknown type identification " +
+              std::to_string(Remote::rawTypeId(asdu, &parameters)),
+          CS101_COT_UNKNOWN_TYPE_ID);
+    }
     type = Remote::typeIdOf(asdu, &parameters);
 
     causeOfTransmission = CS101_ASDU_getCOT(asdu);
@@ -122,13 +128,15 @@ void IncomingMessage::extractMetaData() {
   case M_EP_TA_1:
   case M_EP_TB_1:
   case M_EP_TC_1: {
-    throw std::invalid_argument("CP24Time based messages not supported by norm "
-                                "IEC60870-5-104 (101 only)!");
+    throw RejectedMessageError("CP24Time based messages not supported by "
+                               "norm IEC60870-5-104 (101 only)!",
+                               CS101_COT_UNKNOWN_TYPE_ID);
   }
   case C_TS_NA_1:
   case C_CD_NA_1: {
-    throw std::invalid_argument("Message not supported by norm "
-                                "IEC60870-5-104 (101 only)!");
+    throw RejectedMessageError("Message not supported by norm "
+                               "IEC60870-5-104 (101 only)!",
+                               CS101_COT_UNKNOWN_TYPE_ID);
   }
   }
 
@@ -156,18 +164,22 @@ void IncomingMessage::extractMetaData() {
     }
   }
 
-  // REJECT global common address in non-global context
-  if ((type < C_IC_NA_1 || type > C_RP_NA_1) &&
-      commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS) {
-    throw std::invalid_argument(
+  // REJECT global common address in non-global context: allowed for
+  // C_IC_NA_1, C_CI_NA_1, C_CS_NA_1 and C_RP_NA_1 only (101 7.2.4)
+  if (commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS && type != C_IC_NA_1 &&
+      type != C_CI_NA_1 && type != C_CS_NA_1 && type != C_RP_NA_1) {
+    throw RejectedMessageError(
         "IncomingMessage with TypeID " + std::string(TypeID_toString(type)) +
-        " must use a single common address and not the global common address.");
+            " must use a single common address and not the global common "
+            "address.",
+        CS101_COT_UNKNOWN_CA);
   }
 
-  // REJECT file transfer @todo handle file transfer
+  // REJECT file transfer @todo handle file transfer (phase F)
   if (type >= F_FR_NA_1) {
-    throw std::invalid_argument(
-        "lib60870-c does not support file transfer messages.");
+    throw RejectedMessageError(
+        "lib60870-c does not support file transfer messages.",
+        CS101_COT_UNKNOWN_TYPE_ID);
   }
 }
 

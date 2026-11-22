@@ -1000,39 +1000,42 @@ void Server::onUnexpectedMessage(
   CS101_ASDU asdu = message->getAsdu();
 
   // manipulate and send copy instead of original ASDU
-  CS101_ASDU cp = CS101_ASDU_clone(asdu, nullptr);
+  CS101_ASDU cp = Remote::cloneAsdu(asdu, appLayerParameters);
+  if (!cp) {
+    return;
+  }
   CS101_ASDU_setNegative(cp, true);
   switch (cause) {
   case INVALID_TYPE_ID:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Invalid type id");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_TYPE_ID);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case MISMATCHED_TYPE_ID:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Mismatching type id");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_TYPE_ID);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case UNKNOWN_TYPE_ID:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Unknown type id");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_TYPE_ID);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case INVALID_COT:
   case UNKNOWN_COT:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Invalid COT");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_COT);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case UNKNOWN_CA:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Unknown CA");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_CA);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case UNKNOWN_IOA:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Unknown IOA");
     CS101_ASDU_setCOT(cp, CS101_COT_UNKNOWN_IOA);
-    IMasterConnection_sendASDU(connection, cp);
+    sendToConnection(connection, std::nullopt, cp, false);
     break;
   case UNIMPLEMENTED_GROUP:
     DEBUG_PRINT(Debug::Server, "on_unexpected_message] Unimplemented group");
@@ -1457,6 +1460,23 @@ void Server::markClockSynchronized(const std::uint_fast16_t commonAddress) {
   }
 }
 
+void Server::sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
+                                const CS101_CauseOfTransmission cause) {
+  // raw clone: the type octet may be unknown (above 127)
+  CS101_ASDU cp = Remote::cloneAsdu(asdu, appLayerParameters);
+  if (!cp) {
+    return;
+  }
+  CS101_ASDU_setCOT(cp, cause);
+  CS101_ASDU_setNegative(cp, true);
+  // the mirror keeps the requested common address, even the global one
+  if (!sendToConnection(connection, std::nullopt, cp, false)) {
+    DEBUG_PRINT(Debug::Server,
+                "send_negative_mirror] Connection not found, skip");
+  }
+  CS101_ASDU_destroy(cp);
+}
+
 void Server::sendDeactivationConfirmation(IMasterConnection connection,
                                           CS101_ASDU asdu, bool negative) {
   // manipulate copy instead of original asdu
@@ -1487,10 +1507,11 @@ void Server::sendActivationTermination(
 
 bool Server::sendToConnection(IMasterConnection connection,
                               const std::optional<std::uint64_t> connectionId,
-                              CS101_ASDU asdu) {
+                              CS101_ASDU asdu, const bool expandGlobal) {
   // collect the target common addresses first: station_mutex must not be
   // taken while connection_mutex is held
-  const bool global = isGlobalCommonAddress(CS101_ASDU_getCA(asdu));
+  const bool global =
+      expandGlobal && isGlobalCommonAddress(CS101_ASDU_getCA(asdu));
   std::vector<std::uint16_t> commonAddresses;
   if (global) {
     for (const auto &s : getStations()) {
@@ -1641,28 +1662,24 @@ Server::getValidMessage(IMasterConnection connection, CS101_ASDU asdu) {
         asdu, appLayerParameters,
         station ? station->getTimeSettings() : Object::StationTime{});
 
-    // test COT
+    // test COT: exactly one reply, the negative mirror (101 7.2.3, DEC-18)
     if (!message->isValidCauseOfTransmission()) {
-      if (message->requireConfirmation()) {
-        sendActivationConfirmation(connection, asdu, true);
-      }
-
       onUnexpectedMessage(connection, message, INVALID_COT);
-
       return {nullptr};
     }
 
     // test CA
     if (!hasStation(message->getCommonAddress())) {
-      if (message->requireConfirmation()) {
-        sendActivationConfirmation(connection, asdu, true);
-      }
-
       onUnexpectedMessage(connection, std::move(message), UNKNOWN_CA);
       return {nullptr};
     }
 
     return std::move(message);
+  } catch (const Remote::Message::RejectedMessageError &e) {
+    // unknown or excluded type, global CA not permitted: negative mirror
+    DEBUG_PRINT(Debug::Server,
+                "get_valid_message] Rejected: " + std::string(e.what()));
+    sendNegativeMirror(connection, asdu, e.cause);
   } catch (const std::exception &e) {
     DEBUG_PRINT(Debug::Server, "get_valid_message] Invalid message format: " +
                                    std::string(e.what()));
@@ -2013,8 +2030,9 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         responseState = RESPONSE_STATE_NONE;
         cause = UNKNOWN_COT;
       } else if (message->getIOA() != 0) {
-        // the information object address of C_CS_NA_1 is 0
-        responseState = RESPONSE_STATE_FAILURE;
+        // the information object address of C_CS_NA_1 is 0: the negative
+        // mirror with COT 47 is the single reply (DEC-18)
+        responseState = RESPONSE_STATE_NONE;
         cause = UNKNOWN_IOA;
       } else if (auto info = message->getInfo()) {
         // decoded in the addressed station's timezone, UTC for the global CA
@@ -2049,7 +2067,12 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         responseState = RESPONSE_STATE_FAILURE;
       }
     } else {
-      if (message->getType() >= C_SC_NA_1) {
+      const auto type = message->getType();
+      // process commands only (45..51, 58..64); other types reaching this
+      // handler (parameters, reset process, ...) are not implemented and
+      // answered with COT 44 below
+      if ((type >= C_SC_NA_1 && type <= C_BO_NA_1) ||
+          (type >= C_SC_TA_1 && type <= C_BO_TA_1)) {
         // only an ACTIVATION may select or execute a command
         // a DEACTIVATION may only cancel the requester's own
         // selection and never executes a command
@@ -2180,12 +2203,21 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
       }
     }
 
-    // confirm activation
-    if ((responseState != RESPONSE_STATE_NONE) &&
-        (message->getCauseOfTransmission() == CS101_COT_ACTIVATION ||
-         message->getCauseOfTransmission() == CS101_COT_DEACTIVATION)) {
-      instance->sendActivationConfirmation(
-          connection, asdu, (responseState == RESPONSE_STATE_FAILURE));
+    // a rejected ASDU gets exactly one reply, the negative mirror below
+    // (101 7.2.3, DEC-18); a confirmation is only sent for requests that were
+    // understood
+    if (cause != NO_ERROR_CAUSE) {
+      responseState = RESPONSE_STATE_NONE;
+    }
+
+    // confirm activation (COT 7) or deactivation (COT 9)
+    if (responseState != RESPONSE_STATE_NONE) {
+      const bool negative = responseState == RESPONSE_STATE_FAILURE;
+      if (message->getCauseOfTransmission() == CS101_COT_ACTIVATION) {
+        instance->sendActivationConfirmation(connection, asdu, negative);
+      } else if (message->getCauseOfTransmission() == CS101_COT_DEACTIVATION) {
+        instance->sendDeactivationConfirmation(connection, asdu, negative);
+      }
     }
 
     // report error cause

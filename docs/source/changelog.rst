@@ -30,6 +30,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- A server answers a rejected ASDU with exactly one reply, the mirror with P/N = 1 and COT 44..47 (IEC 60870-5-101 7.2.3); v2 additionally sent a negative ACT_CON for unknown common address, information object address, cause or type. A negative ACT_CON is sent only for requests that were understood but refused
+- Types excluded by IEC 60870-5-104 or unknown to c104 (CP24Time2a types, C_CD_NA_1, type octet above 127, file transfer, parameters, reset process) are answered with COT 44, a global common address for other types than C_IC, C_CI, C_CS and C_RP with COT 46 (IEC 60870-5-101 7.2.4); v2 dropped them silently (C_RD_NA_1 with the global common address was accepted)
+- A refused deactivation is answered with a negative DEACT_CON (COT 9) instead of a negative ACT_CON
 - Periodic transmission (``report_ms``) uses the cause the type allows (IEC 60870-5-104 clause 9): measured values PERIODIC, states (single, double, step, bitstring, packed single) BACKGROUND_SCAN, counters SPONTANEOUS; v2 used PERIODIC for every type
 - **Point.transmit()** and **c104.Batch** raise ValueError for a cause the type does not allow (a server command point allows confirmations, terminations and negative replies only); ``strict=False`` skips the check
 - Automatic return information (``related_io_autoreturn``) is sent with RETURN_INFO_REMOTE for single, double and step position points and with SPONTANEOUS for every other related point; v2 always used RETURN_INFO_REMOTE

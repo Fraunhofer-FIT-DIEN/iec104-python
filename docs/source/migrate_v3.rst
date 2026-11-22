@@ -151,3 +151,12 @@ Only the causes of transmission that IEC 60870-5-104 assigns to a type are sent:
 * The automatic return information of ``related_io_autoreturn`` uses ``RETURN_INFO_REMOTE`` for single, double and
   step position points and ``SPONTANEOUS`` for any other related point, e.g. a measured value related to a set-point
   command.
+
+Negative replies
+----------------
+
+A server answers each rejected ASDU exactly once, with the mirrored ASDU, P/N = 1 and COT 44 (unknown type), 45
+(unknown cause), 46 (unknown common address) or 47 (unknown information object address). v2 sent an additional
+negative ACT_CON in these cases. Masters that waited for that ACT_CON must accept the mirror instead; a c104 client
+already treats it as a failed command. Telegrams that v2 ignored, such as types IEC 60870-5-104 excludes or a command
+to the global common address, are now answered the same way.

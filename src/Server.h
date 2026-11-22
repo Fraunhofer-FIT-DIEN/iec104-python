@@ -662,9 +662,18 @@ private:
    * @param asdu Prepared ASDU, modified in place for the global common address.
    * @return True if the connection was found and the ASDU was sent.
    */
+  /**
+   * @brief answer a rejected ASDU with its negative mirror (101 7.2.3)
+   * @param connection requesting connection
+   * @param asdu rejected ASDU
+   * @param cause COT 44..47
+   */
+  void sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
+                          CS101_CauseOfTransmission cause);
+
   bool sendToConnection(IMasterConnection connection,
                         std::optional<std::uint64_t> connectionId,
-                        CS101_ASDU asdu);
+                        CS101_ASDU asdu, bool expandGlobal = true);
 
   /**
    * @brief Cleans up expired selections within the server.

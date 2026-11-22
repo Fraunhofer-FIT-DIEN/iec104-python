@@ -1023,21 +1023,16 @@ TEST_CASE("B4: clock sync confirmation carries the clock before the sync",
 
   SECTION("information object address other than 0 is rejected") {
     sendClockSync(con, 5, 7);
-    REQUIRE(waitUntil([&]() { return raw.count() >= 2; }, 8000));
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
     {
       py::gil_scoped_release const release;
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
+    // C7: exactly one reply, the negative mirror with COT 47
     auto replies = raw.take();
-    REQUIRE(replies.size() == 2);
-    bool negativeCon = false;
-    bool unknownIoa = false;
-    for (const auto &r : replies) {
-      negativeCon |= r.cot == CS101_COT_ACTIVATION_CON && r.negative;
-      unknownIoa |= r.cot == CS101_COT_UNKNOWN_IOA;
-    }
-    REQUIRE(negativeCon);
-    REQUIRE(unknownIoa);
+    REQUIRE(replies.size() == 1);
+    REQUIRE(replies[0].cot == CS101_COT_UNKNOWN_IOA);
+    REQUIRE(replies[0].negative);
   }
 
   {
@@ -1144,6 +1139,127 @@ TEST_CASE("C5: forbidden double and step command states are refused",
   REQUIRE_FALSE(replies[0].negative);
   REQUIRE(std::get<DoublePointValue>(doublePoint->getValue()) ==
           IEC60870_DOUBLE_POINT_ON);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}
+
+namespace {
+/// send one ASDU with a single information object, created by make
+void sendRaw(CS104_Connection con, const CS101_CauseOfTransmission cot,
+             const int ca, const std::function<InformationObject()> &make,
+             const int typeOverride = -1) {
+  auto *params = CS104_Connection_getAppLayerParameters(con);
+  CS101_ASDU asdu = CS101_ASDU_create(params, false, cot, 0, ca, false, false);
+  InformationObject io = make();
+  CS101_ASDU_addInformationObject(asdu, io);
+  if (typeOverride >= 0) {
+    // the type octet precedes the payload by the header length
+    CS101_ASDU_getPayload(asdu)[-(2 + params->sizeOfCOT + params->sizeOfCA)] =
+        static_cast<uint8_t>(typeOverride);
+  }
+  CS104_Connection_sendASDU(con, asdu);
+  InformationObject_destroy(io);
+  CS101_ASDU_destroy(asdu);
+}
+
+InformationObject singleCommand(const int ioa) {
+  return reinterpret_cast<InformationObject>(
+      SingleCommand_create(nullptr, ioa, true, false, 0));
+}
+} // namespace
+
+TEST_CASE("C7: one negative reply per rejected ASDU",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26215;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto station = server->addStation(5);
+  station->addPoint(10, C_DC_NA_1);
+  station->addPoint(11, C_SC_NA_1);
+  REQUIRE_NOTHROW(server->start());
+
+  RawClient raw;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &RawClient::handler, &raw);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto expectOne = [&](const int cot, const bool negative, const int ca) {
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 1);
+    REQUIRE(replies[0].cot == cot);
+    REQUIRE(replies[0].negative == negative);
+    REQUIRE(replies[0].ca == ca);
+  };
+
+  SECTION("unknown common address") {
+    sendRaw(con, CS101_COT_ACTIVATION, 9, [] { return singleCommand(11); });
+    expectOne(CS101_COT_UNKNOWN_CA, true, 9);
+  }
+  SECTION("unknown information object address") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(99); });
+    expectOne(CS101_COT_UNKNOWN_IOA, true, 5);
+  }
+  SECTION("type does not match the point") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(10); });
+    expectOne(CS101_COT_UNKNOWN_TYPE_ID, true, 5);
+  }
+  SECTION("cause not allowed for the type") {
+    sendRaw(con, CS101_COT_SPONTANEOUS, 5, [] { return singleCommand(11); });
+    expectOne(CS101_COT_UNKNOWN_COT, true, 5);
+  }
+  SECTION("global common address for a command") {
+    sendRaw(con, CS101_COT_ACTIVATION, IEC60870_GLOBAL_COMMON_ADDRESS,
+            [] { return singleCommand(11); });
+    expectOne(CS101_COT_UNKNOWN_CA, true, IEC60870_GLOBAL_COMMON_ADDRESS);
+  }
+  SECTION("type excluded by 104 (C_CD_NA_1)") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] {
+      sCP16Time2a delay{};
+      return reinterpret_cast<InformationObject>(
+          DelayAcquisitionCommand_create(nullptr, 0, &delay));
+    });
+    expectOne(CS101_COT_UNKNOWN_TYPE_ID, true, 5);
+  }
+  SECTION("type octet above 127") {
+    sendRaw(
+        con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(11); }, 200);
+    expectOne(CS101_COT_UNKNOWN_TYPE_ID, true, 5);
+  }
+  SECTION("type not implemented (parameter)") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] {
+      return reinterpret_cast<InformationObject>(
+          ParameterNormalizedValue_create(nullptr, 11, 0.5f, 1));
+    });
+    expectOne(CS101_COT_UNKNOWN_TYPE_ID, true, 5);
+  }
+  SECTION("refused deactivation is a negative DEACT_CON") {
+    sendRaw(con, CS101_COT_DEACTIVATION, 5, [] { return singleCommand(11); });
+    expectOne(CS101_COT_DEACTIVATION_CON, true, 5);
+  }
+  SECTION("accepted command: positive confirmation") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(11); });
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+    auto replies = raw.take();
+    REQUIRE(replies[0].cot == CS101_COT_ACTIVATION_CON);
+    REQUIRE_FALSE(replies[0].negative);
+  }
 
   {
     py::gil_scoped_release const release;
