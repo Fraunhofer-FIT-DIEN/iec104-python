@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "module/Tuple.h"
 
 using namespace pybind11::literals;
 
@@ -84,9 +85,12 @@ Example
                              "int: get number of active (open and not muted) "
                              "connections to servers (read-only)")
       .def_property_readonly(
-          "connections", &Client::getConnections,
-          "list[c104.Connection]: list of all remote terminal unit "
-          "(server) Connection objects (read-only)")
+          "connections",
+          [](Client &self) {
+            return Module::vector_to_tuple(self.getConnections());
+          },
+          "tuple[c104.Connection, ...]: all remote terminal unit (server) "
+          "Connection objects (read-only)")
       .def_property("originator_address", &Client::getOriginatorAddress,
                     &Client::setOriginatorAddress,
                     "int: originator address of this client (0-255)",

@@ -21,7 +21,7 @@
     "is_test": "property:93ee7606a09a8f3d",
     "number_of_objects": "property:68cb08bf0400aeea",
     "originator_address": "property:724d06350ef06eb6",
-    "points": "property:fe2ffd7ecebe17d0",
+    "points": "property:41523ccb0e6eebcd",
     "type": "property:4605b3c6a88f936c"
   },
   "BinaryCmd": {
@@ -164,7 +164,7 @@
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
     "active_connection_count": "property:17dc345ab53724d7",
     "add_connection": "callable:31ec09e2c80ae1c9",
-    "connections": "property:2a95fdca1825a23b",
+    "connections": "property:d0c15ce4be07018e",
     "disconnect_all": "callable:34f116fc5dea0255",
     "get_connection": "callable:c40cccb02ed77af8",
     "has_active_connections": "property:808aa12083625bfd",
@@ -259,7 +259,7 @@
     "protocol_parameters": "property:cb10fe5c22a246ae",
     "remove_station": "callable:0cb65a11407d22c8",
     "state": "property:1a44c9a7fae2bfe4",
-    "stations": "property:fe3e5bc34a6679da",
+    "stations": "property:f1b7538c814ae57a",
     "test": "callable:80e7b75c679bde5d",
     "unmute": "callable:f437f062c25a1087"
   },
@@ -1157,7 +1157,7 @@
     "protocol_parameters": "property:6cca55651b942c0e",
     "remove_station": "callable:1d506d36061022a2",
     "start": "callable:4bd2c6e94aae5946",
-    "stations": "property:590300c0a0613ea6",
+    "stations": "property:d5df3b3512737439",
     "stop": "callable:0cb6a68a53b275b4",
     "tick_rate_ms": "property:10dd213788507815",
     "transmit_batch": "callable:507bb435826b1b12"
@@ -1309,7 +1309,7 @@
     "get_point": "callable:da515516fd8009d6",
     "has_points": "property:e25bd56b835d1523",
     "is_local": "property:9dc97c2960b34e3d",
-    "points": "property:1e738f9b1297e708",
+    "points": "property:d6f3ee8cd55c7ce6",
     "remove_point": "callable:9d967f365fcabd80",
     "server": "property:d0fd33fa5103532e",
     "signal_initialized": "callable:49f8f5e6c0673de3",

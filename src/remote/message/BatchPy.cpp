@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "module/Tuple.h"
 
 using namespace pybind11::literals;
 
@@ -94,8 +95,11 @@ Example
           "has_points", &Remote::Message::Batch::hasPoints,
           "bool: test if the batch contains points (read-only)")
       .def_property_readonly(
-          "points", &Remote::Message::Batch::getPoints,
-          "list[c104.Point]: get a list of contained points (read-only)")
+          "points",
+          [](const Remote::Message::Batch &self) {
+            return Module::vector_to_tuple(self.getPoints());
+          },
+          "tuple[c104.Point, ...]: contained points (read-only)")
       .def("add_point", &Remote::Message::Batch::addPoint,
            R"def(add_point(self: c104.Batch, point: c104.Point) -> None
 

@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "module/Tuple.h"
 
 using namespace pybind11::literals;
 
@@ -51,8 +52,11 @@ void init_connection(py::module_ &m) {
                              "bool: test if the remote server has at least one "
                              "station (read-only)")
       .def_property_readonly(
-          "stations", &Remote::Connection::getStations,
-          "list[c104.Station]: list of all Station objects (read-only)")
+          "stations",
+          [](const Remote::Connection &self) {
+            return Module::vector_to_tuple(self.getStations());
+          },
+          "tuple[c104.Station, ...]: all Station objects (read-only)")
       .def_property_readonly(
           "is_connected", &Remote::Connection::isOpen,
           "bool: test if the connection is opened (read-only)")

@@ -93,7 +93,8 @@ void IncomingMessage::extractMetaData() {
 
     commonAddress = CS101_ASDU_getCA(asdu);
     originatorAddress = CS101_ASDU_getOA(asdu);
-    type = CS101_ASDU_getTypeID(asdu);
+    // checked: a peer octet above 127 cannot be held by the type enum
+    type = Remote::typeIdOf(asdu, &parameters);
 
     causeOfTransmission = CS101_ASDU_getCOT(asdu);
 

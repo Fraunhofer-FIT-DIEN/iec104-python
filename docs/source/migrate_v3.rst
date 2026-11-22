@@ -103,3 +103,18 @@ Spontaneous transmissions, read responses and counter interrogation responses fo
 
 A client point accepts its information with and without time tag; in v2 the other form was rejected as mismatched
 type id. A server accepts a command in both forms for the same reason.
+
+Collections are tuples
+----------------------
+
+``Server.stations``, ``Client.connections``, ``Connection.stations``, ``Station.points`` and ``Batch.points`` return a
+``tuple`` instead of a ``list``. As in v2 it is a snapshot; changing it never changed the module. Indexing, ``len()``,
+iteration and ``in`` work as before. Replace comparisons with a list and convert where a list is needed:
+
+>>> if station.points == []:  # v2, always False in v3
+
+becomes
+
+>>> if not station.points:
+>>>     ...
+>>> points = list(station.points)

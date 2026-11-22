@@ -49,6 +49,24 @@ bool Remote::isGlobalCommonAddress(const std::uint_fast16_t commonAddress) {
   return IEC60870_GLOBAL_COMMON_ADDRESS == commonAddress;
 }
 
+unsigned Remote::rawTypeId(CS101_ASDU asdu,
+                           CS101_AppLayerParameters parameters) {
+  const int headerLength = 2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  // payload = asdu + header length in CS101_ASDU_create, _createFromBuffer
+  // and _initializeStatic: the octet lies in the same buffer
+  return CS101_ASDU_getPayload(asdu)[-headerLength];
+}
+
+IEC60870_5_TypeID Remote::typeIdOf(CS101_ASDU asdu,
+                                   CS101_AppLayerParameters parameters) {
+  const unsigned raw = rawTypeId(asdu, parameters);
+  if (raw > MAX_TYPE_ID) {
+    throw std::invalid_argument("Unknown type identification " +
+                                std::to_string(raw));
+  }
+  return static_cast<IEC60870_5_TypeID>(raw);
+}
+
 CS101_ASDU Remote::cloneAsdu(CS101_ASDU source,
                              CS101_AppLayerParameters parameters) {
   if (!source || !parameters) {
@@ -61,7 +79,10 @@ CS101_ASDU Remote::cloneAsdu(CS101_ASDU source,
   if (!copy) {
     return nullptr;
   }
-  CS101_ASDU_setTypeID(copy, CS101_ASDU_getTypeID(source));
+  // copy the octet unchanged (may be above 127, see rawTypeId)
+  CS101_ASDU_getPayload(
+      copy)[-(2 + parameters->sizeOfCOT + parameters->sizeOfCA)] =
+      static_cast<uint8_t>(rawTypeId(source, parameters));
   CS101_ASDU_setNumberOfElements(copy, CS101_ASDU_getNumberOfElements(source));
   if (!CS101_ASDU_addPayload(copy, CS101_ASDU_getPayload(source),
                              CS101_ASDU_getPayloadSize(source))) {

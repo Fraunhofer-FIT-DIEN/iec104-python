@@ -399,7 +399,7 @@ class BatchTestCase(unittest.TestCase):
         batch = c104.Batch(cause=c104.Cot.PERIODIC)
         self.assertFalse(batch.has_points)
         self.assertEqual(batch.number_of_objects, 0)
-        self.assertEqual(batch.points, [])
+        self.assertEqual(batch.points, ())
 
     def test_batch_add_point(self):
         p1 = self.station.add_point(io_address=5, type=c104.Type.M_ME_NC_1)

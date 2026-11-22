@@ -1732,3 +1732,38 @@ TEST_CASE("B2: CP56Time2a flags survive decode and encode",
     REQUIRE(CP56Time2a_isSummerTime(ct));
   }
 }
+
+TEST_CASE("IncomingMessage rejects a type octet above 127 (C4)",
+          "[remote::message::incoming]") {
+  sCS101_AppLayerParameters params{.sizeOfTypeId = 1,
+                                   .sizeOfVSQ = 1,
+                                   .sizeOfCOT = 2,
+                                   .originatorAddress = 0,
+                                   .sizeOfCA = 2,
+                                   .sizeOfIOA = 3,
+                                   .maxSizeOfASDU = 249};
+  // type 200, one object, COT 3, CA 1, IOA 1, SIQ 1
+  for (const uint8_t typeOctet : {uint8_t{200}, uint8_t{128}, uint8_t{1}}) {
+    uint8_t frame[] = {typeOctet, 0x01, 0x03, 0x00, 0x01,
+                       0x00,      0x01, 0x00, 0x00, 0x01};
+    CS101_ASDU asdu =
+        CS101_ASDU_createFromBuffer(&params, frame, sizeof(frame));
+    REQUIRE(asdu != nullptr);
+    REQUIRE(Remote::rawTypeId(asdu, &params) == typeOctet);
+    if (typeOctet > 127) {
+      REQUIRE_THROWS_AS(Remote::typeIdOf(asdu, &params), std::invalid_argument);
+      REQUIRE_THROWS_AS(Remote::Message::IncomingMessage::create(asdu, &params),
+                        std::invalid_argument);
+      // the clone keeps the octet unchanged
+      CS101_ASDU copy = Remote::cloneAsdu(asdu, &params);
+      REQUIRE(Remote::rawTypeId(copy, &params) == typeOctet);
+      CS101_ASDU_destroy(copy);
+    } else {
+      REQUIRE(Remote::typeIdOf(asdu, &params) == M_SP_NA_1);
+      REQUIRE(
+          Remote::Message::IncomingMessage::create(asdu, &params)->getType() ==
+          M_SP_NA_1);
+    }
+    CS101_ASDU_destroy(asdu);
+  }
+}

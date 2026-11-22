@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "module/Tuple.h"
 
 using namespace pybind11::literals;
 
@@ -96,9 +97,12 @@ Example
       .def_property_readonly(
           "has_stations", &Server::hasStations,
           "bool: test if the server has at least one station (read-only)")
-      .def_property_readonly("stations", &Server::getStations,
-                             "list[c104.Station]: list of all local "
-                             "Station objects (read-only)")
+      .def_property_readonly(
+          "stations",
+          [](const Server &self) {
+            return Module::vector_to_tuple(self.getStations());
+          },
+          "tuple[c104.Station, ...]: all local Station objects (read-only)")
       .def_property_readonly(
           "protocol_parameters",
           // the view keeps the C++ server alive via shared_ptr; keep_alive

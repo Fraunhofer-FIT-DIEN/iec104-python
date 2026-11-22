@@ -30,6 +30,7 @@
  */
 
 #include "bindings.h"
+#include "module/Tuple.h"
 #include "transformer/Type.h"
 
 using namespace pybind11::literals;
@@ -156,8 +157,11 @@ void init_station(py::module_ &m) {
           "has_points", &Object::Station::hasPoints,
           "bool: test if the station has at least one point (read-only)")
       .def_property_readonly(
-          "points", &Object::Station::getPoints,
-          "list[c104.Point]: list of all Point objects (read-only)")
+          "points",
+          [](const Object::Station &self) {
+            return Module::vector_to_tuple(self.getPoints());
+          },
+          "tuple[c104.Point, ...]: all Point objects (read-only)")
       .def(
           "get_point", &Object::Station::getPoint,
           R"def(get_point(self: c104.Station, io_address: int) -> c104.Point | None

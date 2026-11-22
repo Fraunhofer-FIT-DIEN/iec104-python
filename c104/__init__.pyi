@@ -90,9 +90,9 @@ class Batch:
         originator address (0-255)
         """
     @property
-    def points(self) -> list[Point]:
+    def points(self) -> tuple[Point, ...]:
         """
-        get a list of contained points
+        contained points
         """
     @property
     def type(self) -> Type:
@@ -553,9 +553,9 @@ class Client:
         get number of active (open and not muted) connections to servers
         """
     @property
-    def connections(self) -> list[Connection]:
+    def connections(self) -> tuple[Connection, ...]:
         """
-        list of all remote terminal unit (server) Connection objects
+        all remote terminal unit (server) Connection objects
         """
     @property
     def has_active_connections(self) -> bool:
@@ -1120,9 +1120,9 @@ class Connection:
         current connection state
         """
     @property
-    def stations(self) -> list[Station]:
+    def stations(self) -> tuple[Station, ...]:
         """
-        list of all Station objects
+        all Station objects
         """
 class ConnectionState:
     """
@@ -3343,9 +3343,9 @@ class Server:
         read and update protocol parameters (writes are only allowed while the server is stopped)
         """
     @property
-    def stations(self) -> list[Station]:
+    def stations(self) -> tuple[Station, ...]:
         """
-        list of all local Station objects
+        all local Station objects
         """
     @property
     def tick_rate_ms(self) -> int:
@@ -3709,9 +3709,9 @@ class Station:
         test if the station is local (has sever) or remote (has connection) one
         """
     @property
-    def points(self) -> list[Point]:
+    def points(self) -> tuple[Point, ...]:
         """
-        list of all Point objects
+        all Point objects
         """
     @property
     def server(self) -> Server | None:

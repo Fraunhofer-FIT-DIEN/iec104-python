@@ -29,6 +29,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- ``Server.stations``, ``Client.connections``, ``Connection.stations``, ``Station.points`` and ``Batch.points`` return a ``tuple`` instead of a ``list``
 - **Station.add_point(type=...)** is deprecated and emits a DeprecationWarning, use ``info=`` (a type as second positional argument is still accepted)
 - Interrogation responses are sent without time tag and include M_PS_NA_1 and M_ME_ND_1 points (IEC 60870-5-101 7.4.5, table 17); v2 sent types 30..36 and omitted M_PS_NA_1 and M_ME_ND_1
 - Periodic transmissions (report_ms) and background scan (COT 2) are sent without time tag (IEC 60870-5-104 clause 9); ``transmit(timestamp=True)`` raises ValueError for these causes
@@ -120,6 +121,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- An ASDU with a type identification octet above 127 from a peer is rejected before it is read as type enum (undefined behaviour in C++); the select/execute clone keeps the octet unchanged
 - **TransportSecurity.set_version()** checks a ``c104.TlsVersion`` as integer before it becomes a C++ enum value; an unknown value such as ``c104.TlsVersion(8)`` is still rejected with ValueError, without undefined behaviour
 - **c104.explain_bytes()** and the raw message formatter treat a type identification octet above 127 as unknown instead of casting it to the type enum (undefined behaviour on peer data); ``explain_bytes_dict()`` reports it as int
 - assigning a Python **int** to the value of a binary counter point (``M_IT_*``) raised ValueError, because the int was converted to float first; float points still accept an int

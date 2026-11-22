@@ -80,6 +80,25 @@ bool isGlobalCommonAddress(std::uint_fast16_t commonAddress);
 CS101_ASDU cloneAsdu(CS101_ASDU source, CS101_AppLayerParameters parameters);
 
 /**
+ * @brief type identification octet of an ASDU as integer
+ * @details CS101_ASDU_getTypeID() returns the octet as IEC60870_5_TypeID,
+ * which cannot hold a peer value above 127 in C++ (enumeration without fixed
+ * underlying type, undefined behaviour). The octet precedes the payload by
+ * the ASDU header length (type, VSQ, COT, CA) in every lib60870 ASDU.
+ * @param asdu ASDU, created with parameters
+ * @param parameters application layer parameters of asdu
+ * @return octet 0..255
+ */
+unsigned rawTypeId(CS101_ASDU asdu, CS101_AppLayerParameters parameters);
+
+/**
+ * @brief type identification of an ASDU, checked
+ * @throws std::invalid_argument if the octet is above 127
+ */
+IEC60870_5_TypeID typeIdOf(CS101_ASDU asdu,
+                           CS101_AppLayerParameters parameters);
+
+/**
  * @brief convert a raw message byte stream to a humanly readable string
  * @param msg pointer to first character of message
  * @param msgSize character count of message

@@ -2158,7 +2158,7 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
     DEBUG_PRINT_CONDITION(
         true, Debug::Server,
         "asdu_handler] TYPE " +
-            std::string(TypeID_toString(CS101_ASDU_getTypeID(asdu))) +
+            std::to_string(rawTypeId(asdu, instance->appLayerParameters)) +
             " | IP " + std::string(ipAddrStr) + " | OA " +
             std::to_string(CS101_ASDU_getOA(asdu)) + " | CA " +
             std::to_string(CS101_ASDU_getCA(asdu)) + " | TOTAL " +
