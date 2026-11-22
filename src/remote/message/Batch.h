@@ -69,9 +69,10 @@ public:
    */
   [[nodiscard]] static std::shared_ptr<Batch>
   create(const CS101_CauseOfTransmission cause,
-         const std::optional<Object::DataPointVector> &points = std::nullopt) {
+         const std::optional<Object::DataPointVector> &points = std::nullopt,
+         const bool strict = true) {
     // Not using std::make_shared because the constructor is private.
-    return std::shared_ptr<Batch>(new Batch(cause, points));
+    return std::shared_ptr<Batch>(new Batch(cause, points, strict));
   }
 
   /**
@@ -160,7 +161,10 @@ private:
    * if its type or station is incompatible with the Batch.
    */
   Batch(CS101_CauseOfTransmission cause,
-        const std::optional<Object::DataPointVector> &points);
+        const std::optional<Object::DataPointVector> &points, bool strict);
+
+  /// @brief reject points whose type does not allow the cause (104 clause 9)
+  bool strict{true};
 
   /// @brief contained DataPoint objects (non-owned)
   std::map<std::uint_fast32_t, std::weak_ptr<Object::DataPoint>> pointMap{};

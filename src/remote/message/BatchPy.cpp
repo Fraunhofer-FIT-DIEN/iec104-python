@@ -42,7 +42,7 @@ void init_batch(py::module_ &m) {
       "and type")
       .def(
           py::init(&Remote::Message::Batch::create),
-          R"def(__init__(self, cause: c104.Cot, points: list[c104.Point] | None = None) -> None
+          R"def(__init__(self, cause: c104.Cot, points: list[c104.Point] | None = None, strict: bool = True) -> None
 
 create a batch of monitoring messages of the same station and the same type
 
@@ -52,17 +52,19 @@ cause: c104.Cot
     what caused the transmission of the monitoring data
 points: list[c104.Point], optional
     initial list of points
+strict: bool
+    reject points whose type does not allow the cause (IEC 60870-5-104 clause 9), False only for test tools
 
 Raises
 ------
 ValueError
-    if one point in the list is not compatible with the others
+    if one point in the list is not compatible with the others or with the cause
 
 Example
 -------
 >>> batch = c104.Batch(cause=c104.Cot.SPONTANEOUS, points=[point1, point2, point3])
 )def",
-          "cause"_a, "points"_a = py::none())
+          "cause"_a, "points"_a = py::none(), "strict"_a = true)
       .def_property_readonly(
           "type", &Remote::Message::Batch::getType,
           "c104.Type: IEC60870 message type identifier (read-only)",

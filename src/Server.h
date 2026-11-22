@@ -474,7 +474,8 @@ public:
    *         otherwise false.
    */
   bool sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
-                 IMasterConnection connection = nullptr) const;
+                 IMasterConnection connection = nullptr,
+                 bool autoTransmit = false) const;
 
   /**
    * @brief Sends an activation confirmation ASDU to the master connection.

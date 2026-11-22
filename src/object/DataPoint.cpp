@@ -41,15 +41,11 @@
 using namespace Object;
 
 namespace {
-/// v2 ruled out these types for periodic reports: events (17..19, 38..40),
-/// packed single points (20) and normalized values without quality (21)
+/// periodic reports exist for states, measured values and counters, not for
+/// protection events; the cause depends on the type (Server, V3 plan C6)
 bool isReportable(const Information &info) {
-  if (info.getCategory() == InfoCategory::MONITORING_COUNTER) {
-    return true;
-  }
-  return info.getCategory() == InfoCategory::MONITORING_STATUS &&
-         dynamic_cast<const StatusWithChangeDetection *>(&info) == nullptr &&
-         dynamic_cast<const NormalizedValueInfo *>(&info) == nullptr;
+  return info.getCategory() == InfoCategory::MONITORING_COUNTER ||
+         info.getCategory() == InfoCategory::MONITORING_STATUS;
 }
 
 /// commands that support select and execute: all except C_BO_*
@@ -233,6 +229,14 @@ IEC60870_5_TypeID DataPoint::getType() const {
 }
 
 bool DataPoint::isTimestamped() const { return timestamped.load(); }
+
+bool DataPoint::isReturnInformation(const Information &target) {
+  // COT 11/12 exist for single, double and step position information only
+  // (IEC 60870-5-104 clause 9)
+  return typeid(target) == typeid(SingleInfo) ||
+         typeid(target) == typeid(DoubleInfo) ||
+         typeid(target) == typeid(StepInfo);
+}
 
 void DataPoint::setTimestamped(const bool value) {
   auto const current = getInfo();
@@ -503,12 +507,36 @@ bool DataPoint::read() {
 
 bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
                          const uint_fast8_t originator,
-                         const std::optional<bool> timestamp) {
+                         const std::optional<bool> timestamp,
+                         const bool strict) {
   DEBUG_PRINT(Debug::Point,
               "transmit_ex] " + std::string(TypeID_toString(getType())) +
                   " at IOA " + std::to_string(informationObjectAddress));
   // a time tag is checked here, for cause 1, 2, 20..36 never sent
   const auto resolved = Transformer::resolveTimeTag(cause, timestamp);
+  if (strict) {
+    const auto pointInfo = getInfo();
+    const auto type =
+        Transformer::asType(*pointInfo, resolved.value_or(isTimestamped()));
+    bool allowed = Transformer::causeAllowed(type, cause);
+    if (allowed && pointInfo->getCategory() == InfoCategory::COMMAND) {
+      const bool negativeReply =
+          cause >= CS101_COT_UNKNOWN_TYPE_ID && cause <= CS101_COT_UNKNOWN_IOA;
+      allowed = is_server ? (cause == CS101_COT_ACTIVATION_CON ||
+                             cause == CS101_COT_DEACTIVATION_CON ||
+                             cause == CS101_COT_ACTIVATION_TERMINATION ||
+                             negativeReply)
+                          : (cause == CS101_COT_ACTIVATION ||
+                             cause == CS101_COT_DEACTIVATION);
+    }
+    if (!allowed) {
+      throw std::invalid_argument(
+          "Cause of transmission " +
+          std::string(CS101_CauseOfTransmission_toString(cause)) +
+          " is not allowed for " + std::string(TypeID_toString(type)) +
+          " (IEC 60870-5-104 clause 9), use strict=False to send it anyway");
+    }
+  }
 
   auto _station = getStation();
   if (!_station) {

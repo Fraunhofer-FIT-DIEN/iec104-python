@@ -284,6 +284,12 @@ public:
   void setTimestamped(bool value);
 
   /**
+   * @brief test if an information may be sent as return information (COT
+   * 11/12): single, double and step position information only
+   */
+  static bool isReturnInformation(const Information &target);
+
+  /**
    * @brief Get automatic report transmission interval of this point
    * @return interval in milliseconds, 0 if disabled
    */
@@ -453,13 +459,19 @@ public:
    * @param timestamp send with (true) or without (false) time tag,
    * std::nullopt follows isTimestamped(); causes 1, 2 and 20..36 never carry
    * a time tag
+   * @param strict reject a cause the type does not allow (104 clause 9):
+   * monitoring types as listed in the type/cause table, commands of a client
+   * only ACTIVATION and DEACTIVATION, commands of a server only
+   * confirmations, terminations and the negative replies 44..47
    * @return success information
    * @throws std::invalid_argument if parent station or connection reference is
-   * invalid, or a time tag is requested for a cause that forbids it
+   * invalid, a time tag is requested for a cause that forbids it, or strict
+   * and the cause is not allowed
    */
   bool transmit(CS101_CauseOfTransmission cause = CS101_COT_UNKNOWN_COT,
                 uint_fast8_t originator = 0,
-                std::optional<bool> timestamp = std::nullopt);
+                std::optional<bool> timestamp = std::nullopt,
+                bool strict = true);
 
   /**
    * @brief Remove reference to station, do not call this method, this is called

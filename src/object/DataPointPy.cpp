@@ -68,7 +68,10 @@ void init_data_point(py::module_ &m) {
           &Object::DataPoint::getRelatedInformationObjectAutoReturn,
           &Object::DataPoint::setRelatedInformationObjectAutoReturn,
           "bool: automatic transmission of return info remote messages for "
-          "related point on incoming client command (only for control points)")
+          "related point on incoming client command (only for control "
+          "points). The related point is sent with RETURN_INFO_REMOTE if it is "
+          "a single, double or step position point, else with SPONTANEOUS (IEC "
+          "60870-5-104 clause 9).")
       .def_property("command_mode", &Object::DataPoint::getCommandMode,
                     &Object::DataPoint::setCommandMode,
                     "c104.CommandMode : command transmission mode (direct or "
@@ -77,10 +80,13 @@ void init_data_point(py::module_ &m) {
       .def_property_readonly("selected_by",
                              &Object::DataPoint::getSelectedByOriginatorAddress,
                              "int | None : originator address (0-255) or None")
-      .def_property("report_ms", &Object::DataPoint::getReportInterval_ms,
-                    &Object::DataPoint::setReportInterval_ms,
-                    "int : interval in milliseconds between periodic "
-                    "transmission, 0 = no periodic transmission")
+      .def_property(
+          "report_ms", &Object::DataPoint::getReportInterval_ms,
+          &Object::DataPoint::setReportInterval_ms,
+          "int : interval in milliseconds between periodic "
+          "transmission, 0 = no periodic transmission. Measured values are "
+          "sent with PERIODIC, states with BACKGROUND_SCAN and counters with "
+          "SPONTANEOUS (IEC 60870-5-104 clause 9).")
       .def_property_readonly("timer_ms",
                              &Object::DataPoint::getTimerInterval_ms,
                              "int : interval in milliseconds between timer "
@@ -374,7 +380,7 @@ Example
            py::return_value_policy::copy)
       .def(
           "transmit", &Object::DataPoint::transmit,
-          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0, timestamp: bool | None = None) -> bool
+          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True) -> bool
 
 **Server-side point**
 report a measurement value to connected clients
@@ -390,6 +396,8 @@ originator: int
     set originator address other than 0 to specify a recipient in server context, not available in client context
 timestamp: bool, optional
     send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
+strict: bool
+    reject a cause that the type does not allow (IEC 60870-5-104 clause 9); commands of a client allow ACTIVATION and DEACTIVATION only. False only for test tools.
 
 Raises
 ------
@@ -397,6 +405,8 @@ ValueError
     parent station, server or connection reference is invalid
 ValueError
     timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
+ValueError
+    strict is True and the cause is not allowed for the type
 
 Returns
 -------
@@ -410,6 +420,6 @@ Example
 >>> cl_single_command_point.transmit(cause=c104.Cot.ACTIVATION)
 )def",
           "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
-          py::return_value_policy::copy)
+          "strict"_a = true, py::return_value_policy::copy)
       .def("__repr__", &Object::DataPoint::toString);
 }

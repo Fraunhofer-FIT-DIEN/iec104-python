@@ -135,3 +135,19 @@ Values that IEC 60870-5-101/104 does not permit are rejected when an information
 ``int`` for values without an enum name (reserved qualifiers 4..31, causes with bit 8 set):
 
 >>> if isinstance(cause, c104.Coi) and cause == c104.Coi.REMOTE_RESET:
+
+Cause of transmission
+---------------------
+
+Only the causes of transmission that IEC 60870-5-104 assigns to a type are sent:
+
+* ``report_ms`` sends measured values with ``PERIODIC``, states (single, double, step position, bitstring, packed
+  single points) with ``BACKGROUND_SCAN`` and counters with ``SPONTANEOUS``. v2 used ``PERIODIC`` for every type.
+* **Point.transmit** and **c104.Batch** raise ``ValueError`` for another cause, e.g. a single point with ``PERIODIC``.
+  ``strict=False`` sends it anyway, for test tools only:
+
+>>> point.transmit(cause=c104.Cot.PERIODIC, strict=False)
+
+* The automatic return information of ``related_io_autoreturn`` uses ``RETURN_INFO_REMOTE`` for single, double and
+  step position points and ``SPONTANEOUS`` for any other related point, e.g. a measured value related to a set-point
+  command.

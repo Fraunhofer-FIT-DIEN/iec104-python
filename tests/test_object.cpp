@@ -827,11 +827,14 @@ TEST_CASE("DataPoint: transmit server context", "[object::point]") {
 
   // server transmit (control type, lazy confirm path)
   auto cmd = station->addPoint(2, IEC60870_5_TypeID::C_SC_NA_1);
-  REQUIRE_NOTHROW(cmd->transmit(CS101_COT_ACTIVATION, 0));
+  REQUIRE_NOTHROW(cmd->transmit(CS101_COT_ACTIVATION_CON, 0));
+  // C6: a server never activates a command
+  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION, 0),
+                    std::invalid_argument);
 
   // station deleted -> throw
   cmd->detach();
-  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION, 0),
+  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION_CON, 0),
                     std::invalid_argument);
 }
 

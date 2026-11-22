@@ -1285,7 +1285,8 @@ bool Server::send(std::shared_ptr<Remote::Message::OutgoingMessage> message,
 }
 
 bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
-                       IMasterConnection connection) const {
+                       IMasterConnection connection,
+                       const bool autoTransmit) const {
   if (!enabled.load() || !hasActiveConnections())
     return false;
 
@@ -1310,7 +1311,7 @@ bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
   for (auto &point : batch->getPoints()) {
 
     // Update all (!) data points before transmitting them
-    if (CS101_COT_PERIODIC == batch->getCauseOfTransmission()) {
+    if (autoTransmit) {
       point->onBeforeAutoTransmit();
     } else {
       point->onBeforeRead();
@@ -1568,8 +1569,10 @@ void Server::sendPeriodicInventory() {
 
   bool empty = true;
 
-  // batch messages per station by type
-  std::map<IEC60870_5_TypeID, std::shared_ptr<Remote::Message::Batch>> batchMap;
+  // batch messages per station by cause and type
+  std::map<std::pair<CS101_CauseOfTransmission, IEC60870_5_TypeID>,
+           std::shared_ptr<Remote::Message::Batch>>
+      batchMap;
 
   for (const auto &station : getStations()) {
     for (const auto &point : station->getPoints()) {
@@ -1580,15 +1583,31 @@ void Server::sendPeriodicInventory() {
         continue;
 
       try {
-        // periodic reports never carry a time tag (DEC-7)
-        const auto type = Transformer::asType(*point->getInfo(), false);
+        // cause per type (104 clause 9, V3 plan C6): measured values are
+        // periodic (COT 1), states background scan (COT 2), counters
+        // spontaneous (COT 3); COT 1 and 2 never carry a time tag
+        const auto pointInfo = point->getInfo();
+        CS101_CauseOfTransmission cause = CS101_COT_BACKGROUND_SCAN;
+        if (pointInfo->getCategory() ==
+            Object::InfoCategory::MONITORING_COUNTER) {
+          cause = CS101_COT_SPONTANEOUS;
+        } else if (dynamic_cast<const Object::NormalizedInfo *>(
+                       pointInfo.get()) ||
+                   dynamic_cast<const Object::ScaledInfo *>(pointInfo.get()) ||
+                   dynamic_cast<const Object::ShortInfo *>(pointInfo.get())) {
+          cause = CS101_COT_PERIODIC;
+        }
+        const auto type = Transformer::asType(
+            *pointInfo,
+            Transformer::timeTagAllowed(cause) && point->isTimestamped());
+        const auto key = std::make_pair(cause, type);
 
         // add message to group
-        auto g = batchMap.find(type);
+        auto g = batchMap.find(key);
         if (g == batchMap.end()) {
-          auto b = Remote::Message::Batch::create(CS101_COT_PERIODIC);
+          auto b = Remote::Message::Batch::create(cause);
           b->addPoint(point);
-          batchMap[type] = std::move(b);
+          batchMap[key] = std::move(b);
           empty = false;
         } else {
           g->second->addPoint(point);
@@ -1601,7 +1620,7 @@ void Server::sendPeriodicInventory() {
 
     // send batched messages of current station
     for (auto &batch : batchMap) {
-      sendBatch(std::move(batch.second));
+      sendBatch(std::move(batch.second), nullptr, true);
     }
     batchMap.clear();
   }
@@ -2121,7 +2140,15 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
                               return; // requesting connection unknown
                             }
                             self->transmit(
-                                related, CS101_COT_RETURN_INFO_REMOTE,
+                                related,
+                                // return information (COT 11) exists for
+                                // single, double and step position only,
+                                // other related points are sent
+                                // spontaneously (104 clause 9, V3 plan C6)
+                                Object::DataPoint::isReturnInformation(
+                                    *related->getInfo())
+                                    ? CS101_COT_RETURN_INFO_REMOTE
+                                    : CS101_COT_SPONTANEOUS,
                                 originator, connection, connectionId);
                           } catch (const std::exception &e) {
                             std::cerr

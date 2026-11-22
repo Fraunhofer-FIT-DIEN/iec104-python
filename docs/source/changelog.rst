@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- ``report_ms`` is available for M_PS_NA_1 and M_ME_ND_1 points
 - **Station.add_point()** accepts ``info=``: the class of the information object defines the point, the point stores a copy of it; new keyword ``timestamped``
 - **Point.timestamped** (read/write): transmit with time tag by default; ``Point.type`` follows it
 - **Point.transmit()** accepts ``timestamp`` to send one transmission with or without time tag
@@ -29,6 +30,9 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- Periodic transmission (``report_ms``) uses the cause the type allows (IEC 60870-5-104 clause 9): measured values PERIODIC, states (single, double, step, bitstring, packed single) BACKGROUND_SCAN, counters SPONTANEOUS; v2 used PERIODIC for every type
+- **Point.transmit()** and **c104.Batch** raise ValueError for a cause the type does not allow (a server command point allows confirmations, terminations and negative replies only); ``strict=False`` skips the check
+- Automatic return information (``related_io_autoreturn``) is sent with RETURN_INFO_REMOTE for single, double and step position points and with SPONTANEOUS for every other related point; v2 always used RETURN_INFO_REMOTE
 - **c104.ProtectionCircuitInfo** keyword arguments are ``circuits`` and ``relay_operating_ms`` as documented; the binding used ``events`` and ``relay_duration_ms`` since v2
 - **DoubleCmd** and **StepCmd** reject the states that IEC 60870-5-101 7.2.6.16/17 does not permit (Double.INTERMEDIATE/INDETERMINATE, Step.INVALID_0/INVALID_3) with ValueError; a server answers such a received command with a negative confirmation without calling on_receive
 - Quality flags that a type does not have raise ValueError (e.g. Overflow on SingleInfo/DoubleInfo, ElapsedTimeInvalid on measured values, Overflow on protection events, any quality on NormalizedValueInfo); received reserved quality bits are dropped

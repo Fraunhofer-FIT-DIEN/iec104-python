@@ -36,8 +36,9 @@
 using namespace Remote::Message;
 
 Batch::Batch(const CS101_CauseOfTransmission cause,
-             const std::optional<Object::DataPointVector> &points)
-    : OutgoingMessage() {
+             const std::optional<Object::DataPointVector> &points,
+             const bool strict)
+    : OutgoingMessage(), strict(strict) {
   causeOfTransmission.store(cause);
 
   DEBUG_PRINT(Debug::Message,
@@ -80,6 +81,15 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
       Transformer::timeTagAllowed(causeOfTransmission.load()) &&
       point->isTimestamped();
   const auto pointType = Transformer::asType(*pointInfo, pointTimeTagged);
+  if (strict &&
+      !Transformer::causeAllowed(pointType, causeOfTransmission.load())) {
+    throw std::invalid_argument(
+        "Cause of transmission " +
+        std::string(
+            CS101_CauseOfTransmission_toString(causeOfTransmission.load())) +
+        " is not allowed for " + std::string(TypeID_toString(pointType)) +
+        " (IEC 60870-5-104 clause 9), use strict=False to send it anyway");
+  }
 
   auto _station = point->getStation();
   if (!_station) {

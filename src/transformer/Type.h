@@ -92,6 +92,14 @@ fromType(IEC60870_5_TypeID type);
 [[nodiscard]] std::optional<bool>
 resolveTimeTag(CS101_CauseOfTransmission cause, std::optional<bool> requested);
 
+/**
+ * @brief test if a type identification may be sent with a cause
+ * @details IEC 60870-5-104 clause 9 (type/cause assignment table), both
+ * directions; used by the receive whitelist and the send paths (V3 plan C6)
+ */
+[[nodiscard]] bool causeAllowed(IEC60870_5_TypeID type,
+                                CS101_CauseOfTransmission cot);
+
 } // namespace Transformer
 
 #endif // C104_TRANSFORMER_TYPE_H

@@ -7,7 +7,7 @@ class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
     """
-    def __init__(self, cause: Cot, points: list[Point] | None = None) -> None:
+    def __init__(self, cause: Cot, points: list[Point] | None = None, strict: bool = True) -> None:
         """
         create a batch of monitoring messages of the same station and the same type
 
@@ -17,11 +17,13 @@ class Batch:
             what caused the transmission of the monitoring data
         points: list[c104.Point], optional
             initial list of points
+        strict: bool
+            reject points whose type does not allow the cause (IEC 60870-5-104 clause 9), False only for test tools
 
         Raises
         ------
         ValueError
-            if one point in the list is not compatible with the others
+            if one point in the list is not compatible with the others or with the cause
 
         Example
         -------
@@ -2167,7 +2169,7 @@ class Point:
         >>> if cl_step_point.read():
         >>>     print("read command successful")
         """
-    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None) -> bool:
+    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True) -> bool:
         """
         **Server-side point**
         report a measurement value to connected clients
@@ -2183,6 +2185,8 @@ class Point:
             set originator address other than 0 to specify a recipient in server context, not available in client context
         timestamp: bool, optional
             send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
+        strict: bool
+            reject a cause that the type does not allow (IEC 60870-5-104 clause 9); commands of a client allow ACTIVATION and DEACTIVATION only. False only for test tools.
 
         Raises
         ------
@@ -2190,6 +2194,8 @@ class Point:
             parent station, server or connection reference is invalid
         ValueError
             timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
+        ValueError
+            strict is True and the cause is not allowed for the type
 
         Returns
         -------
@@ -2313,7 +2319,7 @@ class Point:
     @property
     def related_io_autoreturn(self) -> bool:
         """
-        automatic transmission of return info remote messages for related point on incoming client command (only for control points)
+        automatic transmission of return info remote messages for related point on incoming client command (only for control points). The related point is sent with RETURN_INFO_REMOTE if it is a single, double or step position point, else with SPONTANEOUS (IEC 60870-5-104 clause 9).
         """
     @related_io_autoreturn.setter
     def related_io_autoreturn(self, value: bool) -> None:
@@ -2334,7 +2340,7 @@ class Point:
         """
         interval in milliseconds between periodic transmission
 
-        0 = no periodic transmission
+        0 = no periodic transmission. Measured values are sent with PERIODIC, states with BACKGROUND_SCAN and counters with SPONTANEOUS (IEC 60870-5-104 clause 9).
         """
     @report_ms.setter
     def report_ms(self, value: int) -> None:

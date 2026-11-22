@@ -348,3 +348,175 @@ Transformer::resolveTimeTag(const CS101_CauseOfTransmission cause,
   }
   return false;
 }
+
+bool Transformer::causeAllowed(const IEC60870_5_TypeID type,
+                               const CS101_CauseOfTransmission cot) {
+  // IEC 60870-5-104 clause 9, assignment of causes of transmission to type
+  // identifications (both directions, incl. the mirrored negative replies
+  // 44..47 of control direction)
+  bool result = true;
+  switch (type) {
+  case M_SP_NA_1:
+  case M_DP_NA_1:
+  case M_ST_NA_1: {
+    if (cot != CS101_COT_BACKGROUND_SCAN && cot != CS101_COT_SPONTANEOUS &&
+        cot != CS101_COT_REQUEST && cot != CS101_COT_RETURN_INFO_REMOTE &&
+        cot != CS101_COT_RETURN_INFO_LOCAL &&
+        (cot < CS101_COT_INTERROGATED_BY_STATION ||
+         cot > CS101_COT_INTERROGATED_BY_GROUP_16)) {
+      result = false;
+    }
+  } break;
+  case M_BO_NA_1:
+  case M_PS_NA_1: {
+    if (cot != CS101_COT_BACKGROUND_SCAN && cot != CS101_COT_SPONTANEOUS &&
+        cot != CS101_COT_REQUEST &&
+        (cot < CS101_COT_INTERROGATED_BY_STATION ||
+         cot > CS101_COT_INTERROGATED_BY_GROUP_16)) {
+      result = false;
+    }
+  } break;
+  case M_ME_NA_1:
+  case M_ME_NB_1:
+  case M_ME_NC_1:
+  case M_ME_ND_1: {
+    if (cot != CS101_COT_PERIODIC && cot != CS101_COT_BACKGROUND_SCAN &&
+        cot != CS101_COT_SPONTANEOUS && cot != CS101_COT_REQUEST &&
+        (cot < CS101_COT_INTERROGATED_BY_STATION ||
+         cot > CS101_COT_INTERROGATED_BY_GROUP_16)) {
+      result = false;
+    }
+  } break;
+  case M_IT_NA_1:
+  case M_IT_TB_1: {
+    if (cot != CS101_COT_SPONTANEOUS &&
+        (cot < CS101_COT_REQUESTED_BY_GENERAL_COUNTER ||
+         cot > CS101_COT_REQUESTED_BY_GROUP_4_COUNTER)) {
+      result = false;
+    }
+  } break;
+  case M_SP_TB_1:
+  case M_DP_TB_1:
+  case M_ST_TB_1: {
+    if (cot != CS101_COT_SPONTANEOUS && cot != CS101_COT_REQUEST &&
+        cot != CS101_COT_RETURN_INFO_REMOTE &&
+        cot != CS101_COT_RETURN_INFO_LOCAL) {
+      result = false;
+    }
+  } break;
+  case M_BO_TB_1:
+  case M_ME_TD_1:
+  case M_ME_TE_1:
+  case M_ME_TF_1:
+  case F_DR_TA_1: {
+    if (cot != CS101_COT_SPONTANEOUS && cot != CS101_COT_REQUEST) {
+      result = false;
+    }
+  } break;
+  case M_EP_TD_1:
+  case M_EP_TE_1:
+  case M_EP_TF_1: {
+    if (cot != CS101_COT_SPONTANEOUS) {
+      result = false;
+    }
+  } break;
+  case C_SC_NA_1:
+  case C_SC_TA_1:
+  case C_DC_NA_1:
+  case C_DC_TA_1:
+  case C_RC_NA_1:
+  case C_RC_TA_1:
+  case C_SE_NA_1:
+  case C_SE_TA_1:
+  case C_SE_NB_1:
+  case C_SE_TB_1:
+  case C_SE_NC_1:
+  case C_SE_TC_1:
+  case C_IC_NA_1: {
+    if ((cot < CS101_COT_ACTIVATION ||
+         cot > CS101_COT_ACTIVATION_TERMINATION) &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case C_BO_NA_1:
+  case C_BO_TA_1:
+  case C_CI_NA_1: {
+    if ((cot != CS101_COT_ACTIVATION && cot != CS101_COT_ACTIVATION_CON &&
+         cot != CS101_COT_ACTIVATION_TERMINATION) &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case M_EI_NA_1: {
+    if (cot != CS101_COT_INITIALIZED) {
+      result = false;
+    }
+  } break;
+  case C_RD_NA_1: {
+    // IEC 60870-5-101 7.3.4.3: control direction COT 5 (request), monitor
+    // direction only the mirrored request with COT 44..47; there is no
+    // confirmation (the answer is the requested object with COT 5)
+    if (cot != CS101_COT_REQUEST &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case C_CS_NA_1: {
+    if (cot != CS101_COT_ACTIVATION && cot != CS101_COT_ACTIVATION_CON &&
+        // cot != CS101_COT_SPONTANEOUS && only cs 101, not
+        // allowed in 104
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case C_RP_NA_1:
+  case C_TS_TA_1: {
+    if (cot != CS101_COT_ACTIVATION && cot != CS101_COT_ACTIVATION_CON &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case P_ME_NA_1:
+  case P_ME_NB_1:
+  case P_ME_NC_1: {
+    if (cot != CS101_COT_ACTIVATION && cot != CS101_COT_ACTIVATION_CON &&
+        (cot < CS101_COT_INTERROGATED_BY_STATION ||
+         cot > CS101_COT_INTERROGATED_BY_GROUP_16) &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case P_AC_NA_1: {
+    if ((cot < CS101_COT_ACTIVATION || cot > CS101_COT_DEACTIVATION_CON) &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case F_FR_NA_1:
+  case F_SR_NA_1:
+  case F_LS_NA_1:
+  case F_AF_NA_1:
+  case F_SG_NA_1: {
+    if (cot != CS101_COT_FILE_TRANSFER &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case F_SC_NA_1: {
+    if (cot != CS101_COT_REQUEST && cot != CS101_COT_FILE_TRANSFER &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  case F_SC_NB_1: {
+    if (cot != CS101_COT_SPONTANEOUS && cot != CS101_COT_REQUEST &&
+        cot != CS101_COT_FILE_TRANSFER &&
+        (cot < CS101_COT_UNKNOWN_TYPE_ID || cot > CS101_COT_UNKNOWN_IOA)) {
+      result = false;
+    }
+  } break;
+  }
+
+  return result;
+}
