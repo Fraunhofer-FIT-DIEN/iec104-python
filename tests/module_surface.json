@@ -173,7 +173,7 @@
     "is_running": "property:f870cffc29daffd2",
     "on_new_point": "callable:3d31c54bab5c0608",
     "on_new_station": "callable:6e50b13304676e03",
-    "on_station_initialized": "callable:d2bdea9809714685",
+    "on_station_initialized": "callable:a3e9f81804fd3356",
     "open_connection_count": "property:4addda90605a096a",
     "originator_address": "property:61f676fcabe1ae76",
     "reconnect_all": "callable:58ffa8ecbce74f71",
