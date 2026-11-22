@@ -70,6 +70,16 @@ class DateTimeTestCase(unittest.TestCase):
         self.assertEqual(str(a), "2024-03-01T00:00:00.000+00:00")
         self.assertEqual("{0:>31}".format(a), "  2024-03-01T00:00:00.000+00:00")
 
+    def test_compare_with_other_types(self):
+        when = datetime.datetime(2024, 3, 1, 12, tzinfo=UTC)
+        dt = c104.DateTime(when)
+        self.assertFalse(dt == when)
+        self.assertTrue(dt != when)
+        self.assertFalse(dt == None)  # noqa: E711
+        self.assertTrue(dt != None)  # noqa: E711
+        self.assertEqual(c104.DateTime(when), dt)
+        self.assertEqual(c104.DateTime(when).value, dt.value)
+
     def test_now(self):
         before = datetime.datetime.now(UTC)
         now = c104.DateTime.now()

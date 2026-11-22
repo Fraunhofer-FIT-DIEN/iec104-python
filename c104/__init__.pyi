@@ -1188,6 +1188,13 @@ class Cot:
 class DateTime:
     """
     This class represents a CP56Time2a time tag: an instant in time with a timezone and the IEC 60870-5 time quality flags.
+
+    Two DateTime values are equal if they denote the same instant and carry the same flags (substituted, invalid,
+    daylight_saving_time); timezone_offset and readonly are not compared. A DateTime is never equal to an object of another
+    type, including datetime.datetime. To compare with a datetime.datetime, wrap it: c104.DateTime(value) == point.recorded_at
+    compares instant and flags, so a received time tag with the invalid flag set differs from the wrapped value. To compare
+    only the instant, compare the value of both: c104.DateTime(value).value == point.recorded_at.value. value is always
+    timezone-aware, comparing it with a naive datetime.datetime raises TypeError.
     """
     @staticmethod
     def now() -> DateTime:
@@ -1199,7 +1206,7 @@ class DateTime:
         c104.DateTime
             the current time
         """
-    def __eq__(self, other: DateTime) -> bool:
+    def __eq__(self, other: object) -> bool:
         ...
     def __format__(self, spec: str) -> str:
         ...
@@ -1232,7 +1239,7 @@ class DateTime:
         >>> import datetime
         >>> tag = c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True)
         """
-    def __ne__(self, other: DateTime) -> bool:
+    def __ne__(self, other: object) -> bool:
         ...
     def __repr__(self) -> str:
         ...

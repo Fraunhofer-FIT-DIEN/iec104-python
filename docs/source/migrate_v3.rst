@@ -24,6 +24,13 @@ host, as in v2. Use a DateTime to send time quality flags:
 
 >>> info = c104.SingleInfo(on=True, recorded_at=c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True))
 
+``.value`` is always timezone-aware, so comparing it with a naive ``datetime.datetime`` raises ``TypeError``, and a
+DateTime is never equal to a ``datetime.datetime``. Compare against a DateTime instead: wrap the datetime to compare
+instant and time quality flags, or compare the ``.value`` of both to compare only the instant:
+
+>>> c104.DateTime(expected) == point.recorded_at              # instant and flags (invalid, substituted, summer time)
+>>> c104.DateTime(expected).value == point.recorded_at.value  # instant only
+
 The ``date_time`` argument of the **Server.on_clock_sync** callback is a **c104.DateTime**; update the annotation of
 your callback, otherwise registering it raises ``ValueError``:
 

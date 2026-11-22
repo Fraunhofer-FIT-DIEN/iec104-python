@@ -128,8 +128,14 @@ py::object DateTime_toPython(const Object::DateTime &value) {
 void init_date_time(py::module_ &m) {
   py::class_<Object::DateTime>(
       m, "DateTime",
-      "This class represents a CP56Time2a time tag: an instant in time with a "
-      "timezone and the IEC 60870-5 time quality flags.")
+      R"def(This class represents a CP56Time2a time tag: an instant in time with a timezone and the IEC 60870-5 time quality flags.
+
+Two DateTime values are equal if they denote the same instant and carry the same flags (substituted, invalid,
+daylight_saving_time); timezone_offset and readonly are not compared. A DateTime is never equal to an object of another
+type, including datetime.datetime. To compare with a datetime.datetime, wrap it: c104.DateTime(value) == point.recorded_at
+compares instant and flags, so a received time tag with the invalid flag set differs from the wrapped value. To compare
+only the instant, compare the value of both: c104.DateTime(value).value == point.recorded_at.value. value is always
+timezone-aware, comparing it with a naive datetime.datetime raises TypeError.)def")
       .def(
           py::init(&DateTime_fromPython),
           R"def(__init__(self: c104.DateTime, value: datetime.datetime, substituted: bool = False, invalid: bool = False, daylight_saving_time: bool = False) -> None
@@ -211,14 +217,20 @@ c104.DateTime
           },
           "bool: the wall clock includes summer time (SU bit), raises "
           "ValueError if read-only")
-      .def("__eq__",
-           [](const Object::DateTime &self, const Object::DateTime &other) {
-             return self == other;
-           })
-      .def("__ne__",
-           [](const Object::DateTime &self, const Object::DateTime &other) {
-             return self != other;
-           })
+      // is_operator: other types yield NotImplemented, so == None and
+      // == datetime.datetime are False instead of raising TypeError
+      .def(
+          "__eq__",
+          [](const Object::DateTime &self, const Object::DateTime &other) {
+            return self == other;
+          },
+          py::is_operator())
+      .def(
+          "__ne__",
+          [](const Object::DateTime &self, const Object::DateTime &other) {
+            return self != other;
+          },
+          py::is_operator())
       .def("__str__", &Object::DateTime::toString)
       .def("__format__",
            [](const Object::DateTime &self, const std::string &spec) {
