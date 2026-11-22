@@ -505,6 +505,10 @@ public:
   void sendClockSyncConfirmation(IMasterConnection connection, CS101_ASDU asdu,
                                  const Object::DateTime &before, bool negative);
 
+  /// @brief record an accepted clock synchronization for the addressed
+  /// station, all stations for the global common address (B5)
+  void markClockSynchronized(std::uint_fast16_t commonAddress);
+
   /**
    * @brief Sends a deactivation confirmation ASDU to the master connection.
    *

@@ -108,8 +108,18 @@ private:
   /// @brief time settings (V3 plan DEC-5), guarded by time_mutex
   StationTime timeSettings{};
 
+  /// @brief clock synchronization supervision interval (B5), guarded by
+  /// time_mutex; empty = no supervision
+  std::optional<std::chrono::microseconds> clockSyncTimeout{};
+
+  /// @brief last accepted clock synchronization, guarded by time_mutex
+  std::optional<std::chrono::steady_clock::time_point> lastClockSync{};
+
   /// @brief guards timeSettings, never held while calling out
   mutable std::mutex time_mutex;
+
+  /// @brief synchronized state, time_mutex must be held
+  bool isClockSynchronizedLocked() const;
 
 public:
   /**
@@ -150,6 +160,34 @@ public:
 
   bool isTimeSummerBit() const;
   void setTimeSummerBit(bool value);
+
+  /**
+   * @brief clock synchronization supervision interval (IEC 60870-5-104 7.6)
+   * @return empty if not supervised
+   */
+  std::optional<std::chrono::microseconds> getClockSyncTimeout() const;
+
+  /**
+   * @brief supervise clock synchronization: while no clock synchronization
+   * was accepted since the server started, or the last one is older than
+   * timeout, every outgoing time tag of this station is flagged invalid
+   * @param timeout interval, empty disables the supervision
+   * @throws std::invalid_argument if timeout is not positive or the station
+   * is not a local (server) station
+   */
+  void setClockSyncTimeout(std::optional<std::chrono::microseconds> timeout);
+
+  /**
+   * @brief a clock synchronization was accepted and, if supervised, the
+   * timeout has not elapsed since
+   */
+  bool isClockSynchronized() const;
+
+  /// @brief record an accepted clock synchronization (server only)
+  void markClockSynchronized();
+
+  /// @brief forget the last clock synchronization (server start)
+  void resetClockSynchronization();
 
   /**
    * @brief Test if DataPoints exists at this NetworkStation

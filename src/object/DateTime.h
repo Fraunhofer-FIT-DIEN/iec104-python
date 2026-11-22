@@ -212,6 +212,9 @@ struct StationTime {
   /// clock and incoming wall clocks are assumed to include it while
   /// daylightSavingTime is set
   bool summerBit{false};
+  /// @brief clock synchronization supervision of the station expired: every
+  /// outgoing time tag is flagged invalid (IEC 60870-5-104 7.6)
+  bool forceInvalid{false};
 
   /// @brief decode a peer time tag (read-only, not range checked)
   [[nodiscard]] DateTime decode(const sCP56Time2a &time) const;

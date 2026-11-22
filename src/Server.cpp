@@ -297,6 +297,12 @@ void Server::start() {
     return;
   }
 
+  // time tags are unsynchronized after every start until a clock
+  // synchronization is accepted (IEC 60870-5-104 7.6)
+  for (const auto &station : getStations()) {
+    station->resetClockSynchronization();
+  }
+
   CS104_Slave_setMaxOpenConnections(slave, maxOpenConnections.load());
   CS104_Slave_start(slave);
 
@@ -1438,6 +1444,16 @@ void Server::sendClockSyncConfirmation(IMasterConnection connection,
   }
 }
 
+void Server::markClockSynchronized(const std::uint_fast16_t commonAddress) {
+  if (isGlobalCommonAddress(commonAddress)) {
+    for (const auto &station : getStations()) {
+      station->markClockSynchronized();
+    }
+  } else if (auto station = getStation(commonAddress)) {
+    station->markClockSynchronized();
+  }
+}
+
 void Server::sendDeactivationConfirmation(IMasterConnection connection,
                                           CS101_ASDU asdu, bool negative) {
   // manipulate copy instead of original asdu
@@ -1996,6 +2012,11 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
 
         DEBUG_PRINT_CONDITION(debug, Debug::Server,
                               "clock_sync_handler] TIME " + time.toString());
+        if (state == RESPONSE_STATE_SUCCESS) {
+          // accepted: the supervised time tags are valid again (B5), before
+          // the confirmation so that it is not flagged invalid itself
+          instance->markClockSynchronized(message->getCommonAddress());
+        }
         // ResponseState.NONE: the callback answers itself, as in v2
         if (state != RESPONSE_STATE_NONE) {
           instance->sendClockSyncConfirmation(connection, asdu, before,

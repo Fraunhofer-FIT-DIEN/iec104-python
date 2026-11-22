@@ -3557,6 +3557,19 @@ class Station:
     def auto_time_substituted(self, value: bool) -> None:
         ...
     @property
+    def clock_sync_timeout(self) -> datetime.timedelta | None:
+        """
+        clock synchronization supervision of a server station (IEC 60870-5-104 7.6, default: None = not supervised). While no clock synchronization was accepted since the server started, or the last one is older than this interval, every outgoing time tag of the station is flagged invalid. Raises ValueError if not positive or set on a client station.
+        """
+    @clock_sync_timeout.setter
+    def clock_sync_timeout(self, value: datetime.timedelta | None) -> None:
+        ...
+    @property
+    def clock_synchronized(self) -> bool:
+        """
+        a clock synchronization was accepted (on_clock_sync returned SUCCESS) since the server started and, if clock_sync_timeout is set, not longer ago than clock_sync_timeout
+        """
+    @property
     def common_address(self) -> int:
         """
         common address of this station (1-65534)

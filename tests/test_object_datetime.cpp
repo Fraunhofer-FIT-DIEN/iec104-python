@@ -284,3 +284,16 @@ TEST_CASE("B4: StationTime encodes in the station timezone",
     REQUIRE_THROWS_AS(settings.encode(early, out), std::invalid_argument);
   }
 }
+
+TEST_CASE("B5: StationTime forceInvalid flags every time tag",
+          "[object::datetime][B5]") {
+  const Object::DateTime tag(fromMs(T0));
+  sCP56Time2a out{};
+  Object::StationTime settings{};
+  settings.encode(tag, out);
+  REQUIRE_FALSE(CP56Time2a_isInvalid(&out));
+  settings.forceInvalid = true;
+  settings.encode(tag, out);
+  REQUIRE(CP56Time2a_isInvalid(&out));
+  REQUIRE_FALSE(tag.isInvalid()); // the tag itself is not modified
+}

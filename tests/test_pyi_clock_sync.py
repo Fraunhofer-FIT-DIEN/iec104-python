@@ -141,5 +141,71 @@ class ClockSyncLoopbackTest(unittest.TestCase):
         self.assertEqual(self.take(), [])
 
 
+class ClockSyncSupervisionTest(unittest.TestCase):
+    def setUp(self):
+        def on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+            return c104.ResponseState.SUCCESS
+
+        for _ in range(8):
+            port = _NEXT_PORT[0]
+            _NEXT_PORT[0] += 1
+            self.server = c104.Server(ip="127.0.0.1", port=port, tick_rate_ms=100)
+            self.sv_station = self.server.add_station(common_address=7)
+            self.sv_point = self.sv_station.add_point(io_address=11, type=c104.Type.M_SP_TB_1)
+            self.server.on_clock_sync(callable=on_clock_sync)
+            self.client = c104.Client(tick_rate_ms=100, command_timeout_ms=3000)
+            self.connection = self.client.add_connection(ip="127.0.0.1", port=port, init=c104.Init.NONE)
+            self.cl_point = self.connection.add_station(common_address=7).add_point(
+                io_address=11, type=c104.Type.M_SP_TB_1
+            )
+            self.server.start()
+            self.client.start()
+            if wait_for(lambda: self.connection.is_connected, 3.0) and wait_for(
+                lambda: self.server.has_active_connections, 3.0
+            ):
+                return
+            self.client.stop()
+            self.server.stop()
+        self.fail("no loopback connection")
+
+    def tearDown(self):
+        self.client.stop()
+        self.server.stop()
+
+    def received_invalid(self):
+        """transmit the point and return the IV flag of the received time tag"""
+        marker = datetime.datetime(2001, 1, 1, tzinfo=UTC)
+        self.cl_point.info = c104.SingleInfo(on=False, recorded_at=marker)
+        self.sv_point.value = True
+        self.assertTrue(self.sv_point.transmit(cause=c104.Cot.SPONTANEOUS))
+        self.assertTrue(wait_for(lambda: self.cl_point.recorded_at.value != marker, 5.0))
+        return self.cl_point.recorded_at.invalid
+
+    def test_not_supervised_by_default(self):
+        self.assertIsNone(self.sv_station.clock_sync_timeout)
+        self.assertFalse(self.sv_station.clock_synchronized)
+        self.assertFalse(self.received_invalid())
+
+    def test_supervision(self):
+        self.sv_station.clock_sync_timeout = datetime.timedelta(seconds=1)
+        self.assertEqual(self.sv_station.clock_sync_timeout, datetime.timedelta(seconds=1))
+        self.assertTrue(self.received_invalid())  # before the first sync
+        self.assertTrue(self.connection.clock_sync(7))
+        self.assertTrue(self.sv_station.clock_synchronized)
+        self.assertFalse(self.received_invalid())
+        self.assertTrue(wait_for(lambda: not self.sv_station.clock_synchronized, 3.0))
+        self.assertTrue(self.received_invalid())  # timeout elapsed
+        self.sv_station.clock_sync_timeout = None
+        self.assertFalse(self.received_invalid())
+
+    def test_validation(self):
+        with self.assertRaises(ValueError):
+            self.sv_station.clock_sync_timeout = datetime.timedelta(0)
+        with self.assertRaises(TypeError):
+            self.sv_station.clock_sync_timeout = 5
+        with self.assertRaises(ValueError):
+            self.connection.get_station(7).clock_sync_timeout = datetime.timedelta(seconds=1)
+
+
 if __name__ == "__main__":
     unittest.main()

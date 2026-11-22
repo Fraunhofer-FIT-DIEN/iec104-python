@@ -55,6 +55,21 @@ std::chrono::seconds timedelta_toSeconds(const py::handle &value) {
   return std::chrono::seconds(us / 1000000);
 }
 
+std::optional<std::chrono::microseconds>
+optionalTimedelta_toMicroseconds(const py::handle &value) {
+  if (value.is_none()) {
+    return std::nullopt;
+  }
+  const auto datetime = py::module_::import("datetime");
+  if (!py::isinstance(value, datetime.attr("timedelta"))) {
+    throw py::type_error("expected datetime.timedelta or None");
+  }
+  return std::chrono::microseconds(value
+                                       .attr("__floordiv__")(datetime.attr(
+                                           "timedelta")("microseconds"_a = 1))
+                                       .cast<long long>());
+}
+
 } // namespace
 
 void init_station(py::module_ &m) {
@@ -108,6 +123,30 @@ void init_station(py::module_ &m) {
           "wall clocks without SU bit are assumed to include summer time "
           "while daylight_saving_time is set (default: False, IEC 60870-5-104 "
           "9.6)")
+      .def_property(
+          "clock_sync_timeout",
+          [](const Object::Station &self) -> py::object {
+            const auto timeout = self.getClockSyncTimeout();
+            if (!timeout.has_value()) {
+              return py::none();
+            }
+            return py::module_::import("datetime")
+                .attr("timedelta")("microseconds"_a = timeout->count());
+          },
+          [](Object::Station &self, const py::handle &value) {
+            self.setClockSyncTimeout(optionalTimedelta_toMicroseconds(value));
+          },
+          "datetime.timedelta | None: clock synchronization supervision of a "
+          "server station (IEC 60870-5-104 7.6, default: None = not "
+          "supervised). While no clock synchronization was accepted since the "
+          "server started, or the last one is older than this interval, every "
+          "outgoing time tag of the station is flagged invalid. Raises "
+          "ValueError if not positive or set on a client station.")
+      .def_property_readonly(
+          "clock_synchronized", &Object::Station::isClockSynchronized,
+          "bool: a clock synchronization was accepted (on_clock_sync returned "
+          "SUCCESS) since the server started and, if clock_sync_timeout is "
+          "set, not longer ago than clock_sync_timeout (read-only)")
       .def_property_readonly(
           "is_local", &Object::Station::isLocal,
           "bool: test if the station is local (has sever) or "

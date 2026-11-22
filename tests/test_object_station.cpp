@@ -24,6 +24,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <thread>
+
 #include "Server.h"
 #include "object/DataPoint.h"
 #include "object/Station.h"
@@ -150,4 +153,40 @@ TEST_CASE("B4: station time settings", "[object::station][B4]") {
   REQUIRE_THROWS_AS(station->setTimeZoneOffset(86401s), std::invalid_argument);
   REQUIRE_THROWS_AS(station->setTimeZoneOffset(-86401s), std::invalid_argument);
   REQUIRE(station->getTimeZoneOffset() == 19800s);
+}
+
+TEST_CASE("B5: clock synchronization supervision", "[object::station][B5]") {
+  using namespace std::chrono_literals;
+  auto server = Server::create("127.0.0.1", 2404);
+  auto station = server->addStation(15);
+
+  // not supervised: never forced invalid, not synchronized until a sync
+  REQUIRE_FALSE(station->getClockSyncTimeout().has_value());
+  REQUIRE_FALSE(station->getTimeSettings().forceInvalid);
+  REQUIRE_FALSE(station->isClockSynchronized());
+  station->markClockSynchronized();
+  REQUIRE(station->isClockSynchronized());
+  REQUIRE_FALSE(station->getTimeSettings().forceInvalid);
+  station->resetClockSynchronization();
+
+  // supervised: invalid before the first sync, valid after it, invalid again
+  // once the timeout elapsed
+  station->setClockSyncTimeout(std::chrono::microseconds(100ms));
+  REQUIRE(station->getTimeSettings().forceInvalid);
+  station->markClockSynchronized();
+  REQUIRE(station->isClockSynchronized());
+  REQUIRE_FALSE(station->getTimeSettings().forceInvalid);
+  std::this_thread::sleep_for(150ms);
+  REQUIRE_FALSE(station->isClockSynchronized());
+  REQUIRE(station->getTimeSettings().forceInvalid);
+
+  // disabling the supervision clears the forced flag
+  station->setClockSyncTimeout(std::nullopt);
+  REQUIRE_FALSE(station->getTimeSettings().forceInvalid);
+
+  REQUIRE_THROWS_AS(station->setClockSyncTimeout(std::chrono::microseconds(0)),
+                    std::invalid_argument);
+  auto orphan = Object::Station::create(16, nullptr, nullptr);
+  REQUIRE_THROWS_AS(orphan->setClockSyncTimeout(std::chrono::microseconds(1)),
+                    std::invalid_argument);
 }

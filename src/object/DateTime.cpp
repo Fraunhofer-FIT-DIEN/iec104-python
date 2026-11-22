@@ -164,6 +164,9 @@ void StationTime::encode(const DateTime &value, sCP56Time2a &out,
   if (generated && autoSubstituted) {
     local.setSubstituted(true);
   }
+  if (forceInvalid) {
+    local.setInvalid(true);
+  }
   local.encode(out, dayOfWeek, summerBit);
 }
 

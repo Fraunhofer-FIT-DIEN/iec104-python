@@ -57,7 +57,54 @@ std::uint_fast16_t Station::getCommonAddress() const { return commonAddress; }
 
 StationTime Station::getTimeSettings() const {
   std::lock_guard<std::mutex> const lock(time_mutex);
-  return timeSettings;
+  auto settings = timeSettings;
+  settings.forceInvalid =
+      clockSyncTimeout.has_value() && !isClockSynchronizedLocked();
+  return settings;
+}
+
+bool Station::isClockSynchronizedLocked() const {
+  if (!lastClockSync.has_value()) {
+    return false;
+  }
+  if (!clockSyncTimeout.has_value()) {
+    return true;
+  }
+  return std::chrono::steady_clock::now() - lastClockSync.value() <
+         clockSyncTimeout.value();
+}
+
+std::optional<std::chrono::microseconds> Station::getClockSyncTimeout() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return clockSyncTimeout;
+}
+
+void Station::setClockSyncTimeout(
+    const std::optional<std::chrono::microseconds> timeout) {
+  if (timeout.has_value() && timeout.value() <= std::chrono::microseconds(0)) {
+    throw std::invalid_argument("Clock sync timeout must be positive");
+  }
+  if (timeout.has_value() && !isLocal()) {
+    throw std::invalid_argument(
+        "Clock sync supervision is only available on server stations");
+  }
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  clockSyncTimeout = timeout;
+}
+
+bool Station::isClockSynchronized() const {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  return isClockSynchronizedLocked();
+}
+
+void Station::markClockSynchronized() {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  lastClockSync = std::chrono::steady_clock::now();
+}
+
+void Station::resetClockSynchronization() {
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  lastClockSync.reset();
 }
 
 std::chrono::seconds Station::getTimeZoneOffset() const {

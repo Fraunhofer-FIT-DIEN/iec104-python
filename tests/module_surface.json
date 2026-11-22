@@ -1202,6 +1202,8 @@
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
     "add_point": "callable:8d82bf993253d8ea",
     "auto_time_substituted": "property:dd162a1c4499d37c",
+    "clock_sync_timeout": "property:7ecdf9add050405c",
+    "clock_synchronized": "property:f3ff365f48225fc9",
     "common_address": "property:8b4bb8f2d77ef3f8",
     "connection": "property:c49bf1447faf91a6",
     "daylight_saving_time": "property:eefc337b56954bb0",
