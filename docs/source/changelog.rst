@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Point.freeze()** freezes a server-sided counter locally and **Point.transmit_on_freeze** sends the frozen reading with cause SPONTANEOUS after every freeze, local or by command (IEC 60870-5-101 7.4.8 modes A and D); the time tag of a frozen reading is the time of the freeze
 - Counter interrogation of counter groups 1..4 (RQT 1..4, COT 38..41, ``Point.groups``) and, behind **Server.counter_freeze_enabled** (default False), freeze, freeze with reset and counter reset (FRZ 1..3, IEC 60870-5-101 7.4.8 mode C); frozen readings carry an incremented sequence number and the CY/CA flags, **BinaryCounterInfo.frozen_value** shows the frozen value
 - **Connection.counter_interrogation()** completes a freeze or reset on ACT_CON and waits for every known station when reading with the global common address
 - Group interrogation: a server answers QOI 21..36 with the members of interrogation group 1..16 (``Point.groups``), COT = QOI, without time tag; an empty group gets ACT_CON and ACT_TERM

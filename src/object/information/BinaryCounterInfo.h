@@ -54,6 +54,8 @@ public:
     int32_t value;
     LimitedUInt5 sequence;
     BinaryCounterQuality quality;
+    /// @brief time of the freeze, empty for the running value (V3 plan D4)
+    std::optional<Object::DateTime> frozenAt{};
   };
 
 protected:

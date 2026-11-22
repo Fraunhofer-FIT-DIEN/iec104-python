@@ -1904,15 +1904,18 @@ bool Server::counterInterrogationHandler(void *parameter,
 
         if (frz != CS101_FreezeOfCounterInterrogation::READ) {
           // freeze / freeze with reset / reset: ACT_CON only, no data and no
-          // ACT_TERM (101 7.4.8 mode C)
+          // ACT_TERM (101 7.4.8 mode C); points with transmit_on_freeze send
+          // the frozen reading spontaneously after the ACT_CON (mode D)
           for (const auto &point : members) {
             try {
               if (frz == CS101_FreezeOfCounterInterrogation::COUNTER_RESET) {
                 point->resetCounter();
-              } else {
-                point->freezeCounter(
-                    frz ==
-                    CS101_FreezeOfCounterInterrogation::FREEZE_WITH_RESET);
+                continue;
+              }
+              point->freezeCounter(
+                  frz == CS101_FreezeOfCounterInterrogation::FREEZE_WITH_RESET);
+              if (point->isTransmitOnFreeze()) {
+                instance->transmit(point, CS101_COT_SPONTANEOUS);
               }
             } catch (const std::exception &e) {
               DEBUG_PRINT(Debug::Server,

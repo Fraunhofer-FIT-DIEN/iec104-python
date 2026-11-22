@@ -75,7 +75,8 @@ void BinaryCounterInfo::freeze(const bool reset) {
   if (adjustedPending) {
     flags = flags | BinaryCounterQuality::Adjusted;
   }
-  frozen = Reading{counter, sequence, flags};
+  // the time tag of a frozen reading is the time of the freeze (D4)
+  frozen = Reading{counter, sequence, flags, Object::DateTime::now()};
   carryPending = false;
   adjustedPending = false;
   if (reset) {

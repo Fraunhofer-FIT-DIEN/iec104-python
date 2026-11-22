@@ -1950,6 +1950,27 @@ class Point:
     """
     This class represents command and measurement data point of a station and provides access to structured properties of points
     """
+    def freeze(self, reset: bool = False) -> None:
+        """
+        freeze a server-sided counter point locally: copy the running value to the frozen reading, which is transmitted from now on in counter interrogation responses and reports (IEC 60870-5-101 7.4.8)
+
+        The sequence number is incremented, carry and adjusted flags are computed since the previous freeze. With ``transmit_on_freeze`` the frozen reading is sent to all clients with cause SPONTANEOUS (mode A), otherwise clients read it by counter interrogation (mode B).
+
+        Parameters
+        ----------
+        reset: bool
+            set the running value to 0 after the freeze
+
+        Raises
+        ------
+        ValueError
+            the point is no server-sided counter
+
+        Example
+        -------
+        >>> sv_counter_point.transmit_on_freeze = True
+        >>> sv_counter_point.freeze(reset=True)
+        """
     def on_before_auto_transmit(self, callable: collections.abc.Callable[[Point], None]) -> None:
         """
         set python callback that will be called before server reports a measured value interval-based
@@ -2400,6 +2421,14 @@ class Point:
         """
     @interrogation_enabled.setter
     def interrogation_enabled(self, value: bool) -> None:
+        ...
+    @property
+    def transmit_on_freeze(self) -> bool:
+        """
+        transmit the frozen reading with cause SPONTANEOUS after every freeze, local (Point.freeze) or by counter interrogation command (default False, IEC 60870-5-101 7.4.8 modes A and D). The time tag follows ``timestamped`` and is the time of the freeze. Raises ValueError for points other than server-sided counters.
+        """
+    @transmit_on_freeze.setter
+    def transmit_on_freeze(self, value: bool) -> None:
         ...
     @property
     def timestamped(self) -> bool:

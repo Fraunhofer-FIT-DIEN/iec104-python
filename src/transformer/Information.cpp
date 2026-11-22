@@ -697,7 +697,12 @@ InformationObject Transformer::asInformationObject(
     const auto reading = i->getReported();
     const auto q = reading.quality;
     sCP56Time2a time{};
-    encodeTime(time);
+    if (reading.frozenAt.has_value()) {
+      // time of the freeze, taken by the module (D4)
+      stationTime.encode(*reading.frozenAt, time, true);
+    } else {
+      encodeTime(time);
+    }
     sBinaryCounterReading bcr{};
     BinaryCounterReading _value =
         BinaryCounterReading_create(&bcr, reading.value, reading.sequence.get(),

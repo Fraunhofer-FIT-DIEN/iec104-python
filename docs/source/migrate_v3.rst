@@ -183,3 +183,20 @@ Once a counter is frozen, the frozen reading is transmitted instead of the runni
 counters that are never frozen are reported with their running value as in v2. The frozen reading gets the next
 sequence number and CY/CA: the flags the application set, plus carry after a wrap of the running value and adjusted
 after a reset.
+
+A server can also freeze a counter itself with ``point.freeze(reset=False)``. With ``point.transmit_on_freeze = True``
+the frozen reading is sent to all clients with cause SPONTANEOUS after every freeze, local or by command; the time tag
+(``timestamped``) is the time of the freeze. The four operating modes of IEC 60870-5-101 7.4.8:
+
+=====  ==========================================  =====================================================
+Mode   Freeze                                      Transmission
+=====  ==========================================  =====================================================
+A      ``point.freeze()`` (application timer)      spontaneous, ``transmit_on_freeze = True``
+B      ``point.freeze()`` (application timer)      counter interrogation by the client
+C      client command, ``counter_freeze_enabled``  counter interrogation by the client
+D      client command, ``counter_freeze_enabled``  spontaneous, ``transmit_on_freeze = True``
+=====  ==========================================  =====================================================
+
+``report_ms`` on a counter does not freeze: it keeps sending the counter with cause SPONTANEOUS at that interval as in
+v2 (the frozen reading once the counter was frozen). Substations usually freeze on a clock grid, e.g. every full quarter
+hour; run such a timer in the application and call ``point.freeze()``.

@@ -74,6 +74,14 @@ void init_data_point(py::module_ &m) {
           "Objects that are only transmitted periodically need not be part of "
           "them (IEC 60870-5-101 7.4.5).")
       .def_property(
+          "transmit_on_freeze", &Object::DataPoint::isTransmitOnFreeze,
+          &Object::DataPoint::setTransmitOnFreeze,
+          "bool : transmit the frozen reading with cause SPONTANEOUS after "
+          "every freeze, local (Point.freeze) or by counter interrogation "
+          "command (default False, IEC 60870-5-101 7.4.8 modes A and D). The "
+          "time tag follows ``timestamped`` and is the time of the freeze. "
+          "Raises ValueError for points other than server-sided counters.")
+      .def_property(
           "timestamped", &Object::DataPoint::isTimestamped,
           &Object::DataPoint::setTimestamped,
           "bool : transmit with time tag (CP56Time2a) unless a transmission "
@@ -445,5 +453,28 @@ Example
 )def",
           "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
           "strict"_a = true, py::return_value_policy::copy)
+      .def("freeze", &Object::DataPoint::freeze,
+           R"def(freeze(self: c104.Point, reset: bool = False) -> None
+
+freeze a server-sided counter point locally: copy the running value to the frozen reading, which is transmitted from now on in counter interrogation responses and reports (IEC 60870-5-101 7.4.8)
+
+The sequence number is incremented, carry and adjusted flags are computed since the previous freeze. With ``transmit_on_freeze`` the frozen reading is sent to all clients with cause SPONTANEOUS (mode A), otherwise clients read it by counter interrogation (mode B).
+
+Parameters
+----------
+reset: bool
+    set the running value to 0 after the freeze
+
+Raises
+------
+ValueError
+    the point is no server-sided counter
+
+Example
+-------
+>>> sv_counter_point.transmit_on_freeze = True
+>>> sv_counter_point.freeze(reset=True)
+)def",
+           "reset"_a = false)
       .def("__repr__", &Object::DataPoint::toString);
 }

@@ -133,6 +133,9 @@ private:
   /// @brief part of interrogation responses (DEC-8)
   std::atomic_bool interrogationEnabled{true};
 
+  /// @brief send the frozen reading spontaneously after a freeze (D4)
+  std::atomic_bool transmitOnFreeze{false};
+
   /**
    * @brief add or drop recorded_at according to the time tag setting
    * @details a timestamped point always has a recorded_at (now if missing),
@@ -316,6 +319,24 @@ public:
    * @throws std::invalid_argument if the point is no counter
    */
   void resetCounter();
+
+  /**
+   * @brief local freeze of a server-sided counter point (101 7.4.8 modes A
+   * and B), transmits the frozen reading with COT SPONTANEOUS if
+   * transmitOnFreeze is set
+   * @throws std::invalid_argument if the point is no server-sided counter
+   */
+  void freeze(bool reset);
+
+  /// @brief test if a freeze transmits the frozen reading (D4)
+  bool isTransmitOnFreeze() const;
+
+  /**
+   * @brief transmit the frozen reading spontaneously after every freeze,
+   * local or by command (101 7.4.8 modes A and D)
+   * @throws std::invalid_argument if the point is no server-sided counter
+   */
+  void setTransmitOnFreeze(bool value);
 
   /**
    * @brief select if the point is transmitted with time tag by default

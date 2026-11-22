@@ -835,6 +835,7 @@
     "__str__": "callable:4b7758c20338cd49",
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
     "command_mode": "property:60c9505f9c8f71a6",
+    "freeze": "callable:aee421dacdf84b7d",
     "groups": "property:834649fa7fd0e052",
     "info": "property:d7171e62551341ec",
     "interrogation_enabled": "property:123041728879f6ff",
@@ -855,6 +856,7 @@
     "timer_ms": "property:e5de340596d08bd7",
     "timestamped": "property:60342b0bee15e70c",
     "transmit": "callable:aa13ab22db1b9c10",
+    "transmit_on_freeze": "property:81e8b32ae993ec10",
     "type": "property:dbd32e882a34fb8e",
     "value": "property:114205d2f74959f1"
   },

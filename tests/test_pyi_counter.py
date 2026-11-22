@@ -1,5 +1,6 @@
-"""Counter interrogation with groups, freeze and reset (ticket D3 of the v3 plan)."""
+"""Counter interrogation with groups, freeze and reset (tickets D3 and D4 of the v3 plan)."""
 
+import datetime
 import threading
 import time
 import unittest
@@ -26,10 +27,36 @@ class CounterPropertiesTest(unittest.TestCase):
     def test_frozen_value_none_until_frozen(self):
         self.assertIsNone(c104.BinaryCounterInfo(5).frozen_value)
 
+    def test_local_freeze_and_option_validation(self):
+        server = c104.Server(ip="127.0.0.1", port=25209)
+        station = server.add_station(common_address=1)
+        counter = station.add_point(io_address=1, info=c104.BinaryCounterInfo(7))
+        self.assertFalse(counter.transmit_on_freeze)
+        counter.transmit_on_freeze = True
+        self.assertTrue(counter.transmit_on_freeze)
+        counter.freeze()  # no connection: nothing to send, no error
+        self.assertEqual(counter.info.frozen_value, 7)
+        counter.freeze(reset=True)
+        self.assertEqual(counter.value, 0)
+        single = station.add_point(io_address=2, info=c104.SingleInfo(True))
+        with self.assertRaises(ValueError):
+            single.freeze()
+        with self.assertRaises(ValueError):
+            single.transmit_on_freeze = True
+
+        client = c104.Client()
+        connection = client.add_connection(ip="127.0.0.1", port=25209, init=c104.Init.NONE)
+        cl_counter = connection.add_station(common_address=1).add_point(io_address=1, info=c104.BinaryCounterInfo(0))
+        with self.assertRaises(ValueError):
+            cl_counter.freeze()
+        with self.assertRaises(ValueError):
+            cl_counter.transmit_on_freeze = True
+
 
 class CounterLoopbackTest(unittest.TestCase):
     def setUp(self):
         self.received = []
+        self.recorded = {}
         self.lock = threading.Lock()
         for port in range(25201, 25209):
             self.server = c104.Server(ip="127.0.0.1", port=port, tick_rate_ms=100)
@@ -65,6 +92,7 @@ class CounterLoopbackTest(unittest.TestCase):
         def record(point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage) -> c104.ResponseState:
             with self.lock:
                 self.received.append((index, point.station.common_address, point.io_address, message.cot, point.value))
+                self.recorded[(index, point.station.common_address, point.io_address)] = point.info.recorded_at
             return c104.ResponseState.SUCCESS
 
         return record
@@ -128,6 +156,60 @@ class CounterLoopbackTest(unittest.TestCase):
     def test_global_read(self):
         self.assertTrue(self.connections[0].counter_interrogation(common_address=0xFFFF))
         self.assertEqual(len(self.take()), 4)
+
+    # ---- D4: operating modes of IEC 60870-5-101 7.4.8
+
+    def spontaneous(self, value):
+        return [(index, 5, 1, c104.Cot.SPONTANEOUS, value) for index in (0, 1)]
+
+    def test_mode_a_local_freeze_spontaneous(self):
+        point = self.sv_points[(5, 1)]
+        point.timestamped = True
+        point.info = c104.BinaryCounterInfo(
+            501, recorded_at=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+        )
+        point.transmit_on_freeze = True
+        before = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)
+        point.freeze(reset=True)
+        self.assertTrue(wait_for(lambda: len(self.received) >= 2, 3.0))
+        self.assertEqual(self.take(), self.spontaneous(501))
+        # the time tag is the time of the freeze, not the running value's recorded_at
+        for index in (0, 1):
+            self.assertGreaterEqual(self.recorded[(index, 5, 1)].value, before)
+        self.assertEqual(point.value, 0)
+
+    def test_mode_b_local_freeze_read(self):
+        point = self.sv_points[(5, 1)]
+        point.freeze()
+        point.value = 600
+        self.assertEqual(self.take(), [])
+        self.assertTrue(self.connections[0].counter_interrogation(common_address=5, qualifier=c104.Rqt.GROUP_1))
+        self.assertEqual(self.take(), [(0, 5, 1, c104.Cot.REQUESTED_BY_GROUP_1_COUNTER, 501)])
+
+    def test_mode_c_command_freeze_read(self):
+        self.server.counter_freeze_enabled = True
+        self.assertTrue(
+            self.connections[0].counter_interrogation(
+                common_address=5, qualifier=c104.Rqt.GROUP_1, freeze=c104.Frz.FREEZE_WITHOUT_RESET
+            )
+        )
+        self.sv_points[(5, 1)].value = 600
+        self.assertEqual(self.take(), [])
+        self.assertTrue(self.connections[1].counter_interrogation(common_address=5, qualifier=c104.Rqt.GROUP_1))
+        self.assertEqual(self.take(), [(1, 5, 1, c104.Cot.REQUESTED_BY_GROUP_1_COUNTER, 501)])
+
+    def test_mode_d_command_freeze_spontaneous(self):
+        self.server.counter_freeze_enabled = True
+        self.sv_points[(5, 1)].transmit_on_freeze = True
+        self.assertTrue(
+            self.connections[0].counter_interrogation(common_address=5, freeze=c104.Frz.FREEZE_WITH_RESET)
+        )
+        self.assertTrue(wait_for(lambda: len(self.received) >= 2, 3.0))
+        # only the point with transmit_on_freeze, to every client
+        self.assertEqual(self.take(), self.spontaneous(501))
+        # a reset alone is no freeze and sends nothing
+        self.assertTrue(self.connections[0].counter_interrogation(common_address=5, freeze=c104.Frz.COUNTER_RESET))
+        self.assertEqual(self.take(), [])
 
 
 if __name__ == "__main__":

@@ -256,6 +256,29 @@ void DataPoint::freezeCounter(const bool reset) {
   counter->freeze(reset);
 }
 
+void DataPoint::freeze(const bool reset) {
+  if (!is_server) {
+    throw std::invalid_argument(
+        "Only server-sided counter points can be frozen locally");
+  }
+  freezeCounter(reset);
+  if (transmitOnFreeze.load()) {
+    // spontaneous, with time tag as selected by timestamped (mode A)
+    transmit(CS101_COT_SPONTANEOUS, 0, std::nullopt, true);
+  }
+}
+
+bool DataPoint::isTransmitOnFreeze() const { return transmitOnFreeze.load(); }
+
+void DataPoint::setTransmitOnFreeze(const bool value) {
+  if (!is_server ||
+      getInfo()->getCategory() != InfoCategory::MONITORING_COUNTER) {
+    throw std::invalid_argument(
+        "transmit_on_freeze is only available for server-sided counter points");
+  }
+  transmitOnFreeze.store(value);
+}
+
 void DataPoint::resetCounter() {
   std::lock_guard<std::mutex> const lock(info_mutex);
   auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(info);

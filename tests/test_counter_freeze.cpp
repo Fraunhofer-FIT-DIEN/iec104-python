@@ -20,7 +20,7 @@
  *
  *
  * @file test_counter_freeze.cpp
- * @brief counter freeze, reset, sequence number and flags (ticket D3)
+ * @brief counter freeze, reset, sequence number and flags (tickets D3, D4)
  *
  * @package iec104-python
  * @namespace tests
@@ -31,6 +31,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <climits>
 #include <memory>
 #include <stdexcept>
@@ -134,4 +135,35 @@ TEST_CASE("D3: freeze state survives Point.info assignment", "[counter][D3]") {
   auto single = station->addPoint(2, Object::SingleInfo::create(true));
   REQUIRE_THROWS_AS(single->freezeCounter(false), std::invalid_argument);
   REQUIRE_THROWS_AS(single->resetCounter(), std::invalid_argument);
+}
+
+TEST_CASE("D4: a frozen reading carries the time of the freeze",
+          "[counter][D4]") {
+  auto info = BinaryCounterInfo::create(5);
+  REQUIRE_FALSE(info->getReported().frozenAt.has_value());
+  const auto before = std::chrono::system_clock::now();
+  info->freeze(false);
+  const auto after = std::chrono::system_clock::now();
+  const auto at = info->getReported().frozenAt;
+  REQUIRE(at.has_value());
+  REQUIRE(at->getTime() >= before);
+  REQUIRE(at->getTime() <= after);
+}
+
+TEST_CASE("D4: local freeze and transmit_on_freeze", "[counter][D4]") {
+  auto server = Server::create("127.0.0.1", 2404);
+  auto station = server->addStation(1);
+  auto counter = station->addPoint(1, BinaryCounterInfo::create(10));
+  REQUIRE_FALSE(counter->isTransmitOnFreeze());
+  counter->setTransmitOnFreeze(true);
+  REQUIRE(counter->isTransmitOnFreeze());
+  // no connection: the transmission is skipped, the freeze happens
+  counter->freeze(true);
+  auto info = std::dynamic_pointer_cast<BinaryCounterInfo>(counter->getInfo());
+  REQUIRE(info->getFrozenValue() == 10);
+  REQUIRE(info->getCounter() == 0);
+
+  auto single = station->addPoint(2, Object::SingleInfo::create(true));
+  REQUIRE_THROWS_AS(single->freeze(false), std::invalid_argument);
+  REQUIRE_THROWS_AS(single->setTransmitOnFreeze(true), std::invalid_argument);
 }
