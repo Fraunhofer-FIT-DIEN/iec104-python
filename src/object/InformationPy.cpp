@@ -34,6 +34,23 @@
 using namespace pybind11::literals;
 
 void init_information(py::module_ &m) {
+  py::enum_<Object::InfoCategory>(
+      m, "InfoCategory",
+      "This enum contains the categories of the information classes.")
+      .value("MONITORING_STATUS", Object::InfoCategory::MONITORING_STATUS,
+             "monitoring direction: states and measured values")
+      .value("MONITORING_COUNTER", Object::InfoCategory::MONITORING_COUNTER,
+             "monitoring direction: integrated totals (counters)")
+      .value("MONITORING_EVENT", Object::InfoCategory::MONITORING_EVENT,
+             "monitoring direction: events of protection equipment")
+      .value("COMMAND", Object::InfoCategory::COMMAND,
+             "control direction: commands")
+      .value("PARAMETER", Object::InfoCategory::PARAMETER,
+             "control direction: parameters")
+      .value("GENERIC", Object::InfoCategory::GENERIC,
+             "information-less types (system commands, end of "
+             "initialization)");
+
   py::class_<Object::Information, std::shared_ptr<Object::Information>>(
       m, "Information",
       "This class represents all specialized kinds of information a specific "
@@ -60,6 +77,9 @@ The setter is available via point.quality=xyz)def")
           py::return_value_policy::copy)
       .def_property_readonly("is_readonly", &Object::Information::isReadonly,
                              "bool: test if the information is read-only")
+      .def_property_readonly("category", &Object::Information::getCategory,
+                             "c104.InfoCategory: category of the information "
+                             "class (read-only)")
       .def("__repr__", &Object::Information::toString);
 
   py::class_<Object::SingleInfo, Object::Information,
@@ -617,7 +637,7 @@ The setter is available via point.value=xyz)def")
       "information point")
       .def(
           py::init(&Object::BinaryCounterInfo::create),
-          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5, quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5 = c104.UInt5(0), quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary counter information
 
@@ -634,10 +654,11 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
 )def",
           "counter"_a, "sequence"_a = LimitedUInt5(0),
-          "quality"_a = Quality::None, "recorded_at"_a = py::none())
+          "quality"_a = BinaryCounterQuality::None,
+          "recorded_at"_a = py::none())
       .def_property_readonly("counter", &Object::BinaryCounterInfo::getCounter,
                              "int: the value (read-only)")
       .def_property_readonly(

@@ -179,6 +179,28 @@ set(c104_SOURCES
     src/object/DateTime.h
     src/object/DateTimeCaster.h
     src/object/Information.h
+    src/object/information/Information.h
+    src/object/information/Command.h
+    src/object/information/Generic.h
+    src/object/information/SingleInfo.h
+    src/object/information/SingleCmd.h
+    src/object/information/DoubleInfo.h
+    src/object/information/DoubleCmd.h
+    src/object/information/StepInfo.h
+    src/object/information/StepCmd.h
+    src/object/information/BinaryInfo.h
+    src/object/information/BinaryCmd.h
+    src/object/information/NormalizedInfo.h
+    src/object/information/NormalizedCmd.h
+    src/object/information/ScaledInfo.h
+    src/object/information/ScaledCmd.h
+    src/object/information/ShortInfo.h
+    src/object/information/ShortCmd.h
+    src/object/information/BinaryCounterInfo.h
+    src/object/information/ProtectionEquipmentEventInfo.h
+    src/object/information/ProtectionEquipmentStartEventsInfo.h
+    src/object/information/ProtectionEquipmentOutputCircuitInfo.h
+    src/object/information/StatusWithChangeDetection.h
     src/object/DataPoint.h
     src/object/Station.h
     src/remote/Helper.h
@@ -202,7 +224,28 @@ set(c104_SOURCES
     src/Client.h
     src/Server.cpp
     src/Server.h
-    src/object/Information.cpp
+    src/object/information/Information.cpp
+    src/object/information/Command.cpp
+    src/object/information/Generic.cpp
+    src/object/information/SingleInfo.cpp
+    src/object/information/SingleCmd.cpp
+    src/object/information/DoubleInfo.cpp
+    src/object/information/DoubleCmd.cpp
+    src/object/information/StepInfo.cpp
+    src/object/information/StepCmd.cpp
+    src/object/information/BinaryInfo.cpp
+    src/object/information/BinaryCmd.cpp
+    src/object/information/NormalizedInfo.cpp
+    src/object/information/NormalizedCmd.cpp
+    src/object/information/ScaledInfo.cpp
+    src/object/information/ScaledCmd.cpp
+    src/object/information/ShortInfo.cpp
+    src/object/information/ShortCmd.cpp
+    src/object/information/BinaryCounterInfo.cpp
+    src/object/information/ProtectionEquipmentEventInfo.cpp
+    src/object/information/ProtectionEquipmentStartEventsInfo.cpp
+    src/object/information/ProtectionEquipmentOutputCircuitInfo.cpp
+    src/object/information/StatusWithChangeDetection.cpp
     src/object/DataPoint.cpp
     src/object/Station.cpp
     src/bindings.h
@@ -262,6 +305,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_security_reaudit.cpp
     tests/test_gil_state.cpp
     tests/test_object_datetime.cpp
+    tests/test_object_information.cpp
     tests/main.cpp)
 
   if(TARGET c104_tests)

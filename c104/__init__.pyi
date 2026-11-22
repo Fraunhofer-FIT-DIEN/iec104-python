@@ -2,7 +2,7 @@ from __future__ import annotations
 import collections.abc
 import datetime
 import typing
-__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
+__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'InfoCategory', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
 class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
@@ -139,7 +139,7 @@ class BinaryCounterInfo(Information):
     """
     This class represents all specific integrated totals of binary counter information point
     """
-    def __init__(self, counter: int, sequence: UInt5, quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, counter: int, sequence: UInt5 = UInt5(0), quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary counter information
 
@@ -156,7 +156,7 @@ class BinaryCounterInfo(Information):
 
         Example
         -------
-        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
     def counter(self) -> int:
@@ -1544,10 +1544,32 @@ class IncomingMessage:
         """
         IEC60870 message type identifier
         """
+class InfoCategory:
+    """
+    This enum contains the categories of the information classes.
+    """
+    COMMAND: typing.ClassVar[InfoCategory]
+    GENERIC: typing.ClassVar[InfoCategory]
+    MONITORING_COUNTER: typing.ClassVar[InfoCategory]
+    MONITORING_EVENT: typing.ClassVar[InfoCategory]
+    MONITORING_STATUS: typing.ClassVar[InfoCategory]
+    PARAMETER: typing.ClassVar[InfoCategory]
+    __members__: typing.ClassVar[dict[str, InfoCategory]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
 class Information:
     """
     This class represents all specialized kinds of information a specific point may have
     """
+    @property
+    def category(self) -> InfoCategory:
+        """
+        category of the information class
+        """
     @property
     def is_readonly(self) -> bool:
         """

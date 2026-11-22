@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- add **c104.InfoCategory** and **Information.category** (MONITORING_STATUS, MONITORING_COUNTER, MONITORING_EVENT, COMMAND, PARAMETER, GENERIC)
 - add clock synchronization supervision **Station.clock_sync_timeout** (IEC 60870-5-104 7.6, default None = not supervised) and **Station.clock_synchronized**: while a supervised server station has not accepted a clock synchronization since the server started, or the last one is older than the timeout, its outgoing time tags are flagged invalid
 - add station time settings **Station.timezone_offset**, **Station.daylight_saving_time**, **Station.auto_time_substituted**, **Station.time_day_of_week** and **Station.time_summer_bit**: outgoing time tags are expressed in the station's timezone (same instant) and encoded with its IEC 60870-5-104 options, incoming time tags are decoded with them; the defaults (UTC, no summer time, no day of week, no SU bit) send the same bytes as v2
 - add the optional argument **date_time** to **Connection.clock_sync(common_address, wait_for_response=True, date_time=None)**; None sends the current time, taken when the command is sent; the time is expressed in the station's timezone, UTC for the global common address
@@ -107,6 +108,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- **BinaryCounterInfo(counter=...)** without explicit quality raised TypeError, because the default quality was a ``c104.Quality`` instead of a ``c104.BinaryCounterQuality``
 - fix received time tags with the summer time bit (SU) set: the wall clock is converted to the correct UTC instant (one hour earlier) instead of being taken as UTC
 - fix a data race between reading and writing ``Server.protocol_parameters`` / ``Connection.protocol_parameters`` from different threads (found by ThreadSanitizer)
 - document on every callback setter which lifecycle methods may be called from within a callback (see the breaking change on **Server.stop()** / **Client.stop()**)

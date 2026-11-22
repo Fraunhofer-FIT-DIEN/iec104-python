@@ -765,7 +765,7 @@ void IncomingMessage::extractInformation() {
           true);
     } break;
     case C_CS_NA_1: {
-      info = std::make_shared<Object::Command>(
+      info = std::make_shared<Object::Generic>(
           decodeTime(stationTime,
                      ClockSynchronizationCommand_getTime(
                          reinterpret_cast<ClockSynchronizationCommand>(io))),
