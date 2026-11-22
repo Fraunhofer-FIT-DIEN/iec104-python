@@ -1377,6 +1377,46 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
   return result;
 }
 
+bool Connection::resetProcess(const std::uint_fast16_t commonAddress,
+                              const CS101_QualifierOfResetProcess qualifier,
+                              const bool wait_for_response) {
+  Module::ScopedGilRelease const scoped("Connection.resetProcess");
+
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
+    return false;
+
+  std::string const cmdId = std::to_string(commonAddress) + "-C_RP_NA_1-0";
+  if (wait_for_response) {
+    prepareCommandSuccess(cmdId);
+  }
+
+  auto io = ResetProcessCommand_create(nullptr, 0,
+                                       static_cast<QualifierOfRPC>(qualifier));
+  if (!io) {
+    if (wait_for_response) {
+      cancelCommandSuccess(cmdId);
+    }
+    return false;
+  }
+
+  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
+  bool const result = CS104_Connection_sendProcessCommandEx(
+      connection, CS101_COT_ACTIVATION, commonAddress,
+      reinterpret_cast<InformationObject>(io));
+  lock.unlock();
+  ResetProcessCommand_destroy(io);
+
+  if (wait_for_response) {
+    if (result) {
+      return awaitCommandSuccess(cmdId);
+    }
+    // result not required anymore, because no message was sent
+    cancelCommandSuccess(cmdId);
+  }
+  return result;
+}
+
 bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
                       const bool wait_for_response) {
   if (!with_time) {

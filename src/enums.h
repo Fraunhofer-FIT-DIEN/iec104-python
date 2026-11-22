@@ -101,6 +101,18 @@ QualifierOfCommand_toString(const CS101_QualifierOfCommand qualifier) {
 }
 
 /**
+ * @brief IEC60870 qualifier of reset process command (101 7.2.6.27)
+ */
+enum class CS101_QualifierOfResetProcess {
+  NOT_USED = IEC60870_QRP_NOT_USED,
+  GENERAL_RESET = IEC60870_QRP_GENERAL_RESET,
+  RESET_PENDING_INFO_WITH_TIME_TAG =
+      IEC60870_QRP_RESET_PENDING_INFO_WITH_TIME_TAG
+  // <3..127> := Reserved for future norm definitions
+  // <128..255> := Reserved for user definitions (private range)
+};
+
+/**
  * @brief IEC60870 cause of initialization reported in end-of-initialization
  * messages by RTU stations
  */

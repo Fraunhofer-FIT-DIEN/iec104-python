@@ -989,6 +989,102 @@ CommandResponseState Server::onClockSync(const std::string _ip,
   return RESPONSE_STATE_FAILURE;
 }
 
+void Server::setOnResetProcessCallback(py::object &callable) {
+  py_onResetProcess.reset(callable);
+}
+
+CommandResponseState
+Server::onResetProcess(std::shared_ptr<Object::Station> station,
+                       const CS101_QualifierOfResetProcess qualifier) {
+  if (py_onResetProcess.is_set()) {
+    DEBUG_PRINT(Debug::Server, "CALLBACK on_reset_process");
+    Module::ScopedGilAcquire const scoped("Server.on_reset_process");
+    // fail closed: a raising handler or an invalid return value rejects the
+    // command, the handler itself stays registered
+    return py_onResetProcess
+        .call(shared_from_this(), std::move(station), qualifier)
+        .value_or(RESPONSE_STATE_FAILURE);
+  }
+  // nothing resets the process without a callback: reject (DEC-13)
+  DEBUG_PRINT(Debug::Server, "on_reset_process] No callback, reject");
+  return RESPONSE_STATE_FAILURE;
+}
+
+void Server::handleResetProcess(IMasterConnection connection, CS101_ASDU asdu,
+                                const std::uint8_t qrp) {
+  const auto commonAddress = CS101_ASDU_getCA(asdu);
+  const bool global = isGlobalCommonAddress(commonAddress);
+
+  // QRP 0 and the reserved/private values 3..255 are refused, the callback
+  // decides about 1 and 2
+  CommandResponseState state = RESPONSE_STATE_FAILURE;
+  if (qrp == IEC60870_QRP_GENERAL_RESET ||
+      qrp == IEC60870_QRP_RESET_PENDING_INFO_WITH_TIME_TAG) {
+    state = onResetProcess(global ? nullptr : getStation(commonAddress),
+                           static_cast<CS101_QualifierOfResetProcess>(qrp));
+  }
+  // ResponseState.NONE: no confirmation and no reset effect
+  if (state == RESPONSE_STATE_NONE) {
+    return;
+  }
+  const bool positive = state == RESPONSE_STATE_SUCCESS;
+
+  const auto connectionId = getConnectionId(connection);
+  CS101_ASDU cp = Remote::cloneAsdu(asdu, appLayerParameters);
+  if (!cp) {
+    return;
+  }
+  CS101_ASDU_setCOT(cp, CS101_COT_ACTIVATION_CON);
+  CS101_ASDU_setNegative(cp, !positive);
+  // one ACT_CON per station for the global common address
+  const bool sent = sendToConnection(connection, connectionId, cp);
+  CS101_ASDU_destroy(cp);
+
+  if (!sent || !positive || qrp != IEC60870_QRP_GENERAL_RESET ||
+      !connectionId.has_value()) {
+    return;
+  }
+
+  // general reset: the station(s) announce it on the next started connection
+  {
+    std::lock_guard<std::mutex> const lock(resetPending_mutex);
+    if (global) {
+      for (const auto &station : getStations()) {
+        resetPendingStations.insert(station->getCommonAddress());
+      }
+    } else {
+      resetPendingStations.insert(commonAddress);
+    }
+  }
+
+  // close the requesting connection on the server thread, after the ACT_CON
+  // left the queue (104 7.1)
+  std::weak_ptr<Server> weakSelf = shared_from_this();
+  const std::uint64_t id = connectionId.value();
+  scheduleTask(
+      [weakSelf, connection, id]() {
+        if (auto self = weakSelf.lock()) {
+          self->closeConnection(connection, id);
+        }
+      },
+      200);
+}
+
+void Server::closeConnection(IMasterConnection connection,
+                             const std::uint64_t connectionId) {
+  // IMasterConnection_close only flags the connection, the CLOSED event
+  // follows on the connection's own thread: safe under connection_mutex
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  auto it = connectionMap.find(connection);
+  if (it == connectionMap.end() || it->second.id != connectionId) {
+    DEBUG_PRINT(Debug::Server, "close_connection] Connection already closed "
+                               "or reused, skip");
+    return;
+  }
+  DEBUG_PRINT(Debug::Server, "close_connection] Close after reset process");
+  IMasterConnection_close(connection);
+}
+
 void Server::setOnUnexpectedMessageCallback(py::object &callable) {
   py_onUnexpectedMessage.reset(callable);
 }
@@ -1213,6 +1309,21 @@ void Server::connectionEventHandler(void *parameter,
     // synchronously: a new peer may receive the same connection object right
     // after this event and must not inherit a selection
     instance->dropConnectionSelections(closedId.value());
+  }
+
+  if (event == CS104_CON_EVENT_ACTIVATED) {
+    // stations reset by a reset process command announce it now (DEC-13)
+    std::set<std::uint_fast16_t> pending;
+    {
+      std::lock_guard<std::mutex> const lock(instance->resetPending_mutex);
+      pending.swap(instance->resetPendingStations);
+    }
+    for (const auto commonAddress : pending) {
+      if (instance->hasStation(commonAddress)) {
+        instance->sendEndOfInitialization(
+            commonAddress, CS101_CauseOfInitialization::REMOTE_RESET);
+      }
+    }
   }
 
   if (debug) {
@@ -2127,6 +2238,28 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         DEBUG_PRINT_CONDITION(debug, Debug::Server,
                               "clock_sync_handler] Missing information");
         responseState = RESPONSE_STATE_FAILURE;
+      }
+    } else if (message->getType() == C_RP_NA_1) {
+      // reset process (101 7.2.6.27, 104 7.1, V3 plan DEC-13)
+      if (message->isTest() || message->isNegative() ||
+          message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
+        responseState = RESPONSE_STATE_NONE;
+        cause = UNKNOWN_COT;
+      } else if (message->getIOA() != 0) {
+        // the information object address of C_RP_NA_1 is 0: the negative
+        // mirror with COT 47 is the single reply (DEC-18)
+        responseState = RESPONSE_STATE_NONE;
+        cause = UNKNOWN_IOA;
+      } else {
+        std::uint8_t qrp = IEC60870_QRP_NOT_USED;
+        if (InformationObject io = CS101_ASDU_getElement(asdu, 0)) {
+          qrp = ResetProcessCommand_getQRP(
+              reinterpret_cast<ResetProcessCommand>(io));
+          InformationObject_destroy(io);
+        }
+        instance->handleResetProcess(connection, asdu, qrp);
+        // answered above
+        responseState = RESPONSE_STATE_NONE;
       }
     } else {
       const auto type = message->getType();

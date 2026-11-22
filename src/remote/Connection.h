@@ -435,6 +435,18 @@ public:
                  std::optional<Object::DateTime> dateTime = std::nullopt);
 
   /**
+   * @brief send reset process command (C_RP_NA_1, V3 plan DEC-13)
+   * @param commonAddress station address
+   * @param qualifier kind of reset
+   * @param wait_for_response blocking or non-blocking, completes on ACT_CON
+   * @return success information
+   */
+  bool resetProcess(std::uint_fast16_t commonAddress,
+                    CS101_QualifierOfResetProcess qualifier =
+                        CS101_QualifierOfResetProcess::GENERAL_RESET,
+                    bool wait_for_response = true);
+
+  /**
    * @brief send test command
    * @param commonAddress station address
    * @param with_time include a timestamp in the test command

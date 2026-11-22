@@ -339,6 +339,15 @@ void init_enums(py::module_ &m) {
       .value("COUNTER_RESET",
              CS101_FreezeOfCounterInterrogation::COUNTER_RESET);
 
+  py::enum_<CS101_QualifierOfResetProcess>(
+      m, "Qrp",
+      "This enum contains all valid IEC60870 qualifier for a reset process "
+      "command.")
+      .value("NOT_USED", CS101_QualifierOfResetProcess::NOT_USED)
+      .value("GENERAL_RESET", CS101_QualifierOfResetProcess::GENERAL_RESET)
+      .value("RESET_PENDING_INFO_WITH_TIME_TAG",
+             CS101_QualifierOfResetProcess::RESET_PENDING_INFO_WITH_TIME_TAG);
+
   py::enum_<CS101_CauseOfInitialization>(
       m, "Coi",
       "This enum contains all valid IEC60870 cause of initialization values.")

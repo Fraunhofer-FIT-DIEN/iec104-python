@@ -240,6 +240,37 @@ Example
           "common_address"_a, "wait_for_response"_a = true,
           "date_time"_a = std::nullopt, py::return_value_policy::copy)
       .def(
+          "reset_process", &Remote::Connection::resetProcess,
+          R"def(reset_process(self: c104.Connection, common_address: int, qualifier: c104.Qrp = c104.Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool
+
+send a reset process command (C_RP_NA_1) to the remote terminal unit (server)
+
+After a positive confirmation of a general reset the server may close the connection and announce the reset with an end
+of initialization (c104.Coi.REMOTE_RESET) on the next connection (IEC 60870-5-104 7.1).
+
+Parameters
+----------
+common_address: int
+    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+qualifier: c104.Qrp
+    kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
+wait_for_response: bool
+    block call until command success or failure response (ACT_CON) received?
+
+Returns
+-------
+bool
+    True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+Example
+-------
+>>> if not my_connection.reset_process(common_address=47):
+>>>     raise ValueError("Cannot send reset process command")
+)def",
+          "common_address"_a,
+          "qualifier"_a = CS101_QualifierOfResetProcess::GENERAL_RESET,
+          "wait_for_response"_a = true, py::return_value_policy::copy)
+      .def(
           "test", &Remote::Connection::test,
           R"def(test(self: c104.Connection, common_address: int, with_time: bool = True, wait_for_response: bool = True) -> bool
 

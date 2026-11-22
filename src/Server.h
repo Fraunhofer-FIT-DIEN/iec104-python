@@ -32,6 +32,8 @@
 #ifndef C104_SERVER_H
 #define C104_SERVER_H
 
+#include <set>
+
 #include "ProtocolParameters.h"
 #include "object/DateTime.h"
 #include "remote/Helper.h"
@@ -389,6 +391,31 @@ public:
    * @throws std::invalid_argument if callable signature does not match
    */
   void setOnUnexpectedMessageCallback(py::object &callable);
+
+  /**
+   * @brief set python callback that will be executed on incoming reset
+   * process commands (V3 plan DEC-13)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnResetProcessCallback(py::object &callable);
+
+  /**
+   * @brief execute the reset process callback
+   * @param station addressed station, nullptr for the global common address
+   * @param qualifier GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
+   * @return the callback's answer, FAILURE without callback or if it raised
+   */
+  CommandResponseState onResetProcess(std::shared_ptr<Object::Station> station,
+                                      CS101_QualifierOfResetProcess qualifier);
+
+  /**
+   * @brief handle a validated reset process command (activation, IOA 0):
+   * confirm it (one ACT_CON per station for the global common address) and,
+   * after a positive general reset, close the requesting connection and
+   * announce the reset with M_EI_NA_1 on the next started connection
+   */
+  void handleResetProcess(IMasterConnection connection, CS101_ASDU asdu,
+                          std::uint8_t qrp);
 
   /**
    * @brief Execute configured callback handlers on receiving unexpected
@@ -935,6 +962,23 @@ private:
       "Server.on_unexpected_message",
       "(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) "
       "-> None"};
+
+  /// @brief python callback function pointer
+  Module::Callback<CommandResponseState> py_onResetProcess{
+      "Server.on_reset_process",
+      "(server: c104.Server, station: c104.Station | None, qualifier: "
+      "c104.Qrp) -> c104.ResponseState"};
+
+  /// @brief MUTEX Lock to access resetPendingStations
+  mutable std::mutex resetPending_mutex;
+
+  /// @brief stations that announce a remote reset (M_EI_NA_1, COI 2) on the
+  /// next started connection (DEC-13)
+  std::set<std::uint_fast16_t> resetPendingStations{};
+
+  /// @brief close a connection unless lib60870 handed it to another peer
+  void closeConnection(IMasterConnection connection,
+                       std::uint64_t connectionId);
 
   /// @brief python callback function pointer
   Module::Callback<bool> py_onConnect{"Server.on_connect",

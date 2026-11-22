@@ -1016,6 +1016,32 @@ class Connection:
         -------
         >>> my_connection.remove_station(common_address=12)
         """
+    def reset_process(self, common_address: int, qualifier: Qrp = Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool:
+        """
+        send a reset process command (C_RP_NA_1) to the remote terminal unit (server)
+
+        After a positive confirmation of a general reset the server may close the connection and announce the reset with an end
+        of initialization (c104.Coi.REMOTE_RESET) on the next connection (IEC 60870-5-104 7.1).
+
+        Parameters
+        ----------
+        common_address: int
+            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+        qualifier: c104.Qrp
+            kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
+        wait_for_response: bool
+            block call until command success or failure response (ACT_CON) received?
+
+        Returns
+        -------
+        bool
+            True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+        Example
+        -------
+        >>> if not my_connection.reset_process(common_address=47):
+        >>>     raise ValueError("Cannot send reset process command")
+        """
     def test(self, common_address: int, with_time: bool = True, wait_for_response: bool = True) -> bool:
         """
         send a test command to the remote terminal unit (server)
@@ -2815,6 +2841,20 @@ class Qoi:
     @property
     def value(self) -> int:
         ...
+class Qrp:
+    """
+    This enum contains all valid IEC60870 qualifier for a reset process command.
+    """
+    GENERAL_RESET: typing.ClassVar[Qrp]
+    NOT_USED: typing.ClassVar[Qrp]
+    RESET_PENDING_INFO_WITH_TIME_TAG: typing.ClassVar[Qrp]
+    __members__: typing.ClassVar[dict[str, Qrp]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
 class Quality:
     """
     This enum contains all quality issue bits to interpret and manipulate measurement quality.
@@ -3169,6 +3209,64 @@ class Server:
         >>>     print("-->| {1} [{0}] | SERVER {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), server.ip, server.port))
         >>>
         >>> my_server.on_receive_raw(callable=sv_on_receive_raw)
+        """
+    def on_reset_process(self, callable: collections.abc.Callable[[Server, Station | None, Qrp], ResponseState]) -> None:
+        """
+        set python callback that will be executed on incoming reset process commands (C_RP_NA_1)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station | None, c104.Qrp], c104.ResponseState]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station | None
+            addressed station, None for the global common address (all stations)
+        qualifier: c104.Qrp
+            GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
+
+        Callable Returns
+        ----------------
+        c104.ResponseState
+            success or failure of the reset process command
+
+        If the callable raises an exception or returns an invalid value, the command is answered with a negative confirmation and the callable stays registered.
+        The exception is passed to **sys.unraisablehook** with the callable as object.
+
+        Without a registered callable every reset process command is answered with a negative confirmation, as are the
+        qualifiers NOT_USED and 3..255. The confirmation goes to the requesting client only (one per station for the global
+        common address). Returning c104.ResponseState.NONE sends no confirmation. A command with an information object address
+        other than 0 is rejected (negative confirmation and COT 47).
+
+        Resetting the application state is the job of the callable. After a positive confirmation of GENERAL_RESET the server
+        closes the requesting connection and sends an end of initialization (c104.Coi.REMOTE_RESET) for the reset station(s)
+        on the next started connection (IEC 60870-5-104 7.1). RESET_PENDING_INFO_WITH_TIME_TAG has no effect besides the
+        callable: messages already queued for transmission are not dropped.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_reset_process(server: c104.Server, station: c104.Station | None, qualifier: c104.Qrp) -> c104.ResponseState:
+        >>>     print("->@| Reset process {0} for {1}".format(qualifier, station))
+        >>>     return c104.ResponseState.SUCCESS
+        >>>
+        >>> my_server.on_reset_process(callable=sv_on_reset_process)
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Server, bytes], None]) -> None:
         """

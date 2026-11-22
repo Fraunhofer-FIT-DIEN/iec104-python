@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- Reset process (C_RP_NA_1, IEC 60870-5-104 7.1): **Connection.reset_process()** with **c104.Qrp** and **Server.on_reset_process**; after a positive confirmation of a general reset the server closes the requesting connection and sends an end of initialization (``c104.Coi.REMOTE_RESET``) for the reset stations on the next started connection
 - **Point.freeze()** freezes a server-sided counter locally and **Point.transmit_on_freeze** sends the frozen reading with cause SPONTANEOUS after every freeze, local or by command (IEC 60870-5-101 7.4.8 modes A and D); the time tag of a frozen reading is the time of the freeze
 - Counter interrogation of counter groups 1..4 (RQT 1..4, COT 38..41, ``Point.groups``) and, behind **Server.counter_freeze_enabled** (default False), freeze, freeze with reset and counter reset (FRZ 1..3, IEC 60870-5-101 7.4.8 mode C); frozen readings carry an incremented sequence number and the CY/CA flags, **BinaryCounterInfo.frozen_value** shows the frozen value
 - **Connection.counter_interrogation()** completes a freeze or reset on ACT_CON and waits for every known station when reading with the global common address
@@ -142,6 +143,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- a reset process command is answered with a confirmation (ACT_CON, negative without **Server.on_reset_process** callback) instead of the "unknown information object address" error of v2
 - Received qualifier of command (QU) and cause of initialization (COI) values without an enum name are kept as integers instead of being cast to an enum (undefined behaviour); the event state of M_EP_TD_1 is encoded with its two bits only
 - An ASDU with a type identification octet above 127 from a peer is rejected before it is read as type enum (undefined behaviour in C++); the select/execute clone keeps the octet unchanged
 - **TransportSecurity.set_version()** checks a ``c104.TlsVersion`` as integer before it becomes a C++ enum value; an unknown value such as ``c104.TlsVersion(8)`` is still rejected with ValueError, without undefined behaviour

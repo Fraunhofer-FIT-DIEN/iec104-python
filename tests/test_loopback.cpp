@@ -1267,3 +1267,83 @@ TEST_CASE("C7: one negative reply per rejected ASDU",
   }
   server->stop();
 }
+
+TEST_CASE("D5: reset process frames without callback",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26216;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->addStation(5);
+  REQUIRE_NOTHROW(server->start());
+
+  RawClient raw;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &RawClient::handler, &raw);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto expectOne = [&](const int cot, const bool negative, const int ca) {
+    REQUIRE(waitUntil([&]() { return raw.count() >= 1; }, 8000));
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 1);
+    REQUIRE(replies[0].cot == cot);
+    REQUIRE(replies[0].negative == negative);
+    REQUIRE(replies[0].ca == ca);
+  };
+  const auto reset = [](const int ioa, const int qrp) {
+    return [ioa, qrp] {
+      return reinterpret_cast<InformationObject>(ResetProcessCommand_create(
+          nullptr, ioa, static_cast<QualifierOfRPC>(qrp)));
+    };
+  };
+
+  SECTION("no callback: negative ACT_CON") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, reset(0, 1));
+    expectOne(CS101_COT_ACTIVATION_CON, true, 5);
+  }
+  SECTION("global common address: one negative ACT_CON per station") {
+    server->addStation(6);
+    sendRaw(con, CS101_COT_ACTIVATION, IEC60870_GLOBAL_COMMON_ADDRESS,
+            reset(0, 1));
+    REQUIRE(waitUntil([&]() { return raw.count() >= 2; }, 8000));
+    auto replies = raw.take();
+    REQUIRE(replies.size() == 2);
+    for (const auto &reply : replies) {
+      REQUIRE(reply.cot == CS101_COT_ACTIVATION_CON);
+      REQUIRE(reply.negative);
+    }
+  }
+  SECTION("qualifier NOT_USED: negative ACT_CON") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, reset(0, 0));
+    expectOne(CS101_COT_ACTIVATION_CON, true, 5);
+  }
+  SECTION("information object address other than 0") {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, reset(7, 1));
+    expectOne(CS101_COT_UNKNOWN_IOA, true, 5);
+  }
+  SECTION("unknown common address") {
+    sendRaw(con, CS101_COT_ACTIVATION, 9, reset(0, 1));
+    expectOne(CS101_COT_UNKNOWN_CA, true, 9);
+  }
+  SECTION("cause other than activation") {
+    sendRaw(con, CS101_COT_DEACTIVATION, 5, reset(0, 1));
+    expectOne(CS101_COT_UNKNOWN_COT, true, 5);
+  }
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

@@ -452,6 +452,67 @@ Example
 )def",
           "callable"_a)
       .def(
+          "on_reset_process", &Server::setOnResetProcessCallback,
+          R"def(on_reset_process(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station | None, c104.Qrp], c104.ResponseState]) -> None
+
+set python callback that will be executed on incoming reset process commands (C_RP_NA_1)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station | None, c104.Qrp], c104.ResponseState]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station | None
+    addressed station, None for the global common address (all stations)
+qualifier: c104.Qrp
+    GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
+
+Callable Returns
+----------------
+c104.ResponseState
+    success or failure of the reset process command
+
+If the callable raises an exception or returns an invalid value, the command is answered with a negative confirmation and the callable stays registered.
+The exception is passed to **sys.unraisablehook** with the callable as object.
+
+Without a registered callable every reset process command is answered with a negative confirmation, as are the
+qualifiers NOT_USED and 3..255. The confirmation goes to the requesting client only (one per station for the global
+common address). Returning c104.ResponseState.NONE sends no confirmation. A command with an information object address
+other than 0 is rejected (negative confirmation and COT 47).
+
+Resetting the application state is the job of the callable. After a positive confirmation of GENERAL_RESET the server
+closes the requesting connection and sends an end of initialization (c104.Coi.REMOTE_RESET) for the reset station(s)
+on the next started connection (IEC 60870-5-104 7.1). RESET_PENDING_INFO_WITH_TIME_TAG has no effect besides the
+callable: messages already queued for transmission are not dropped.
+
+The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+Example
+-------
+>>> def sv_on_reset_process(server: c104.Server, station: c104.Station | None, qualifier: c104.Qrp) -> c104.ResponseState:
+>>>     print("->@| Reset process {0} for {1}".format(qualifier, station))
+>>>     return c104.ResponseState.SUCCESS
+>>>
+>>> my_server.on_reset_process(callable=sv_on_reset_process)
+)def",
+          "callable"_a)
+      .def(
           "on_unexpected_message", &Server::setOnUnexpectedMessageCallback,
           R"def(on_unexpected_message(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.IncomingMessage, c104.Umc], None]) -> None
 
