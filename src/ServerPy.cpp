@@ -101,6 +101,25 @@ Example
           "bool: bitstring commands (C_BO) get an activation termination, "
           "default False")
       .def_property(
+          "max_command_delay", &Server::getMaxCommandDelay,
+          &Server::setMaxCommandDelay,
+          "datetime.timedelta | None: maximum allowed delay of time-tagged "
+          "commands (C_SC_TA_1 .. C_BO_TA_1), default None = no check as "
+          "before c104 3.0. A command whose time tag is older than the server "
+          "clock minus this value, lies further in the future than this value, "
+          "or is flagged invalid (IV) is dropped without any answer (IEC "
+          "60870-5-104 clause 8): no confirmation, no selection is created or "
+          "consumed, on_receive is not called, only on_late_command is "
+          "notified. Clock synchronization commands are not checked. Must be "
+          "positive.")
+      .def_property(
+          "require_command_time_tag", &Server::isRequireCommandTimeTag,
+          &Server::setRequireCommandTimeTag,
+          "bool: refuse commands without time tag (C_SC_NA_1 .. C_BO_NA_1) "
+          "with a negative mirror, cause UNKNOWN_TYPE_ID (44), default False. "
+          "IEC 60870-5-104 9.5: towards a station either the commands without "
+          "or with time tag are used, not both.")
+      .def_property(
           "auto_end_of_initialization", &Server::isAutoEndOfInitialization,
           &Server::setAutoEndOfInitialization,
           "bool: every station sends an end of initialization (M_EI_NA_1, "
@@ -542,6 +561,58 @@ Example
 >>>     return c104.ResponseState.SUCCESS
 >>>
 >>> my_server.on_reset_process(callable=sv_on_reset_process)
+)def",
+          "callable"_a)
+      .def(
+          "on_late_command", &Server::setOnLateCommandCallback,
+          R"def(on_late_command(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.IncomingMessage, datetime.timedelta], None]) -> None
+
+set python callback that will be executed when a time-tagged command (C_SC_TA_1 .. C_BO_TA_1) is dropped because its time tag lies outside **Server.max_command_delay** (IEC 60870-5-104 clause 8)
+
+The command is never executed and no protocol answer is sent; this callback is the only trace of it.
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.IncomingMessage, datetime.timedelta], None]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+message: c104.IncomingMessage
+    the dropped command
+delay: datetime.timedelta
+    server clock minus the time tag of the command; negative if the time tag lies in the future
+
+Callable Returns
+----------------
+None
+
+The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
+of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message and on_late_command combined), further
+notifications are dropped and a warning is printed to stderr at most every 10 seconds.
+
+Example
+-------
+>>> def sv_on_late_command(server: c104.Server, message: c104.IncomingMessage, delay: datetime.timedelta) -> None:
+>>>     print("->!| late command {0} at IOA {1}, delay {2}".format(message.type, message.io_address, delay))
+>>>
+>>> my_server.on_late_command(callable=sv_on_late_command)
 )def",
           "callable"_a)
       .def(

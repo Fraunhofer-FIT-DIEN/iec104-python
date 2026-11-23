@@ -1152,6 +1152,78 @@ void Server::setBitstringActivationTermination(const bool value) {
   bitstringActivationTermination.store(value);
 }
 
+std::optional<std::chrono::milliseconds> Server::getMaxCommandDelay() const {
+  const auto value = maxCommandDelay_ms.load();
+  if (value < 0) {
+    return std::nullopt;
+  }
+  return std::chrono::milliseconds(value);
+}
+
+void Server::setMaxCommandDelay(
+    const std::optional<std::chrono::milliseconds> value) {
+  if (!value.has_value()) {
+    maxCommandDelay_ms.store(-1);
+    return;
+  }
+  if (value->count() <= 0) {
+    throw std::invalid_argument("max_command_delay must be positive");
+  }
+  maxCommandDelay_ms.store(value->count());
+}
+
+bool Server::isRequireCommandTimeTag() const {
+  return requireCommandTimeTag.load();
+}
+
+void Server::setRequireCommandTimeTag(const bool value) {
+  requireCommandTimeTag.store(value);
+}
+
+void Server::setOnLateCommandCallback(py::object &callable) {
+  py_onLateCommand.reset(callable);
+}
+
+bool Server::dropLateCommand(
+    const std::shared_ptr<Remote::Message::IncomingMessage> &message) {
+  const auto limit = maxCommandDelay_ms.load();
+  if (limit < 0) {
+    return false;
+  }
+  const auto info = message->getInfo();
+  const auto tag = info ? info->getRecordedAtDateTime() : std::nullopt;
+  if (!tag.has_value()) {
+    return false; // no time tag: not a command of type 58..64
+  }
+  const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now() - tag->getTime());
+  // an invalid time tag (IV) cannot prove the age of the command: fail closed
+  if (!tag->isInvalid() && delay.count() <= limit && -delay.count() <= limit) {
+    return false;
+  }
+
+  DEBUG_PRINT(Debug::Server,
+              "asdu_handler] Drop late command " +
+                  std::string(TypeID_toString(message->getType())) +
+                  " | delay " + std::to_string(delay.count()) + " ms");
+  if (py_onLateCommand.is_set()) {
+    auto token = acquireNotificationToken("on_late_command");
+    if (!token) {
+      return true;
+    }
+    std::weak_ptr<Server> weakSelf = shared_from_this();
+    scheduleTask([weakSelf, message = message->snapshot(), delay, token]() {
+      auto self = weakSelf.lock();
+      if (!self)
+        return;
+      DEBUG_PRINT(Debug::Server, "CALLBACK on_late_command");
+      Module::ScopedGilAcquire const scoped("Server.on_late_command");
+      self->py_onLateCommand.call(self, message, delay);
+    });
+  }
+  return true;
+}
+
 bool Server::isAutoEndOfInitialization() const {
   return autoEndOfInitialization.load();
 }
@@ -2392,7 +2464,16 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         // a DEACTIVATION may only cancel the requester's own
         // selection and never executes a command
         const auto cot = message->getCauseOfTransmission();
-        if (message->isTest() || message->isNegative()) {
+        if (type <= C_BO_NA_1 && instance->requireCommandTimeTag.load()) {
+          // only the commands with time tag are used towards this station
+          // (104 9.5): negative mirror, COT 44
+          responseState = RESPONSE_STATE_NONE;
+          cause = UNKNOWN_TYPE_ID;
+        } else if (type >= C_SC_TA_1 && instance->dropLateCommand(message)) {
+          // a late command gets no answer at all and is never executed (104
+          // clause 8): no confirmation, no mirror, no selection touched
+          responseState = RESPONSE_STATE_NONE;
+        } else if (message->isTest() || message->isNegative()) {
           // fail closed: a flagged command carries no executable request.
           // Commands in test mode are not supported and a negative (P/N)
           // activation is not a request, so neither may reach select(),

@@ -473,6 +473,28 @@ public:
   /// @brief send ACT_TERM for bitstring commands (optional)
   void setBitstringActivationTermination(bool value);
 
+  /// @brief maximum delay of time-tagged commands, std::nullopt: no check
+  std::optional<std::chrono::milliseconds> getMaxCommandDelay() const;
+
+  /**
+   * @brief drop time-tagged commands outside this window silently (104
+   * clause 8, V3 plan D9)
+   * @throws std::invalid_argument if the value is not positive
+   */
+  void setMaxCommandDelay(std::optional<std::chrono::milliseconds> value);
+
+  /// @brief test if commands without time tag are refused
+  bool isRequireCommandTimeTag() const;
+
+  /// @brief refuse commands without time tag, 45..51 (104 9.5)
+  void setRequireCommandTimeTag(bool value);
+
+  /**
+   * @brief set python callback for dropped late commands
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnLateCommandCallback(py::object &callable);
+
   /// @brief test if the server announces its start with M_EI_NA_1
   bool isAutoEndOfInitialization() const;
 
@@ -935,6 +957,19 @@ private:
   /// @brief ACT_TERM for bitstring commands (DEC-11)
   std::atomic_bool bitstringActivationTermination{false};
 
+  /// @brief maximum command delay in ms, negative: no check (D9)
+  std::atomic<std::int64_t> maxCommandDelay_ms{-1};
+
+  /// @brief refuse commands without time tag (D9)
+  std::atomic_bool requireCommandTimeTag{false};
+
+  /**
+   * @brief drop a time-tagged command outside max_command_delay (D9)
+   * @return true if the command is late: it must not be answered or executed
+   */
+  bool dropLateCommand(
+      const std::shared_ptr<Remote::Message::IncomingMessage> &message);
+
   /// @brief announce the start with M_EI_NA_1 (DEC-12)
   std::atomic_bool autoEndOfInitialization{true};
 
@@ -1003,6 +1038,11 @@ private:
       "Server.on_send_raw", "(server: c104.Server, data: bytes) -> None"};
 
   /// @brief python callback function pointer
+  Module::Callback<void> py_onLateCommand{"Server.on_late_command",
+                                          "(server: c104.Server, message: "
+                                          "c104.IncomingMessage, delay: "
+                                          "datetime.timedelta) -> None"};
+
   Module::Callback<CommandResponseState> py_onClockSync{
       "Server.on_clock_sync", "(server: c104.Server, ip: str, date_time: "
                               "c104.DateTime) -> c104.ResponseState"};

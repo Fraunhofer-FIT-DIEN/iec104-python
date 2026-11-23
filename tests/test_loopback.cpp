@@ -1711,3 +1711,115 @@ TEST_CASE("D8: client re-initializes on end of initialization",
   REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(server->stop());
 }
+
+namespace {
+InformationObject timedSingleCommand(const int ioa, const bool select,
+                                     const std::int64_t offsetMs,
+                                     const bool invalid = false) {
+  sCP56Time2a time{};
+  CP56Time2a_setFromMsTimestamp(&time,
+                                static_cast<uint64_t>(nowMs() + offsetMs));
+  CP56Time2a_setInvalid(&time, invalid);
+  return reinterpret_cast<InformationObject>(
+      SingleCommandWithCP56Time2a_create(nullptr, ioa, true, select, 0, &time));
+}
+} // namespace
+
+TEST_CASE("D9: maximum delay of time-tagged commands",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26221;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  auto station = server->addStation(5);
+  station->addPoint(1, C_SC_TA_1);
+  auto sbo = station->addPoint(2, C_SC_TA_1);
+  sbo->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(3, C_SC_NA_1);
+  REQUIRE_FALSE(server->getMaxCommandDelay().has_value());
+  REQUIRE_THROWS_AS(server->setMaxCommandDelay(std::chrono::milliseconds(0)),
+                    std::invalid_argument);
+  server->setMaxCommandDelay(std::chrono::milliseconds(2000));
+  REQUIRE(server->getMaxCommandDelay() == std::chrono::milliseconds(2000));
+  REQUIRE_NOTHROW(server->start());
+
+  TermLog log;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &TermLog::handler, &log);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto send = [&](const std::function<InformationObject()> &make) {
+    sendRaw(con, CS101_COT_ACTIVATION, 5, make);
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    return log.settle();
+  };
+  const auto confirmedPositive = [](const std::vector<TermFrame> &frames) {
+    return !frames.empty() && frames.front().cot == CS101_COT_ACTIVATION_CON &&
+           !frames.front().negative;
+  };
+
+  // inside the window: answered and executed
+  REQUIRE(
+      confirmedPositive(send([] { return timedSingleCommand(1, false, 0); })));
+  REQUIRE(confirmedPositive(
+      send([] { return timedSingleCommand(1, false, -1500); })));
+  // too old, too far in the future, invalid time tag: no frame at all
+  REQUIRE(send([] { return timedSingleCommand(1, false, -10000); }).empty());
+  REQUIRE(send([] { return timedSingleCommand(1, false, 10000); }).empty());
+  REQUIRE(send([] { return timedSingleCommand(1, false, 0, true); }).empty());
+
+  // select and execute are checked each: a late SELECT creates no selection,
+  // a late EXECUTE consumes none
+  REQUIRE(send([] { return timedSingleCommand(2, true, -10000); }).empty());
+  {
+    auto frames = send([] { return timedSingleCommand(2, false, 0); });
+    REQUIRE(frames.size() == 1);
+    REQUIRE(frames[0].cot == CS101_COT_ACTIVATION_CON);
+    REQUIRE(frames[0].negative); // nothing selected
+  }
+  REQUIRE(
+      confirmedPositive(send([] { return timedSingleCommand(2, true, 0); })));
+  REQUIRE(send([] { return timedSingleCommand(2, false, -10000); }).empty());
+  REQUIRE(
+      confirmedPositive(send([] { return timedSingleCommand(2, false, 0); })));
+
+  // a DEACTIVATION is a command too
+  sendRaw(con, CS101_COT_DEACTIVATION, 5,
+          [] { return timedSingleCommand(2, false, -10000); });
+  REQUIRE(log.settle().empty());
+
+  // option off: as before c104 3.0
+  server->setMaxCommandDelay(std::nullopt);
+  REQUIRE(confirmedPositive(
+      send([] { return timedSingleCommand(1, false, -10000); })));
+
+  // commands without time tag: accepted unless required
+  REQUIRE(confirmedPositive(send([] { return singleCommand(3); })));
+  REQUIRE_FALSE(server->isRequireCommandTimeTag());
+  server->setRequireCommandTimeTag(true);
+  {
+    auto frames = send([] { return singleCommand(3); });
+    REQUIRE(frames.size() == 1);
+    REQUIRE(frames[0].cot == CS101_COT_UNKNOWN_TYPE_ID);
+    REQUIRE(frames[0].negative);
+  }
+  REQUIRE(
+      confirmedPositive(send([] { return timedSingleCommand(1, false, 0); })));
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

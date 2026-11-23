@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Server.max_command_delay** (``datetime.timedelta | None``, default None) drops time-tagged commands (C_SC_TA_1 .. C_BO_TA_1) whose time tag lies outside the window or is flagged invalid without any answer, as IEC 60870-5-104 clause 8 requires; **Server.on_late_command** reports them; **Server.require_command_time_tag** refuses commands without time tag (COT 44, IEC 60870-5-104 9.5); clock synchronization is not checked
 - **Server.auto_end_of_initialization** and **Connection.reinit_on_end_of_initialization** control the end of initialization handling (M_EI_NA_1), see Breaking changes
 - **Point.cancel_selection()** cancels the selection of a client command point in select-and-execute mode (DEACTIVATION, waits for DEACTIVATION_CON, IEC 60870-5-101 7.4.7)
 - **Server.send_activation_termination**, **Server.setpoint_activation_termination**, **Server.bitstring_activation_termination** select which executed commands get an activation termination; **Connection.await_activation_termination** (default False as in v2), **await_setpoint_termination** and **await_bitstring_termination** select which commands wait for it
