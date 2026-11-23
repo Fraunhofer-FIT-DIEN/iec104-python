@@ -145,6 +145,34 @@ public:
   /// @brief bitstring commands wait for ACT_TERM (direct mode only)
   void setAwaitBitstringTermination(bool value);
 
+  /// @brief test if an end of initialization re-runs the initialization
+  bool isReinitOnEndOfInitialization() const;
+
+  /**
+   * @brief re-run the configured initialization when the server reports the
+   * end of its initialization (M_EI_NA_1, 101 7.4.5, DEC-12)
+   */
+  void setReinitOnEndOfInitialization(bool value);
+
+  /**
+   * @brief handle a received end of initialization (M_EI_NA_1): invoke the
+   * client callback, then request a re-initialization
+   * @param station reporting station
+   * @param coi raw cause of initialization
+   */
+  void handleEndOfInitialization(std::shared_ptr<Object::Station> station,
+                                 std::uint_fast8_t coi);
+
+  /**
+   * @brief schedule a re-run of the configured initialization procedure
+   * (DEC-12)
+   * @details only for started connections with an initialization procedure
+   * that sends commands; shares the claim of the initial run, so a burst of
+   * requests queues at most one initialization
+   * @return true if a re-initialization was scheduled
+   */
+  bool requestReinitialization();
+
   /**
    * @brief getter for client
    * @return shared pointer to the owning client instance, optional
@@ -639,6 +667,9 @@ private:
   /// @brief direct commands wait for ACT_TERM (DEC-11, default as v2)
   std::atomic_bool awaitActivationTermination{false};
 
+  /// @brief M_EI_NA_1 re-runs the initialization (DEC-12)
+  std::atomic_bool reinitOnEndOfInitialization{true};
+
   /// @brief set-point commands wait for ACT_TERM (DEC-11)
   std::atomic_bool awaitSetpointTermination{true};
 
@@ -830,8 +861,11 @@ private:
    * generation is unmuted afterwards even if a step failed
    * @param claim token returned by beginInit() when the task was scheduled
    * @param procedure initialization procedure to run
+   * @param reinit a re-initialization of a started connection (DEC-12): the
+   * state is left untouched, a mute set meanwhile by the user stays
    */
-  void runInit(std::uint_fast64_t claim, ConnectionInit procedure);
+  void runInit(std::uint_fast64_t claim, ConnectionInit procedure,
+               bool reinit = false);
 
 public:
   /**

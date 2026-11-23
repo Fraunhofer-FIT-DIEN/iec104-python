@@ -50,6 +50,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -969,6 +970,7 @@ TEST_CASE("B4: clock sync confirmation carries the clock before the sync",
   const uint_fast16_t port = 26212;
 
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   auto plusOne = server->addStation(5);
   plusOne->setTimeZoneOffset(std::chrono::hours(1));
   server->addStation(6); // UTC
@@ -1092,6 +1094,7 @@ TEST_CASE("C5: forbidden double and step command states are refused",
   const uint_fast16_t port = 26214;
 
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   auto station = server->addStation(5);
   auto doublePoint = station->addPoint(10, C_DC_NA_1);
   auto stepPoint = station->addPoint(11, C_RC_NA_1);
@@ -1179,6 +1182,7 @@ TEST_CASE("C7: one negative reply per rejected ASDU",
   const uint_fast16_t port = 26215;
 
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   auto station = server->addStation(5);
   station->addPoint(10, C_DC_NA_1);
   station->addPoint(11, C_SC_NA_1);
@@ -1275,6 +1279,7 @@ TEST_CASE("D5: reset process frames without callback",
   const uint_fast16_t port = 26216;
 
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   server->addStation(5);
   REQUIRE_NOTHROW(server->start());
 
@@ -1402,6 +1407,7 @@ TEST_CASE("D6: activation termination of executed commands",
   const uint_fast16_t port = 26217;
 
   auto server = Server::create("127.0.0.1", port, 50, 1000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   auto station = server->addStation(5);
   station->addPoint(11, C_SC_NA_1);            // direct
   auto sbo = station->addPoint(12, C_SC_NA_1); // select and execute
@@ -1573,5 +1579,135 @@ TEST_CASE("D7: client-side selection cancel", "[loopback][client][command]") {
 
   REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(other->stop());
+  REQUIRE_NOTHROW(server->stop());
+}
+
+TEST_CASE("D8: server announces its start once per station",
+          "[loopback][server][init]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26219;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->addStation(5);
+  server->addStation(6);
+  REQUIRE(server->isAutoEndOfInitialization());
+
+  struct Peer {
+    RawClient raw;
+    CS104_Connection con = nullptr;
+  };
+  const auto connect = [&](Peer &peer) {
+    peer.con = CS104_Connection_create("127.0.0.1", port);
+    CS104_Connection_setASDUReceivedHandler(peer.con, &RawClient::handler,
+                                            &peer.raw);
+    bool connected = false;
+    {
+      py::gil_scoped_release const release;
+      connected = CS104_Connection_connect(peer.con);
+    }
+    REQUIRE(connected);
+    CS104_Connection_sendStartDT(peer.con);
+  };
+  const auto settle = [](Peer &peer) {
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    return peer.raw.take();
+  };
+  const auto destroy = [](Peer &peer) {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(peer.con);
+  };
+
+  REQUIRE_NOTHROW(server->start());
+
+  // the first started connection: one M_EI_NA_1 per station
+  Peer first;
+  connect(first);
+  REQUIRE(waitUntil([&]() { return first.raw.count() >= 2; }, 8000));
+  auto frames = settle(first);
+  REQUIRE(frames.size() == 2);
+  std::set<int> cas;
+  for (const auto &frame : frames) {
+    REQUIRE(frame.cot == CS101_COT_INITIALIZED);
+    cas.insert(frame.ca);
+  }
+  REQUIRE(cas == std::set<int>{5, 6});
+
+  // a second connection: no announcement
+  Peer second;
+  connect(second);
+  REQUIRE(waitUntil([&]() { return server->getActiveConnectionCount() >= 2; },
+                    8000));
+  REQUIRE(settle(second).empty());
+  destroy(second);
+  destroy(first);
+
+  // a new start announces again; the option off: nothing
+  server->stop();
+  server->setAutoEndOfInitialization(false);
+  REQUIRE_NOTHROW(server->start());
+  Peer third;
+  connect(third);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+  REQUIRE(settle(third).empty());
+  destroy(third);
+
+  server->stop();
+  server->setAutoEndOfInitialization(true);
+  REQUIRE_NOTHROW(server->start());
+  Peer fourth;
+  connect(fourth);
+  REQUIRE(waitUntil([&]() { return fourth.raw.count() >= 2; }, 8000));
+  REQUIRE(settle(fourth).size() == 2);
+  destroy(fourth);
+  server->stop();
+}
+
+TEST_CASE("D8: client re-initializes on end of initialization",
+          "[loopback][client][init]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26220;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto svStation = server->addStation(5);
+  auto svPoint = svStation->addPoint(12, M_SP_NA_1);
+  svPoint->setValue(InfoValue{false});
+  REQUIRE_NOTHROW(server->start());
+
+  auto client = Client::create(50, 3000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_INTERROGATION);
+  auto clPoint = conn->addStation(5)->addPoint(12, M_SP_NA_1);
+  client->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN; }, 8000));
+  REQUIRE(waitUntil([&]() { return !conn->isInitializationPending(); }, 8000));
+
+  const auto valueIs = [&](const bool expected) {
+    auto v = clPoint->getValue();
+    return std::holds_alternative<bool>(v) && std::get<bool>(v) == expected;
+  };
+  REQUIRE(waitUntil([&]() { return valueIs(false); }, 8000));
+
+  // the value changes silently, only a station interrogation reports it
+  svPoint->setValue(InfoValue{true});
+  svStation->sendEndOfInitialization(
+      CS101_CauseOfInitialization::LOCAL_MANUAL_RESET);
+  REQUIRE(waitUntil([&]() { return valueIs(true); }, 8000));
+  REQUIRE(waitUntil([&]() { return !conn->isInitializationPending(); }, 8000));
+  REQUIRE(conn->getState() == OPEN);
+
+  // option off: the callback only
+  conn->setReinitOnEndOfInitialization(false);
+  svPoint->setValue(InfoValue{false});
+  svStation->sendEndOfInitialization(
+      CS101_CauseOfInitialization::LOCAL_MANUAL_RESET);
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  }
+  REQUIRE(valueIs(true));
+
+  REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(server->stop());
 }

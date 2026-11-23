@@ -498,7 +498,7 @@ void Connection::endInit(const std::uint_fast64_t claim) {
 void Connection::cancelInit() { initClaim.store(0); }
 
 void Connection::runInit(const std::uint_fast64_t claim,
-                         const ConnectionInit procedure) {
+                         const ConnectionInit procedure, const bool reinit) {
   if (initClaim.load() != claim) {
     // the connection was closed, reopened or detached while the task waited in
     // the queue: this initialization belongs to a past generation
@@ -557,7 +557,11 @@ void Connection::runInit(const std::uint_fast64_t claim,
   // is usable. Only the mute this initialization owns may be lifted - every
   // close, reopen and detach cancels the claim, so an intact claim proves that
   // the mute below is still this generation's, and the CAS itself neither
-  // resurrects CLOSED nor touches the awaiting states
+  // resurrects CLOSED nor touches the awaiting states. A re-initialization
+  // runs on a started connection and leaves the state alone
+  if (reinit) {
+    return;
+  }
   if (initClaim.load() == claim) {
     ConnectionState prev = OPEN_MUTED;
     if (state.compare_exchange_strong(prev, OPEN)) {
@@ -567,6 +571,66 @@ void Connection::runInit(const std::uint_fast64_t claim,
     DEBUG_PRINT(Debug::Connection,
                 "init] Drop reconciliation of " + getConnectionString());
   }
+}
+
+bool Connection::isReinitOnEndOfInitialization() const {
+  return reinitOnEndOfInitialization.load();
+}
+
+void Connection::setReinitOnEndOfInitialization(const bool value) {
+  reinitOnEndOfInitialization.store(value);
+}
+
+void Connection::handleEndOfInitialization(
+    std::shared_ptr<Object::Station> station, const std::uint_fast8_t coi) {
+  // the callback runs first, the re-initialization is queued behind it
+  if (auto c = getClient()) {
+    c->onEndOfInitialization(std::move(station), coi);
+  }
+  requestReinitialization();
+}
+
+bool Connection::requestReinitialization() {
+  if (!reinitOnEndOfInitialization.load() || !isStarted()) {
+    return false;
+  }
+  ConnectionInit const procedure = init.load();
+  if (procedure != INIT_ALL && procedure != INIT_INTERROGATION &&
+      procedure != INIT_CLOCK_SYNC) {
+    return false;
+  }
+  // the claim of a pending (initial or repeated) initialization absorbs every
+  // further request: a burst of M_EI_NA_1 frames queues one task at most
+  std::uint_fast64_t claim = 0;
+  if (!beginInit(claim)) {
+    DEBUG_PRINT(Debug::Connection,
+                "reinit] Initialization already pending for " +
+                    getConnectionString());
+    return false;
+  }
+  auto c = getClient();
+  if (!c) {
+    endInit(claim);
+    return false;
+  }
+  std::weak_ptr<Connection> weakSelf = shared_from_this();
+  try {
+    c->scheduleTask(
+        [weakSelf, claim, procedure]() {
+          if (auto self = weakSelf.lock()) {
+            self->runInit(claim, procedure, true);
+          }
+        },
+        -1);
+  } catch (const std::exception &e) {
+    endInit(claim);
+    printContainedFailure("reinit", "Cannot schedule re-initialization",
+                          e.what());
+    return false;
+  }
+  DEBUG_PRINT(Debug::Connection,
+              "reinit] Re-initialize " + getConnectionString());
+  return true;
 }
 
 bool Connection::runPendingInitializationForTesting() {
@@ -1850,8 +1914,10 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         // IncomingMessage rejects zero-object ASDUs, guard anyway
         throw std::domain_error("Missing information object");
       }
-      // raw octet: a C++ enum cannot hold every COI value
-      client->onEndOfInitialization(station, EndOfInitialization_getCOI(io));
+      // raw octet: a C++ enum cannot hold every COI value; the callback runs
+      // first, then the configured initialization is repeated (DEC-12)
+      instance->handleEndOfInitialization(station,
+                                          EndOfInitialization_getCOI(io));
       handled = true;
     }
 

@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Server.auto_end_of_initialization** and **Connection.reinit_on_end_of_initialization** control the end of initialization handling (M_EI_NA_1), see Breaking changes
 - **Point.cancel_selection()** cancels the selection of a client command point in select-and-execute mode (DEACTIVATION, waits for DEACTIVATION_CON, IEC 60870-5-101 7.4.7)
 - **Server.send_activation_termination**, **Server.setpoint_activation_termination**, **Server.bitstring_activation_termination** select which executed commands get an activation termination; **Connection.await_activation_termination** (default False as in v2), **await_setpoint_termination** and **await_bitstring_termination** select which commands wait for it
 - Reset process (C_RP_NA_1, IEC 60870-5-104 7.1): **Connection.reset_process()** with **c104.Qrp** and **Server.on_reset_process**; after a positive confirmation of a general reset the server closes the requesting connection and sends an end of initialization (``c104.Coi.REMOTE_RESET``) for the reset stations on the next started connection
@@ -39,6 +40,8 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- a server announces every start: each station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after **Server.start()** (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3); **Server.auto_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
+- a client repeats the initialization of a connection (interrogation and/or clock synchronization, as configured by ``init``) when a station reports the end of its initialization, after **Client.on_station_initialized** was called (IEC 60870-5-101 7.4.5); a burst of end of initialization messages queues one re-initialization at most; **Connection.reinit_on_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - a server sends the activation termination (ACT_TERM) after the positive ACT_CON of executed direct commands too (IEC 60870-5-101 7.4.7), built from the EXECUTE command and after the return information; no ACT_TERM after a negative ACT_CON, a select timeout, a taken-over selection or when **on_receive** returned ``ResponseState.NONE``; **Server.send_activation_termination** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - Counter interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn; a counter that was frozen is transmitted with its frozen reading (counters that are never frozen behave as in v2)
 - Interrogation with the global common address: every station answers with its own ACT_CON, data and ACT_TERM in turn (v2 sent all ACT_CONs first and all ACT_TERMs last); **Connection.interrogation()** with the global common address waits for the ACT_TERM of every known station

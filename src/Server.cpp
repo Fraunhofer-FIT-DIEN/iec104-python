@@ -314,6 +314,9 @@ void Server::start() {
     station->resetClockSynchronization();
   }
 
+  // the first started connection learns about this start (DEC-12)
+  startAnnouncementPending.store(true);
+
   CS104_Slave_setMaxOpenConnections(slave, maxOpenConnections.load());
   CS104_Slave_start(slave);
 
@@ -1149,6 +1152,14 @@ void Server::setBitstringActivationTermination(const bool value) {
   bitstringActivationTermination.store(value);
 }
 
+bool Server::isAutoEndOfInitialization() const {
+  return autoEndOfInitialization.load();
+}
+
+void Server::setAutoEndOfInitialization(const bool value) {
+  autoEndOfInitialization.store(value);
+}
+
 bool Server::terminatesCommand(const IEC60870_5_TypeID type,
                                const bool selectAndExecute) const {
   // 101 7.4.7: C_SC, C_DC, C_RC use ACT_TERM; for C_SE it is optional, C_BO
@@ -1381,16 +1392,52 @@ void Server::connectionEventHandler(void *parameter,
   }
 
   if (event == CS104_CON_EVENT_ACTIVATED) {
-    // stations reset by a reset process command announce it now (DEC-13)
+    // stations reset by a reset process command announce it now (DEC-13),
+    // and on the first started connection after start() every other station
+    // announces the local power on (101 7.4.1, DEC-12)
     std::set<std::uint_fast16_t> pending;
     {
       std::lock_guard<std::mutex> const lock(instance->resetPending_mutex);
       pending.swap(instance->resetPendingStations);
     }
-    for (const auto commonAddress : pending) {
-      if (instance->hasStation(commonAddress)) {
-        instance->sendEndOfInitialization(
-            commonAddress, CS101_CauseOfInitialization::REMOTE_RESET);
+    bool const announceStart =
+        instance->startAnnouncementPending.exchange(false) &&
+        instance->autoEndOfInitialization.load();
+    if (!pending.empty() || announceStart) {
+      // never enqueue here: lib60870 calls this handler with the
+      // connection's stateLock held, and CS104_Slave_enqueueASDU takes the
+      // openConnectionsLock, which the listening thread holds while it waits
+      // for that stateLock (getFreeConnection): a lock order inversion
+      std::weak_ptr<Server> weakSelf = instance->shared_from_this();
+      try {
+        instance->scheduleTask(
+            [weakSelf, pending = std::move(pending), announceStart]() {
+              auto self = weakSelf.lock();
+              if (!self || !self->enabled.load()) {
+                return;
+              }
+              for (const auto commonAddress : pending) {
+                if (self->hasStation(commonAddress)) {
+                  self->sendEndOfInitialization(
+                      commonAddress, CS101_CauseOfInitialization::REMOTE_RESET);
+                }
+              }
+              if (announceStart) {
+                for (const auto &station : self->getStations()) {
+                  const auto commonAddress = station->getCommonAddress();
+                  if (pending.count(commonAddress) == 0) {
+                    self->sendEndOfInitialization(
+                        commonAddress,
+                        CS101_CauseOfInitialization::LOCAL_POWER_ON);
+                  }
+                }
+              }
+            },
+            -1);
+      } catch (const std::exception &e) {
+        std::cerr << "[c104.Server] connection_event_handler] Cannot schedule "
+                     "end of initialization: "
+                  << e.what() << std::endl;
       }
     }
   }

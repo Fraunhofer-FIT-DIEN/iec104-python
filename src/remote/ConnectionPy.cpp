@@ -88,6 +88,18 @@ void init_connection(py::module_ &m) {
           "bool: bitstring commands (C_BO) wait for the activation "
           "termination when await_activation_termination is True, default "
           "False.")
+      .def_property(
+          "reinit_on_end_of_initialization",
+          &Remote::Connection::isReinitOnEndOfInitialization,
+          &Remote::Connection::setReinitOnEndOfInitialization,
+          "bool: repeat the initialization procedure of this connection (init "
+          "parameter: interrogation and/or clock synchronization) when a "
+          "station reports the end of its initialization (M_EI_NA_1), default "
+          "True (IEC 60870-5-101 7.4.5). Client.on_station_initialized is "
+          "called first. Only started connections are re-initialized, and a "
+          "burst of end of initialization messages queues one "
+          "re-initialization at most. False restores the behaviour before "
+          "c104 3.0: the callback only.")
       .def_property("originator_address",
                     &Remote::Connection::getOriginatorAddress,
                     &Remote::Connection::setOriginatorAddress,

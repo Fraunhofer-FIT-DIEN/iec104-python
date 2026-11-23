@@ -1110,6 +1110,14 @@ class Connection:
     def await_setpoint_termination(self, value: bool) -> None:
         ...
     @property
+    def reinit_on_end_of_initialization(self) -> bool:
+        """
+        repeat the initialization procedure of this connection (init parameter: interrogation and/or clock synchronization) when a station reports the end of its initialization (M_EI_NA_1), default True (IEC 60870-5-101 7.4.5). Client.on_station_initialized is called first. Only started connections are re-initialized, and a burst of end of initialization messages queues one re-initialization at most. False restores the behaviour before c104 3.0: the callback only.
+        """
+    @reinit_on_end_of_initialization.setter
+    def reinit_on_end_of_initialization(self, value: bool) -> None:
+        ...
+    @property
     def connected_at(self) -> datetime.datetime | None:
         """
         datetime of last connection opening, if connection is open
@@ -3583,6 +3591,14 @@ class Server:
         """
     @bitstring_activation_termination.setter
     def bitstring_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def auto_end_of_initialization(self) -> bool:
+        """
+        every station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3). Stations announcing a remote reset send REMOTE_RESET instead. False restores the behaviour before c104 3.0: only Station.signal_initialized() sends it.
+        """
+    @auto_end_of_initialization.setter
+    def auto_end_of_initialization(self, value: bool) -> None:
         ...
 class ShortCmd(Information):
     """

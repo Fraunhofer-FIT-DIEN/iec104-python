@@ -1358,3 +1358,78 @@ TEST_CASE("Client setOriginatorAddress races add/remove_connection safely",
   }
   REQUIRE(client->getOriginatorAddress() == 42);
 }
+
+// D8 (DEC-12): an end of initialization repeats the initialization of a
+// started connection through the claim of the initial run, so a burst of
+// M_EI_NA_1 frames queues one task at most. The client thread is not started:
+// tasks stay queued and run on request, without timing dependencies.
+TEST_CASE("D8: end of initialization re-runs the initialization once",
+          "[connection][client][init]") {
+  auto client = Client::create();
+  auto conn = client->addConnection("127.0.0.1", 2404); // INIT_ALL
+  void *key = conn->getCallbackKey();
+  REQUIRE(client->isRunning() == false);
+  REQUIRE(conn->isReinitOnEndOfInitialization());
+
+  // not started: nothing to repeat
+  REQUIRE_FALSE(conn->requestReinitialization());
+
+  // every step fails fast without a socket (see the M13 cases above)
+  const std::string interrogationId =
+      std::to_string(IEC60870_GLOBAL_COMMON_ADDRESS) + "-C_IC_NA_1-0";
+  conn->prepareCommandSuccess(interrogationId, COMMAND_AWAIT_CON_TERM);
+
+  conn->setOpen();
+  Remote::Connection::connectionHandler(key, nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  REQUIRE(conn->isInitializationPending());
+  // the pending initial run absorbs a request
+  REQUIRE_FALSE(conn->requestReinitialization());
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  REQUIRE_FALSE(conn->isInitializationPending());
+
+  // one end of initialization: one queued re-run
+  const std::size_t baseline = client->getPendingTaskCount();
+  REQUIRE(conn->requestReinitialization());
+  REQUIRE(client->getPendingTaskCount() == baseline + 1);
+
+  // a burst: still one
+  for (int i = 0; i < 100; ++i) {
+    REQUIRE_FALSE(conn->requestReinitialization());
+  }
+  REQUIRE(client->getPendingTaskCount() == baseline + 1);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  REQUIRE_FALSE(conn->isInitializationPending());
+
+  // a re-run never lifts a mute the user set meanwhile
+  REQUIRE(conn->requestReinitialization());
+  conn->setMuted(true);
+  REQUIRE(conn->getState() == OPEN_MUTED);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN_MUTED);
+  REQUIRE_FALSE(conn->isInitializationPending());
+  // a stopped connection is not re-initialized
+  REQUIRE_FALSE(conn->requestReinitialization());
+
+  // option off
+  Remote::Connection::connectionHandler(key, nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  conn->setReinitOnEndOfInitialization(false);
+  REQUIRE_FALSE(conn->requestReinitialization());
+  REQUIRE_FALSE(conn->isInitializationPending());
+  conn->cancelCommandSuccess(interrogationId);
+  conn->setClosed();
+
+  // a connection without initialization commands has nothing to repeat
+  auto plain = client->addConnection("127.0.0.1", 2405, INIT_NONE);
+  plain->setOpen();
+  Remote::Connection::connectionHandler(plain->getCallbackKey(), nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  REQUIRE(plain->getState() == OPEN);
+  REQUIRE_FALSE(plain->requestReinitialization());
+  plain->setClosed();
+}

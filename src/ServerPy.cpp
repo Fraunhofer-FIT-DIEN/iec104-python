@@ -100,6 +100,15 @@ Example
           &Server::setBitstringActivationTermination,
           "bool: bitstring commands (C_BO) get an activation termination, "
           "default False")
+      .def_property(
+          "auto_end_of_initialization", &Server::isAutoEndOfInitialization,
+          &Server::setAutoEndOfInitialization,
+          "bool: every station sends an end of initialization (M_EI_NA_1, "
+          "cause LOCAL_POWER_ON) when the first connection is started after "
+          "start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 "
+          "10.3). Stations announcing a remote reset send REMOTE_RESET "
+          "instead. False restores the behaviour before c104 3.0: only "
+          "Station.signal_initialized() sends it.")
       .def_property_readonly("ip", &Server::getIP,
                              "str: ip address the server will accept "
                              "connections on, \"0.0.0.0\" = any (read-only)")

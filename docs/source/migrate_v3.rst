@@ -219,3 +219,22 @@ A client keeps the v2 behaviour: ``Point.transmit()`` of a direct command comple
 command waits for the ACT_TERM. To wait for the ACT_TERM of direct commands too:
 
 >>> connection.await_activation_termination = True
+
+End of initialization
+---------------------
+
+A server now announces every start: when the first connection is started after ``server.start()``, each station sends an
+end of initialization (M_EI_NA_1) with cause ``c104.Coi.LOCAL_POWER_ON`` (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3).
+Stations that announce a remote reset after a reset process command send ``c104.Coi.REMOTE_RESET`` instead. Later
+connections get no announcement; ``station.signal_initialized()`` still sends one on request.
+
+>>> server.auto_end_of_initialization = False  # v2: only station.signal_initialized() sends M_EI_NA_1
+
+A client now repeats the initialization of a connection when a station reports the end of its initialization
+(IEC 60870-5-101 7.4.5): ``client.on_station_initialized`` is called first, then the procedure selected by the
+connection's ``init`` parameter runs again (station interrogation and/or clock synchronization, to the global common
+address). Connections with ``c104.Init.NONE`` or ``c104.Init.MUTED`` and stopped connections are not re-initialized, and
+a burst of end of initialization messages queues one re-initialization at most. A re-initialization does not change the
+connection state.
+
+>>> connection.reinit_on_end_of_initialization = False  # v2: the callback only

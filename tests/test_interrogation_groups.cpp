@@ -143,6 +143,7 @@ TEST_CASE("D2: station and group interrogation",
           "[loopback][server][interrogation][D2]") {
   const uint_fast16_t port = 26216;
   auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
   auto st5 = server->addStation(5);
   auto st6 = server->addStation(6);
 

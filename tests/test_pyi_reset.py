@@ -31,6 +31,7 @@ class ResetProcessLoopbackTest(unittest.TestCase):
         self.lock = threading.Lock()
         for port in range(25220, 25228):
             self.server = c104.Server(ip="127.0.0.1", port=port, tick_rate_ms=100)
+            self.server.auto_end_of_initialization = False  # only the reset announcement (D8)
             self.server.add_station(common_address=5)
             self.server.add_station(common_address=6)
             self.client = c104.Client(tick_rate_ms=100, command_timeout_ms=3000)

@@ -473,6 +473,15 @@ public:
   /// @brief send ACT_TERM for bitstring commands (optional)
   void setBitstringActivationTermination(bool value);
 
+  /// @brief test if the server announces its start with M_EI_NA_1
+  bool isAutoEndOfInitialization() const;
+
+  /**
+   * @brief send M_EI_NA_1 (COI local power on) per station when the first
+   * connection is started after start() (101 7.4.1, 104 10.3, DEC-12)
+   */
+  void setAutoEndOfInitialization(bool value);
+
   /**
    * @brief test if an executed command of this type gets an ACT_TERM
    * @param type command type
@@ -925,6 +934,12 @@ private:
 
   /// @brief ACT_TERM for bitstring commands (DEC-11)
   std::atomic_bool bitstringActivationTermination{false};
+
+  /// @brief announce the start with M_EI_NA_1 (DEC-12)
+  std::atomic_bool autoEndOfInitialization{true};
+
+  /// @brief the first started connection after start() is still to come
+  std::atomic_bool startAnnouncementPending{false};
 
   /// @brief MUTEX Lock to access connectionMap
   mutable Module::GilAwareMutex connection_mutex{"Server::connection_mutex"};
