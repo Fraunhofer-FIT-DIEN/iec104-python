@@ -418,6 +418,12 @@ class BatchTestCase(unittest.TestCase):
         batch = c104.Batch(cause=c104.Cot.SPONTANEOUS, points=pts)
         self.assertTrue(batch.is_sequence)
         self.assertEqual(batch.type, c104.Type.M_SP_NA_1)
+        # one object, or a time-tagged type: SQ = 0 (IEC 60870-5-101 7.3.1)
+        self.assertFalse(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=pts[:1]).is_sequence)
+        tagged = [
+            self.station.add_point(io_address=30 + i, info=c104.SingleInfo(False), timestamped=True) for i in range(2)
+        ]
+        self.assertFalse(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=tagged).is_sequence)
 
     def test_batch_incompatible_points_raises(self):
         other = self.server.add_station(common_address=99)

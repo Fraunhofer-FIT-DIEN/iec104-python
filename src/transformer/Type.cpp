@@ -326,6 +326,28 @@ IEC60870_5_TypeID Transformer::withoutTimeTag(const IEC60870_5_TypeID type) {
   }
 }
 
+bool Transformer::sequenceAllowed(const IEC60870_5_TypeID type) {
+  switch (type) {
+  case M_SP_NA_1:
+  case M_DP_NA_1:
+  case M_ST_NA_1:
+  case M_BO_NA_1:
+  case M_ME_NA_1:
+  case M_ME_NB_1:
+  case M_ME_NC_1:
+  case M_IT_NA_1:
+  case M_PS_NA_1:
+  case M_ME_ND_1:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool Transformer::singleObjectOnly(const IEC60870_5_TypeID type) {
+  return type == M_EP_TE_1 || type == M_EP_TF_1;
+}
+
 bool Transformer::timeTagAllowed(const CS101_CauseOfTransmission cause) {
   if (cause == CS101_COT_PERIODIC || cause == CS101_COT_BACKGROUND_SCAN) {
     return false;

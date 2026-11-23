@@ -45,6 +45,7 @@
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 #include <pybind11/pybind11.h> // GIL footgun: do not create a second interpreter
@@ -1450,7 +1451,7 @@ TEST_CASE("Batch create/add/get/has / sequence / toString",
   REQUIRE(batch->hasPoints() == true);
   REQUIRE(batch->getNumberOfObjects() == 1);
   REQUIRE(batch->getType() == M_ME_NC_1);
-  REQUIRE(batch->isSequence() == true); // single element
+  REQUIRE(batch->isSequence() == false); // single element: SQ = 0 (E1)
 
   batch->addPoint(p2);
   batch->addPoint(p3);
@@ -1565,13 +1566,12 @@ TEST_CASE("Batch isSequence stays sequential after expiry",
     auto p3 = station->addPoint(3, M_ME_NC_1);
     auto b = Batch::create(CS101_COT_SPONTANEOUS);
     b->addPoint(p1);
-    REQUIRE(b->isSequence() == true); // single live element
+    REQUIRE(b->isSequence() == false); // single live element: SQ = 0 (E1)
     batch = b;
   }
   server->removeStation(40);
-  // All pointers expired -> isSequence returns true (the "<2" / all-expired
-  // branches) without crashing.
-  REQUIRE_NOTHROW(batch->isSequence());
+  // All pointers expired -> isSequence returns false without crashing.
+  REQUIRE(batch->isSequence() == false);
 }
 
 TEST_CASE("A2: counter quality flags map to the BCR bits of IEC 60870-5-101",
@@ -1765,5 +1765,46 @@ TEST_CASE("IncomingMessage rejects a type octet above 127 (C4)",
           M_SP_NA_1);
     }
     CS101_ASDU_destroy(asdu);
+  }
+}
+
+TEST_CASE("E1: sequence flag only for the types that define it",
+          "[remote::message::batch]") {
+  auto server = Server::create();
+  auto station = server->addStation(41);
+
+  // single points 1..2: SQ = 1
+  auto sequence = Batch::create(CS101_COT_SPONTANEOUS);
+  sequence->addPoint(station->addPoint(1, M_SP_NA_1));
+  sequence->addPoint(station->addPoint(2, M_SP_NA_1));
+  REQUIRE(sequence->isSequence());
+
+  // the same with time tag: time-tagged types exist only with SQ = 0
+  auto tagged = Batch::create(CS101_COT_SPONTANEOUS);
+  tagged->addPoint(station->addPoint(3, M_SP_TB_1));
+  tagged->addPoint(station->addPoint(4, M_SP_TB_1));
+  REQUIRE(tagged->getType() == M_SP_TB_1);
+  REQUIRE_FALSE(tagged->isSequence());
+
+  // types 39 and 40 carry a single information object
+  for (const auto type : {M_EP_TE_1, M_EP_TF_1}) {
+    auto single = Batch::create(CS101_COT_SPONTANEOUS);
+    const auto base = type == M_EP_TE_1 ? 10 : 20;
+    single->addPoint(station->addPoint(base, type));
+    REQUIRE_THROWS_AS(single->addPoint(station->addPoint(base + 1, type)),
+                      std::invalid_argument);
+    REQUIRE(single->getNumberOfObjects() == 1);
+    REQUIRE_FALSE(single->isSequence());
+  }
+
+  // every type that defines SQ = 1
+  for (const auto type :
+       {M_SP_NA_1, M_DP_NA_1, M_ST_NA_1, M_BO_NA_1, M_ME_NA_1, M_ME_NB_1,
+        M_ME_NC_1, M_IT_NA_1, M_PS_NA_1, M_ME_ND_1}) {
+    REQUIRE(Transformer::sequenceAllowed(type));
+  }
+  for (const auto type : {M_SP_TB_1, M_DP_TB_1, M_ME_TF_1, M_IT_TB_1, M_EP_TD_1,
+                          M_EP_TE_1, M_EP_TF_1, M_EI_NA_1, C_SC_NA_1}) {
+    REQUIRE_FALSE(Transformer::sequenceAllowed(type));
   }
 }

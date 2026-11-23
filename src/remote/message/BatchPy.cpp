@@ -85,7 +85,11 @@ Example
                              "bool: test if the test flag is set (read-only)")
       .def_property_readonly(
           "is_sequence", &Remote::Message::Batch::isSequence,
-          "bool: test if the sequence flag is set (read-only)")
+          "bool: the batch is sent with the sequence flag (SQ = 1): two or "
+          "more objects with consecutive information object addresses of a "
+          "type that defines the sequence form (IEC 60870-5-101 7.3.1: types "
+          "1, 3, 5, 7, 9, 11, 13, 15, 20, 21), never for time-tagged types "
+          "(read-only)")
       .def_property_readonly(
           "is_negative", &Remote::Message::Batch::isNegative,
           "bool: test if the negative flag is set (read-only)")

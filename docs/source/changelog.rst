@@ -41,6 +41,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- a **Batch** of type M_EP_TE_1 or M_EP_TF_1 refuses a second point with ValueError: these types carry a single information object (IEC 60870-5-101 7.3.1)
 - a server announces every start: each station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after **Server.start()** (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3); **Server.auto_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - a client repeats the initialization of a connection (interrogation and/or clock synchronization, as configured by ``init``) when a station reports the end of its initialization, after **Client.on_station_initialized** was called (IEC 60870-5-101 7.4.5); a burst of end of initialization messages queues one re-initialization at most; **Connection.reinit_on_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - a server sends the activation termination (ACT_TERM) after the positive ACT_CON of executed direct commands too (IEC 60870-5-101 7.4.7), built from the EXECUTE command and after the return information; no ACT_TERM after a negative ACT_CON, a select timeout, a taken-over selection or when **on_receive** returned ``ResponseState.NONE``; **Server.send_activation_termination** = False restores the v2 behaviour, see :doc:`migrate_v3`
@@ -150,6 +151,8 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- fix the sequence flag: a batch is sent with SQ = 1 only for two or more objects with consecutive addresses of the types that define the sequence form (1, 3, 5, 7, 9, 11, 13, 15, 20, 21; IEC 60870-5-101 7.3.1), never for time-tagged types and never for a single object; **Batch.is_sequence** reports exactly that
+- fix interrogation and counter interrogation replies larger than the high-priority queue (100 ASDUs): the surplus and the activation termination were dropped silently; replies are now handed to the queue in portions, complete and in order, and a command confirmation overtakes a running interrogation response; a full high-priority queue now makes **Server.transmit()** of a reply return False
 - fix test commands (C_TS_TA_1) to an unknown common address: the server answered them with a positive ACT_CON, now with a negative mirror, cause UNKNOWN_CA (46, IEC 60870-5-104 8.8); the replies to all other types are unchanged
 - a reset process command is answered with a confirmation (ACT_CON, negative without **Server.on_reset_process** callback) instead of the "unknown information object address" error of v2
 - Received qualifier of command (QU) and cause of initialization (COI) values without an enum name are kept as integers instead of being cast to an enum (undefined behaviour); the event state of M_EP_TD_1 is encoded with its two bits only

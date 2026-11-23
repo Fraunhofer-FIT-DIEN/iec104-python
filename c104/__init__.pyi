@@ -74,7 +74,7 @@ class Batch:
     @property
     def is_sequence(self) -> bool:
         """
-        test if the sequence flag is set
+        the batch is sent with the sequence flag (SQ = 1): two or more objects with consecutive information object addresses of a type that defines the sequence form (IEC 60870-5-101 7.3.1: types 1, 3, 5, 7, 9, 11, 13, 15, 20, 21), never for time-tagged types (read-only)
         """
     @property
     def is_test(self) -> bool:

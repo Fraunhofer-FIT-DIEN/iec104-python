@@ -32,6 +32,8 @@
 #ifndef C104_SERVER_H
 #define C104_SERVER_H
 
+#include <array>
+#include <deque>
 #include <set>
 
 #include "ProtocolParameters.h"
@@ -587,7 +589,7 @@ public:
    */
   bool sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
                  IMasterConnection connection = nullptr,
-                 bool autoTransmit = false) const;
+                 bool autoTransmit = false);
 
   /**
    * @brief Sends an activation confirmation ASDU to the master connection.
@@ -794,6 +796,100 @@ private:
   void sendStationReply(IMasterConnection connection, CS101_ASDU asdu,
                         std::uint_fast16_t commonAddress,
                         CS101_CauseOfTransmission cause, bool negative);
+
+  /// @brief owner of a heap ASDU (CS101_ASDU_create or Remote::cloneAsdu)
+  struct AsduDeleter {
+    void operator()(sCS101_ASDU *asdu) const { CS101_ASDU_destroy(asdu); }
+  };
+  using OwnedAsdu = std::unique_ptr<sCS101_ASDU, AsduDeleter>;
+
+  /// @brief a copy of a request as reply of one station, see sendStationReply
+  OwnedAsdu makeStationReply(CS101_ASDU asdu, std::uint_fast16_t commonAddress,
+                             CS101_CauseOfTransmission cause,
+                             bool negative) const;
+
+  /**
+   * @brief encode the points of a batch into as many ASDUs as needed
+   * @param batch points of one type, station and cause
+   * @param autoTransmit called by the periodic transmission (polls the points
+   * with on_before_auto_transmit instead of on_before_read)
+   */
+  std::vector<OwnedAsdu>
+  encodeBatch(const std::shared_ptr<Remote::Message::Batch> &batch,
+              bool autoTransmit) const;
+
+  /// @brief result of an attempt to put an ASDU into a connection's queue
+  enum class EnqueueResult { SENT, FULL, GONE };
+
+  /**
+   * @brief put an ASDU into the high-priority queue of one connection
+   * @return GONE if the connection was closed or handed to another peer, FULL
+   * if the queue refused it
+   */
+  EnqueueResult enqueueToConnection(IMasterConnection connection,
+                                    std::uint64_t connectionId,
+                                    CS101_ASDU asdu);
+
+  /**
+   * @brief replies of an interrogation that wait for room in the
+   * high-priority queue of their connection (V3 plan E1)
+   * @details lib60870 has no low-priority queue per connection: interrogation
+   * replies go through the high-priority queue (100 ASDUs) like command
+   * confirmations. They are handed over in portions of at most
+   * REPLY_HIGH_WATER ASDUs not yet sent, so the queue cannot overflow and a
+   * command confirmation always finds room and overtakes the rest of a
+   * running interrogation.
+   */
+  struct ReplyQueue {
+    std::uint64_t connectionId{0};
+    std::deque<OwnedAsdu> frames;
+    bool scheduled{false};
+    /// @brief ASDUs handed to lib60870 and not yet seen on the wire
+    std::uint64_t outstanding{0};
+    /// @brief sent I frames of the connection at the last pump
+    std::uint64_t lastSent{0};
+  };
+
+  static constexpr std::uint64_t REPLY_HIGH_WATER = 50;
+  static constexpr std::int_fast32_t REPLY_RETRY_MS = 2;
+
+  /// @brief MUTEX Lock to access replyQueues, taken before connection_mutex
+  mutable std::mutex reply_mutex;
+
+  /// @brief pending interrogation replies per connection
+  std::map<IMasterConnection, ReplyQueue> replyQueues;
+
+  /**
+   * @brief append replies for a connection in order and send what fits
+   * @param connection requesting connection
+   * @param frames replies, sent in this order after earlier queued replies
+   */
+  void queueReply(IMasterConnection connection, std::vector<OwnedAsdu> frames);
+
+  /**
+   * @brief hand queued replies to lib60870 as far as the queue has room,
+   * schedule a retry for the rest
+   * @param connection connection whose replies are sent
+   * @param fromTask called by the scheduled retry
+   */
+  void pumpReplies(IMasterConnection connection, bool fromTask);
+
+  /// @brief drop the queued replies of a closed connection
+  void dropReplies(IMasterConnection connection);
+
+  /// @brief sent I frames per connection, counted lock-free on the
+  /// connection's own thread (lib60870 holds its stateLock there)
+  struct SentCounter {
+    std::atomic<void *> key{nullptr};
+    std::atomic<std::uint64_t> count{0};
+  };
+  std::array<SentCounter, 128> sentCounters{};
+
+  /// @brief count a sent I frame of a connection
+  void countSentFrame(IMasterConnection connection);
+
+  /// @brief number of I frames sent to a connection so far
+  std::uint64_t sentFrames(IMasterConnection connection) const;
 
   bool sendToConnection(IMasterConnection connection,
                         std::optional<std::uint64_t> connectionId,

@@ -121,8 +121,8 @@ public:
    * Determines if the keys of the stored DataPoints form a continuous,
    * ordered sequence without gaps, skipping expired entries.
    *
-   * @return True if the keys are sequential or if the collection is empty,
-   *         otherwise false.
+   * @return True for two or more consecutive keys of a type that defines
+   *         SQ = 1 (101 7.3.1), otherwise false (V3 plan E1).
    */
   bool isSequence() const override;
 

@@ -74,6 +74,20 @@ fromType(IEC60870_5_TypeID type);
 [[nodiscard]] IEC60870_5_TypeID withoutTimeTag(IEC60870_5_TypeID type);
 
 /**
+ * @brief test if a type identification may be sent as a sequence of
+ * information elements (SQ = 1)
+ * @details IEC 60870-5-101 7.3.1: types 1, 3, 5, 7, 9, 11, 13, 15, 20 and
+ * 21; time-tagged types exist only with SQ = 0 (V3 plan E1)
+ */
+[[nodiscard]] bool sequenceAllowed(IEC60870_5_TypeID type);
+
+/**
+ * @brief test if an ASDU of this type carries a single information object
+ * @details IEC 60870-5-101 7.3.1.33/34: types 39 and 40
+ */
+[[nodiscard]] bool singleObjectOnly(IEC60870_5_TypeID type);
+
+/**
  * @brief test if a cause of transmission may carry time-tagged types
  * @details IEC 60870-5-104 clause 9 (type/cause assignment) and 101 7.4.5,
  * 7.4.13: periodic (1), background scan (2) and interrogation responses

@@ -113,6 +113,11 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
     if (type != pointType) {
       throw std::invalid_argument("Incompatible types in batch");
     }
+    if (Transformer::singleObjectOnly(type)) {
+      throw std::invalid_argument(
+          std::string(TypeID_toString(type)) +
+          " carries a single information object (IEC 60870-5-101 7.3.1)");
+    }
     if (commonAddress != _station->getCommonAddress()) {
       throw std::invalid_argument("Incompatible stations in batch");
     }
@@ -156,8 +161,10 @@ Object::DataPointVector Batch::getPoints() const {
 
 bool Batch::isSequence() const {
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
-  if (pointMap.size() < 2) {
-    return true; // cannot be a sequence without at least two elements
+  // SQ = 1 only for the types that define it and for two or more objects
+  // with consecutive addresses (101 7.3.1, V3 plan E1)
+  if (pointMap.size() < 2 || !Transformer::sequenceAllowed(type)) {
+    return false;
   }
 
   // Iterator-based traversal to test key sequences
@@ -167,10 +174,11 @@ bool Batch::isSequence() const {
     ++it;
   }
   if (it == pointMap.end()) {
-    return true;
+    return false;
   }
 
   std::uint_fast32_t previousKey = it->first;
+  std::size_t count = 1;
   ++it;
 
   for (; it != pointMap.end(); ++it) {
@@ -180,9 +188,10 @@ bool Batch::isSequence() const {
       return false; // Keys are not sequential
     }
     previousKey = it->first;
+    ++count;
   }
 
-  return true; // All keys are sequential
+  return count >= 2; // All keys are sequential
 }
 
 std::string Batch::toString() const {

@@ -236,6 +236,10 @@ Server::~Server() {
     activeConnections.store(0);
     openConnections.store(0);
   }
+  {
+    std::lock_guard<std::mutex> const lock(reply_mutex);
+    replyQueues.clear();
+  }
   clearSelections();
 
   if (onCallbackThread) {
@@ -549,6 +553,10 @@ void Server::stop() {
     // counters are reset together with the state they describe
     activeConnections.store(0);
     openConnections.store(0);
+  }
+  {
+    std::lock_guard<std::mutex> const lock(reply_mutex);
+    replyQueues.clear();
   }
   clearSelections();
 
@@ -1467,6 +1475,7 @@ void Server::connectionEventHandler(void *parameter,
     // synchronously: a new peer may receive the same connection object right
     // after this event and must not inherit a selection
     instance->dropConnectionSelections(closedId.value());
+    instance->dropReplies(connection);
   }
 
   if (event == CS104_CON_EVENT_ACTIVATED) {
@@ -1600,29 +1609,19 @@ bool Server::send(std::shared_ptr<Remote::Message::OutgoingMessage> message,
   return true;
 }
 
-bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
-                       IMasterConnection connection,
-                       const bool autoTransmit) const {
-  if (!enabled.load() || !hasActiveConnections())
-    return false;
-
-  Module::ScopedGilRelease const scoped("Server.sendBatch");
-
-  bool const debug = DEBUG_TEST(Debug::Server);
-  std::chrono::steady_clock::time_point begin;
-  if (debug) {
-    begin = std::chrono::steady_clock::now();
-  }
-
-  if (!batch->hasPoints()) {
-    DEBUG_PRINT(Debug::Server, "Empty batch");
-    return false;
-  }
-
-  CS101_ASDU asdu = CS101_ASDU_create(
-      appLayerParameters, batch->isSequence(), batch->getCauseOfTransmission(),
-      batch->getOriginatorAddress(), batch->getCommonAddress(), batch->isTest(),
-      batch->isNegative());
+std::vector<Server::OwnedAsdu>
+Server::encodeBatch(const std::shared_ptr<Remote::Message::Batch> &batch,
+                    const bool autoTransmit) const {
+  std::vector<OwnedAsdu> frames;
+  // SQ = 1 only for consecutive objects of a type that defines it (E1)
+  const bool sequence = batch->isSequence();
+  const auto newAsdu = [&]() {
+    return OwnedAsdu(CS101_ASDU_create(
+        appLayerParameters, sequence, batch->getCauseOfTransmission(),
+        batch->getOriginatorAddress(), batch->getCommonAddress(),
+        batch->isTest(), batch->isNegative()));
+  };
+  OwnedAsdu asdu = newAsdu();
 
   for (auto &point : batch->getPoints()) {
 
@@ -1639,30 +1638,12 @@ bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
       auto message = Remote::Message::OutgoingMessage::create(
           point, false, batch->isTimestamped());
 
-      // not added
-      if (!CS101_ASDU_addInformationObject(asdu,
+      if (!CS101_ASDU_addInformationObject(asdu.get(),
                                            message->getInformationObject())) {
-        // ASDU packet size exceeded => send ASDU and create a new one
-        // @todo high vs low priority messages
-        if (!connection ||
-            CS101_COT_PERIODIC == batch->getCauseOfTransmission() ||
-            CS101_COT_SPONTANEOUS == batch->getCauseOfTransmission())
-          // low priority
-          CS104_Slave_enqueueASDU(slave, asdu);
-        else {
-          // high priority
-          IMasterConnection_sendASDU(connection, asdu);
-        }
-
-        // recreate new asdu
-        CS101_ASDU_destroy(asdu);
-        asdu = CS101_ASDU_create(
-            appLayerParameters, batch->isSequence(),
-            batch->getCauseOfTransmission(), batch->getOriginatorAddress(),
-            batch->getCommonAddress(), batch->isTest(), batch->isNegative());
-
-        // add message to new asdu
-        if (!CS101_ASDU_addInformationObject(asdu,
+        // ASDU full: keep it and continue in a new one
+        frames.push_back(std::move(asdu));
+        asdu = newAsdu();
+        if (!CS101_ASDU_addInformationObject(asdu.get(),
                                              message->getInformationObject())) {
           DEBUG_PRINT(Debug::Server, "Dropped message for inventory, "
                                      "cannot be added to new ASDU: " +
@@ -1678,21 +1659,41 @@ bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
     }
   }
 
-  // if ASDU is not empty, send ASDU
-  if (CS101_ASDU_getNumberOfElements(asdu) > 0) {
-    // @todo high vs low priority messages
-    if (!connection || CS101_COT_PERIODIC == batch->getCauseOfTransmission() ||
-        CS101_COT_SPONTANEOUS == batch->getCauseOfTransmission())
-      // low priority
-      CS104_Slave_enqueueASDU(slave, asdu);
-    else {
-      // high priority
-      IMasterConnection_sendASDU(connection, asdu);
-    }
+  if (CS101_ASDU_getNumberOfElements(asdu.get()) > 0) {
+    frames.push_back(std::move(asdu));
+  }
+  return frames;
+}
+
+bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
+                       IMasterConnection connection, const bool autoTransmit) {
+  if (!enabled.load() || !hasActiveConnections())
+    return false;
+
+  Module::ScopedGilRelease const scoped("Server.sendBatch");
+
+  bool const debug = DEBUG_TEST(Debug::Server);
+  std::chrono::steady_clock::time_point begin;
+  if (debug) {
+    begin = std::chrono::steady_clock::now();
   }
 
-  // free ASDU memory
-  CS101_ASDU_destroy(asdu);
+  if (!batch->hasPoints()) {
+    DEBUG_PRINT(Debug::Server, "Empty batch");
+    return false;
+  }
+
+  auto frames = encodeBatch(batch, autoTransmit);
+  if (connection) {
+    // replies of one connection keep their order behind earlier replies
+    queueReply(connection, std::move(frames));
+  } else {
+    // periodic, background and spontaneous data: low-priority FIFO of every
+    // connection (lib60870 drops its oldest entry when it is full)
+    for (const auto &frame : frames) {
+      CS104_Slave_enqueueASDU(slave, frame.get());
+    }
+  }
 
   if (debug) {
     const std::chrono::steady_clock::time_point end =
@@ -1777,18 +1778,13 @@ void Server::sendStationReply(IMasterConnection connection, CS101_ASDU asdu,
                               const std::uint_fast16_t commonAddress,
                               const CS101_CauseOfTransmission cause,
                               const bool negative) {
-  CS101_ASDU cp = Remote::cloneAsdu(asdu, appLayerParameters);
+  auto cp = makeStationReply(asdu, commonAddress, cause, negative);
   if (!cp) {
     return;
   }
-  CS101_ASDU_setCA(cp, static_cast<int>(commonAddress));
-  CS101_ASDU_setCOT(cp, cause);
-  CS101_ASDU_setNegative(cp, negative);
-  if (!sendToConnection(connection, std::nullopt, cp, false)) {
-    DEBUG_PRINT(Debug::Server,
-                "send_station_reply] Connection not found, skip");
+  if (!sendToConnection(connection, std::nullopt, cp.get(), false)) {
+    DEBUG_PRINT(Debug::Server, "send_station_reply] Not sent");
   }
-  CS101_ASDU_destroy(cp);
 }
 
 void Server::sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
@@ -1864,18 +1860,162 @@ bool Server::sendToConnection(IMasterConnection connection,
     return false;
   }
 
+  // the high-priority queue refuses an ASDU when it is full (E1)
+  bool queued = true;
   if (global) {
     DEBUG_PRINT(Debug::Server, "send_to_connection] to all MTUs (global CA)");
     for (const auto ca : commonAddresses) {
       CS101_ASDU_setCA(asdu, ca);
-      IMasterConnection_sendASDU(connection, asdu);
+      queued = IMasterConnection_sendASDU(connection, asdu) && queued;
     }
   } else {
     DEBUG_PRINT(Debug::Server, "send_to_connection] to requesting MTU CA=" +
                                    std::to_string(CS101_ASDU_getCA(asdu)));
-    IMasterConnection_sendASDU(connection, asdu);
+    queued = IMasterConnection_sendASDU(connection, asdu);
   }
-  return true;
+  if (!queued) {
+    DEBUG_PRINT(Debug::Server,
+                "send_to_connection] High-priority queue full, ASDU dropped");
+  }
+  return queued;
+}
+
+Server::EnqueueResult
+Server::enqueueToConnection(IMasterConnection connection,
+                            const std::uint64_t connectionId, CS101_ASDU asdu) {
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  auto it = connectionMap.find(connection);
+  if (it == connectionMap.end() || it->second.id != connectionId) {
+    return EnqueueResult::GONE;
+  }
+  return IMasterConnection_sendASDU(connection, asdu) ? EnqueueResult::SENT
+                                                      : EnqueueResult::FULL;
+}
+
+void Server::countSentFrame(IMasterConnection connection) {
+  void *const key = connection;
+  for (auto &slot : sentCounters) {
+    void *current = slot.key.load();
+    if (current == nullptr) {
+      // claim a free slot; another connection thread may win it
+      if (slot.key.compare_exchange_strong(current, key)) {
+        current = key;
+      }
+    }
+    if (current == key) {
+      slot.count.fetch_add(1);
+      return;
+    }
+  }
+  // more connection objects than slots: the replies then rely on the queue
+  // refusing ASDUs (FULL) instead of the sent count
+}
+
+std::uint64_t Server::sentFrames(IMasterConnection connection) const {
+  void *const key = connection;
+  for (const auto &slot : sentCounters) {
+    void *const current = slot.key.load();
+    if (current == key) {
+      return slot.count.load();
+    }
+    if (current == nullptr) {
+      break;
+    }
+  }
+  return 0;
+}
+
+Server::OwnedAsdu Server::makeStationReply(
+    CS101_ASDU asdu, const std::uint_fast16_t commonAddress,
+    const CS101_CauseOfTransmission cause, const bool negative) const {
+  OwnedAsdu cp(Remote::cloneAsdu(asdu, appLayerParameters));
+  if (cp) {
+    CS101_ASDU_setCA(cp.get(), static_cast<int>(commonAddress));
+    CS101_ASDU_setCOT(cp.get(), cause);
+    CS101_ASDU_setNegative(cp.get(), negative);
+  }
+  return cp;
+}
+
+void Server::queueReply(IMasterConnection connection,
+                        std::vector<OwnedAsdu> frames) {
+  const auto connectionId = getConnectionId(connection);
+  if (!connectionId.has_value()) {
+    DEBUG_PRINT(Debug::Server, "queue_reply] Connection not found, skip");
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> const lock(reply_mutex);
+    auto &queue = replyQueues[connection];
+    if (queue.connectionId != connectionId.value()) {
+      // a new peer on a recycled connection object starts from scratch
+      queue.frames.clear();
+      queue.connectionId = connectionId.value();
+      queue.outstanding = 0;
+      queue.lastSent = sentFrames(connection);
+    }
+    for (auto &frame : frames) {
+      if (frame) {
+        queue.frames.push_back(std::move(frame));
+      }
+    }
+  }
+  pumpReplies(connection, false);
+}
+
+void Server::pumpReplies(IMasterConnection connection, const bool fromTask) {
+  std::lock_guard<std::mutex> const lock(reply_mutex);
+  auto it = replyQueues.find(connection);
+  if (it == replyQueues.end()) {
+    return;
+  }
+  auto &queue = it->second;
+  if (fromTask) {
+    queue.scheduled = false;
+  }
+
+  // every I frame sent since the last pump left the queue; frames of other
+  // origin count as well, which only lets the next portion start earlier
+  const auto sent = sentFrames(connection);
+  const auto drained = sent - queue.lastSent;
+  queue.lastSent = sent;
+  queue.outstanding =
+      drained >= queue.outstanding ? 0 : queue.outstanding - drained;
+
+  while (!queue.frames.empty() && queue.outstanding < REPLY_HIGH_WATER) {
+    const auto result = enqueueToConnection(connection, queue.connectionId,
+                                            queue.frames.front().get());
+    if (result == EnqueueResult::GONE) {
+      DEBUG_PRINT(Debug::Server, "pump_replies] Connection closed, drop " +
+                                     std::to_string(queue.frames.size()) +
+                                     " replies");
+      replyQueues.erase(it);
+      return;
+    }
+    if (result == EnqueueResult::FULL) {
+      break; // retried below, nothing is lost
+    }
+    queue.frames.pop_front();
+    ++queue.outstanding;
+  }
+
+  if (queue.frames.empty() || queue.scheduled || !enabled.load()) {
+    return;
+  }
+  queue.scheduled = true;
+  std::weak_ptr<Server> weakSelf = shared_from_this();
+  scheduleTask(
+      [weakSelf, connection]() {
+        if (auto self = weakSelf.lock()) {
+          self->pumpReplies(connection, true);
+        }
+      },
+      REPLY_RETRY_MS);
+}
+
+void Server::dropReplies(IMasterConnection connection) {
+  std::lock_guard<std::mutex> const lock(reply_mutex);
+  replyQueues.erase(connection);
 }
 
 void Server::sendEndOfInitialization(
@@ -2055,6 +2195,10 @@ void Server::rawMessageHandler(void *parameter, IMasterConnection connection,
   }
 
   if (sent) {
+    // I frames only: S and U frames never carry a queued ASDU
+    if (msgSize > 6 && (msg[2] & 1) == 0) {
+      instance->countSentFrame(connection);
+    }
     instance->onSendRaw(msg, msgSize);
   } else {
     instance->onReceiveRaw(msg, msgSize);
@@ -2083,9 +2227,9 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
   if (auto message = instance->getValidMessage(connection, asdu)) {
 
     if (message->getCauseOfTransmission() != CS101_COT_ACTIVATION) {
-      // lib60870 also passes DEACTIVATION: the interrogation is answered
-      // synchronously, so there is nothing left to cancel. Never treat it as
-      // a new activation. The negative DEACT_CON is the complete answer.
+      // lib60870 also passes DEACTIVATION: c104 does not cancel a running
+      // interrogation. Never treat it as a new activation. The negative
+      // DEACT_CON is the complete answer.
       instance->sendDeactivationConfirmation(connection, asdu, true);
     } else if (qoi >= IEC60870_QOI_STATION && qoi <= IEC60870_QOI_GROUP_16) {
       // QOI 20: station interrogation, 21..36: group 1..16 (101 7.2.6.22,
@@ -2102,8 +2246,11 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
           continue;
         }
         const auto stationAddress = station->getCommonAddress();
-        instance->sendStationReply(connection, asdu, stationAddress,
-                                   CS101_COT_ACTIVATION_CON, false);
+        // ACT_CON, data and ACT_TERM of a station go through the reply queue
+        // of the connection in this order (E1)
+        std::vector<OwnedAsdu> frames;
+        frames.push_back(instance->makeStationReply(
+            asdu, stationAddress, CS101_COT_ACTIVATION_CON, false));
 
         // states and measured values: types 1, 3, 5, 7, 9, 11, 13, 20 and
         // 21, always without time tag (101 7.4.5 table 17)
@@ -2136,12 +2283,15 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
           }
         }
         for (auto &batch : batchMap) {
-          instance->sendBatch(std::move(batch.second), connection);
+          for (auto &frame : instance->encodeBatch(batch.second, false)) {
+            frames.push_back(std::move(frame));
+          }
         }
 
         // an empty group still gets ACT_CON and ACT_TERM
-        instance->sendStationReply(connection, asdu, stationAddress,
-                                   CS101_COT_ACTIVATION_TERMINATION, false);
+        frames.push_back(instance->makeStationReply(
+            asdu, stationAddress, CS101_COT_ACTIVATION_TERMINATION, false));
+        instance->queueReply(connection, std::move(frames));
       }
     } else {
       // qualifiers other than 20..36 are not defined: refused (DEC-18)
@@ -2228,10 +2378,13 @@ bool Server::counterInterrogationHandler(void *parameter,
           }
         }
 
-        instance->sendStationReply(connection, asdu, stationAddress,
-                                   CS101_COT_ACTIVATION_CON, false);
+        std::vector<OwnedAsdu> frames;
+        frames.push_back(instance->makeStationReply(
+            asdu, stationAddress, CS101_COT_ACTIVATION_CON, false));
 
         if (frz != CS101_FreezeOfCounterInterrogation::READ) {
+          // the ACT_CON is queued before the spontaneous readings below
+          instance->queueReply(connection, std::move(frames));
           // freeze / freeze with reset / reset: ACT_CON only, no data and no
           // ACT_TERM (101 7.4.8 mode C); points with transmit_on_freeze send
           // the frozen reading spontaneously after the ACT_CON (mode D)
@@ -2278,11 +2431,14 @@ bool Server::counterInterrogationHandler(void *parameter,
           }
         }
         for (auto &batch : batchMap) {
-          instance->sendBatch(std::move(batch.second), connection);
+          for (auto &frame : instance->encodeBatch(batch.second, false)) {
+            frames.push_back(std::move(frame));
+          }
         }
         // no matching counter: ACT_CON and ACT_TERM without data (as v2)
-        instance->sendStationReply(connection, asdu, stationAddress,
-                                   CS101_COT_ACTIVATION_TERMINATION, false);
+        frames.push_back(instance->makeStationReply(
+            asdu, stationAddress, CS101_COT_ACTIVATION_TERMINATION, false));
+        instance->queueReply(connection, std::move(frames));
       }
     } else {
       // RQT 0 or above 5, or FRZ 1..3 while counter_freeze_enabled is off:

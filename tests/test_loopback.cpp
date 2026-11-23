@@ -62,6 +62,7 @@
 #include "remote/Connection.h"
 #include "remote/Helper.h"
 #include "remote/TransportSecurity.h"
+#include "remote/message/Batch.h"
 #include "remote/message/OutgoingMessage.h"
 #include "types.h"
 
@@ -1889,6 +1890,196 @@ TEST_CASE("D10: test command of an unknown station",
   // a test command after a frame of another type is still checked
   sendRaw(con, CS101_COT_ACTIVATION, 9, testCommand);
   REQUIRE(log.settle().size() == 1);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}
+
+namespace {
+struct ReplyFrame {
+  int type;
+  int cot;
+  bool negative;
+  bool sequence;
+  int elements;
+  std::vector<uint8_t> payload;
+};
+
+struct ReplyLog {
+  std::mutex mutex;
+  std::vector<ReplyFrame> frames;
+
+  static bool handler(void *parameter, int /*address*/, CS101_ASDU asdu) {
+    auto *self = static_cast<ReplyLog *>(parameter);
+    const uint8_t *payload = CS101_ASDU_getPayload(asdu);
+    ReplyFrame frame{static_cast<int>(CS101_ASDU_getTypeID(asdu)),
+                     static_cast<int>(CS101_ASDU_getCOT(asdu)),
+                     CS101_ASDU_isNegative(asdu),
+                     CS101_ASDU_isSequence(asdu),
+                     CS101_ASDU_getNumberOfElements(asdu),
+                     std::vector<uint8_t>(
+                         payload, payload + CS101_ASDU_getPayloadSize(asdu))};
+    std::lock_guard<std::mutex> const lock(self->mutex);
+    self->frames.push_back(std::move(frame));
+    return true;
+  }
+
+  std::vector<ReplyFrame> take() {
+    std::lock_guard<std::mutex> const lock(mutex);
+    auto out = frames;
+    frames.clear();
+    return out;
+  }
+
+  bool has(const int type, const int cot) {
+    std::lock_guard<std::mutex> const lock(mutex);
+    for (const auto &f : frames) {
+      if (f.type == type && f.cot == cot) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
+CS104_Connection connectRaw(const uint_fast16_t port, ReplyLog &log) {
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &ReplyLog::handler, &log);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  return con;
+}
+} // namespace
+
+TEST_CASE("E1: sequence flag on the wire", "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26223;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  auto station = server->addStation(5);
+  Object::DataPointVector plain, tagged;
+  for (int i = 0; i < 3; ++i) {
+    plain.push_back(station->addPoint(10 + i, M_SP_NA_1));
+    tagged.push_back(station->addPoint(20 + i, M_SP_TB_1));
+  }
+  REQUIRE_NOTHROW(server->start());
+
+  ReplyLog log;
+  auto con = connectRaw(port, log);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  REQUIRE(server->sendBatch(
+      Remote::Message::Batch::create(CS101_COT_SPONTANEOUS, plain)));
+  REQUIRE(server->sendBatch(
+      Remote::Message::Batch::create(CS101_COT_SPONTANEOUS, tagged)));
+  REQUIRE(waitUntil(
+      [&]() {
+        std::lock_guard<std::mutex> const lock(log.mutex);
+        return log.frames.size() >= 2;
+      },
+      8000));
+  auto frames = log.take();
+  REQUIRE(frames.size() == 2);
+
+  // SQ = 1: one address, then three SIQ octets
+  REQUIRE(frames[0].type == M_SP_NA_1);
+  REQUIRE(frames[0].sequence);
+  REQUIRE(frames[0].elements == 3);
+  REQUIRE(frames[0].payload == std::vector<uint8_t>{10, 0, 0, 0, 0, 0});
+
+  // SQ = 0: address, SIQ and CP56Time2a per object
+  REQUIRE(frames[1].type == M_SP_TB_1);
+  REQUIRE_FALSE(frames[1].sequence);
+  REQUIRE(frames[1].elements == 3);
+  REQUIRE(frames[1].payload.size() == 3 * (3 + 1 + 7));
+  REQUIRE(frames[1].payload[0] == 20);
+  REQUIRE(frames[1].payload[11] == 21);
+  REQUIRE(frames[1].payload[22] == 22);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}
+
+TEST_CASE("E1: a large interrogation answers completely, commands overtake",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26224;
+  // about 110 ASDUs of 30 objects each: more than the high-priority queue
+  constexpr int points = 3300;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  auto station = server->addStation(5);
+  // every second address: no sequence, as many ASDUs as possible
+  for (int i = 0; i < points; ++i) {
+    station->addPoint(1000 + 2 * i, M_ME_NC_1);
+  }
+  station->addPoint(1, C_SC_NA_1);
+  REQUIRE_NOTHROW(server->start());
+
+  ReplyLog log;
+  auto con = connectRaw(port, log);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  sendRaw(con, CS101_COT_ACTIVATION, 5, [] {
+    return reinterpret_cast<InformationObject>(
+        InterrogationCommand_create(nullptr, 0, IEC60870_QOI_STATION));
+  });
+  sendRaw(con, CS101_COT_ACTIVATION, 5, [] { return singleCommand(1); });
+
+  REQUIRE(waitUntil(
+      [&]() { return log.has(C_IC_NA_1, CS101_COT_ACTIVATION_TERMINATION); },
+      20000));
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  auto frames = log.take();
+
+  int objects = 0;
+  int asdus = 0;
+  std::ptrdiff_t commandConfirmation = -1;
+  std::ptrdiff_t interrogationEnd = -1;
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    const auto &f = frames[i];
+    if (f.type == M_ME_NC_1 && f.cot == CS101_COT_INTERROGATED_BY_STATION) {
+      objects += f.elements;
+      ++asdus;
+      REQUIRE_FALSE(f.sequence);
+    } else if (f.type == C_SC_NA_1 && f.cot == CS101_COT_ACTIVATION_CON) {
+      commandConfirmation = static_cast<std::ptrdiff_t>(i);
+    } else if (f.type == C_IC_NA_1 &&
+               f.cot == CS101_COT_ACTIVATION_TERMINATION) {
+      interrogationEnd = static_cast<std::ptrdiff_t>(i);
+    }
+  }
+  INFO("ASDUs " << asdus);
+  REQUIRE(asdus > 100);
+  REQUIRE(objects == points);
+  REQUIRE(frames.front().type == C_IC_NA_1);
+  REQUIRE(frames.front().cot == CS101_COT_ACTIVATION_CON);
+  REQUIRE(commandConfirmation > 0);
+  REQUIRE(commandConfirmation < interrogationEnd);
+  // the confirmation overtook the rest of the running interrogation
+  bool dataAfterConfirmation = false;
+  for (auto i = commandConfirmation + 1; i < interrogationEnd; ++i) {
+    dataAfterConfirmation =
+        dataAfterConfirmation ||
+        frames[static_cast<std::size_t>(i)].type == M_ME_NC_1;
+  }
+  REQUIRE(dataAfterConfirmation);
 
   {
     py::gil_scoped_release const release;
