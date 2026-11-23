@@ -150,6 +150,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- fix test commands (C_TS_TA_1) to an unknown common address: the server answered them with a positive ACT_CON, now with a negative mirror, cause UNKNOWN_CA (46, IEC 60870-5-104 8.8); the replies to all other types are unchanged
 - a reset process command is answered with a confirmation (ACT_CON, negative without **Server.on_reset_process** callback) instead of the "unknown information object address" error of v2
 - Received qualifier of command (QU) and cause of initialization (COI) values without an enum name are kept as integers instead of being cast to an enum (undefined behaviour); the event state of M_EP_TD_1 is encoded with its two bits only
 - An ASDU with a type identification octet above 127 from a peer is rejected before it is read as type enum (undefined behaviour in C++); the select/execute clone keeps the octet unchanged

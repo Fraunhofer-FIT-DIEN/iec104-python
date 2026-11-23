@@ -1175,6 +1175,15 @@ public:
    * @warning DEBUG FUNCTION, IN ORDER TO ACTIVE THIS CALLBACK REMOVE COMMENT
    * WRAPPER IN CONSTRUCTOR
    */
+  /**
+   * @brief lib60870 common address check, applied to test commands only
+   * (C_TS_TA_1, 104 8.8)
+   * @param parameter instance key
+   * @param ca common address of the received ASDU
+   * @return false for a test command to an unknown station (COT 46)
+   */
+  static bool isCAAllowedHandler(void *parameter, int ca);
+
   static void rawMessageHandler(void *parameter, IMasterConnection connection,
                                 uint_fast8_t *msg, int msgSize, bool sent);
 

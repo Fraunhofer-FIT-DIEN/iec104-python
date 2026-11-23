@@ -120,6 +120,11 @@ bool executeMatchesSelect(CS101_ASDU selected, CS101_ASDU execute) {
          ((a[compared - 1] ^ b[compared - 1]) & ~SE_BIT) == 0;
 }
 
+/// type identification of the I frame the current lib60870 connection
+/// thread received last, -1 for S/U frames (set by the raw message handler,
+/// which lib60870 calls right before it parses the frame on the same thread)
+thread_local int receivedTypeId = -1;
+
 } // namespace
 
 // Define static members
@@ -180,6 +185,7 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
       slave, &Server::counterInterrogationHandler, key);
   CS104_Slave_setReadHandler(slave, &Server::readHandler, key);
   CS104_Slave_setASDUHandler(slave, &Server::asduHandler, key);
+  CS104_Slave_setAllowedCAHandler(slave, &Server::isCAAllowedHandler, key);
 
   DEBUG_PRINT(Debug::Server, "Created");
 }
@@ -2012,8 +2018,32 @@ Server::getValidMessage(IMasterConnection connection, CS101_ASDU asdu) {
   return {nullptr};
 }
 
+bool Server::isCAAllowedHandler(void *parameter, const int ca) {
+  // lib60870 answers the test command itself and confirms it for any common
+  // address: only C_TS_TA_1 is checked here, so an unknown station gets COT
+  // 46 (104 8.8, V3 plan D10). Every other type reaches the handlers of this
+  // class, which answer an unknown common address themselves and notify
+  // on_unexpected_message
+  if (receivedTypeId != C_TS_TA_1) {
+    return true;
+  }
+  Module::ScopedThreadOwner const owner(parameter);
+  const auto instance = getInstance(parameter);
+  if (!instance) {
+    return true; // shutdown: lib60870 answers as before
+  }
+  return instance->hasStation(static_cast<std::uint_fast16_t>(ca));
+}
+
 void Server::rawMessageHandler(void *parameter, IMasterConnection connection,
                                uint_fast8_t *msg, int msgSize, bool sent) {
+  if (!sent) {
+    // APCI: start, length, 4 control octets (bit 0 of the first = 0 for I
+    // frames), then the ASDU starting with its type identification
+    receivedTypeId =
+        (msgSize > 6 && (msg[2] & 1) == 0) ? static_cast<int>(msg[6]) : -1;
+  }
+
   // ~Server() must not join this thread, see Module::ScopedThreadOwner.
   // Keyed by parameter and declared before instance, so the marker is
   // still active when the shared_ptr is released at the end of scope.

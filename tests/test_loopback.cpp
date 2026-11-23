@@ -1823,3 +1823,76 @@ TEST_CASE("D9: maximum delay of time-tagged commands",
   }
   server->stop();
 }
+
+TEST_CASE("D10: test command of an unknown station",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26222;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  server->addStation(5);
+  REQUIRE_NOTHROW(server->start());
+
+  // real client: Connection.test() over the wire
+  auto client = Client::create(50, 2000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_NONE);
+  client->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN; }, 8000));
+  REQUIRE(conn->test(5, true, true));
+  REQUIRE_FALSE(conn->test(9, true, true));
+  REQUIRE_NOTHROW(client->stop());
+
+  // raw frames: a known station is confirmed, an unknown one gets COT 46;
+  // other types of an unknown station are still answered by c104 itself
+  TermLog log;
+  CS104_Connection con = CS104_Connection_create("127.0.0.1", port);
+  CS104_Connection_setASDUReceivedHandler(con, &TermLog::handler, &log);
+  bool connected = false;
+  {
+    py::gil_scoped_release const release;
+    connected = CS104_Connection_connect(con);
+  }
+  REQUIRE(connected);
+  CS104_Connection_sendStartDT(con);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto testCommand = [] {
+    sCP56Time2a time{};
+    CP56Time2a_setFromMsTimestamp(&time, static_cast<uint64_t>(nowMs()));
+    return reinterpret_cast<InformationObject>(
+        TestCommandWithCP56Time2a_create(nullptr, 0x1234, &time));
+  };
+  sendRaw(con, CS101_COT_ACTIVATION, 5, testCommand);
+  {
+    auto frames = log.settle();
+    REQUIRE(frames.size() == 1);
+    REQUIRE(frames[0].type == C_TS_TA_1);
+    REQUIRE(frames[0].cot == CS101_COT_ACTIVATION_CON);
+    REQUIRE_FALSE(frames[0].negative);
+  }
+  sendRaw(con, CS101_COT_ACTIVATION, 9, testCommand);
+  {
+    auto frames = log.settle();
+    REQUIRE(frames.size() == 1);
+    REQUIRE(frames[0].type == C_TS_TA_1);
+    REQUIRE(frames[0].cot == CS101_COT_UNKNOWN_CA);
+    REQUIRE(frames[0].negative);
+  }
+  sendRaw(con, CS101_COT_ACTIVATION, 9, [] { return singleCommand(1); });
+  {
+    auto frames = log.settle();
+    REQUIRE(frames.size() == 1);
+    REQUIRE(frames[0].type == C_SC_NA_1);
+    REQUIRE(frames[0].cot == CS101_COT_UNKNOWN_CA);
+  }
+  // a test command after a frame of another type is still checked
+  sendRaw(con, CS101_COT_ACTIVATION, 9, testCommand);
+  REQUIRE(log.settle().size() == 1);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}
