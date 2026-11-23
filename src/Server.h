@@ -877,6 +877,16 @@ private:
   /// @brief drop the queued replies of a closed connection
   void dropReplies(IMasterConnection connection);
 
+  /**
+   * @brief load a parameter of measured values (activation with a known
+   * point of the same type) and confirm it with the value in operation
+   * (101 7.4.9, V3 plan E2)
+   */
+  void handleParameter(
+      IMasterConnection connection,
+      const std::shared_ptr<Remote::Message::IncomingMessage> &message,
+      const std::shared_ptr<Object::DataPoint> &point);
+
   /// @brief sent I frames per connection, counted lock-free on the
   /// connection's own thread (lib60870 holds its stateLock there)
   struct SentCounter {

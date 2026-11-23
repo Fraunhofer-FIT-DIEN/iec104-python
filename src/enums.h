@@ -113,6 +113,22 @@ enum class CS101_QualifierOfResetProcess {
 };
 
 /**
+ * @brief IEC60870 kind of parameter of measured values (KPA, 101 7.2.6.24)
+ */
+enum class CS101_KindOfParameter {
+  NOT_USED = IEC60870_QPM_NOT_USED,
+  THRESHOLD = IEC60870_QPM_THRESHOLD_VALUE,
+  SMOOTHING_FACTOR = IEC60870_QPM_SMOOTHING_FACTOR,
+  LOW_LIMIT = IEC60870_QPM_LOW_LIMIT_FOR_TRANSMISSION,
+  HIGH_LIMIT = IEC60870_QPM_HIGH_LIMIT_FOR_TRANSMISSION
+  // <5..31> := Reserved for future norm definitions
+  // <32..63> := Reserved for user definitions (private range)
+};
+
+/// @brief name of a kind of parameter, the number for undefined kinds
+std::string KindOfParameter_toString(CS101_KindOfParameter kind);
+
+/**
  * @brief IEC60870 cause of initialization reported in end-of-initialization
  * messages by RTU stations
  */

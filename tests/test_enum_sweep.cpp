@@ -124,6 +124,7 @@ const std::set<std::string> kExpectedTypeNames = {
     "M_ME_NC_1", "M_ME_ND_1", "M_ME_TA_1", "M_ME_TB_1", "M_ME_TC_1",
     "M_ME_TD_1", "M_ME_TE_1", "M_ME_TF_1", "M_PS_NA_1", "M_SP_NA_1",
     "M_SP_TA_1", "M_SP_TB_1", "M_ST_NA_1", "M_ST_TA_1", "M_ST_TB_1",
+    "P_ME_NA_1", "P_ME_NB_1", "P_ME_NC_1",
 };
 
 // ---------------------------------------------------------------------------

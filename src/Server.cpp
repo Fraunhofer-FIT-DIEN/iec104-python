@@ -2013,6 +2013,47 @@ void Server::pumpReplies(IMasterConnection connection, const bool fromTask) {
       REPLY_RETRY_MS);
 }
 
+void Server::handleParameter(
+    IMasterConnection connection,
+    const std::shared_ptr<Remote::Message::IncomingMessage> &message,
+    const std::shared_ptr<Object::DataPoint> &point) {
+  // each parameter has its own address and kind: a request of another kind
+  // is refused without asking the application
+  const auto requested =
+      std::dynamic_pointer_cast<Object::Parameter>(message->getInfo());
+  const auto current =
+      std::dynamic_pointer_cast<Object::Parameter>(point->getInfo());
+  CommandResponseState state = RESPONSE_STATE_FAILURE;
+  if (requested && current && requested->getKind() == current->getKind()) {
+    // without on_receive the parameter is accepted, as commands are
+    state = point->onReceive(message);
+    if (state != RESPONSE_STATE_FAILURE) {
+      // the loaded value is the server's own value in operation now
+      if (auto loaded =
+              std::dynamic_pointer_cast<Object::Parameter>(point->getInfo())) {
+        if (loaded->isReadonly()) {
+          point->setInfo(loaded->writableCopy());
+        }
+      }
+    }
+  }
+  if (state == RESPONSE_STATE_NONE) {
+    return; // the application confirms itself
+  }
+  // the confirmation carries the value in operation, the new one or the old
+  // one (101 7.4.9)
+  try {
+    auto confirmation = Remote::Message::OutgoingMessage::create(point, false);
+    confirmation->setCauseOfTransmission(CS101_COT_ACTIVATION_CON);
+    confirmation->setOriginatorAddress(message->getOriginatorAddress());
+    confirmation->setNegative(state != RESPONSE_STATE_SUCCESS);
+    send(std::move(confirmation), connection, getConnectionId(connection));
+  } catch (const std::exception &e) {
+    DEBUG_PRINT(Debug::Server,
+                "parameter] Confirmation failed: " + std::string(e.what()));
+  }
+}
+
 void Server::dropReplies(IMasterConnection connection) {
   std::lock_guard<std::mutex> const lock(reply_mutex);
   replyQueues.erase(connection);
@@ -2260,9 +2301,11 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
             batchMap;
         for (const auto &point : members) {
           const auto pointInfo = point->getInfo();
-          // points with interrogation_enabled = False are skipped (DEC-8)
-          if (pointInfo->getCategory() !=
-                  Object::InfoCategory::MONITORING_STATUS ||
+          // points with interrogation_enabled = False are skipped (DEC-8);
+          // parameters of measured values are reported too (101 7.4.9)
+          const auto category = pointInfo->getCategory();
+          if ((category != Object::InfoCategory::MONITORING_STATUS &&
+               category != Object::InfoCategory::PARAMETER) ||
               !point->isInterrogationEnabled())
             continue;
           try {
@@ -2729,6 +2772,28 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
 
             } else {
               cause = MISMATCHED_TYPE_ID;
+            }
+          } else {
+            cause = UNKNOWN_IOA;
+          }
+        } else {
+          cause = UNKNOWN_CA;
+        }
+      } else if (type >= P_ME_NA_1 && type <= P_ME_NC_1) {
+        // parameter of measured values (101 7.4.9, V3 plan E2)
+        responseState = RESPONSE_STATE_NONE;
+        const auto cot = message->getCauseOfTransmission();
+        if (message->isTest() || message->isNegative() ||
+            cot != CS101_COT_ACTIVATION) {
+          // only an activation loads a parameter
+          cause = UNKNOWN_COT;
+        } else if (auto station =
+                       instance->getStation(message->getCommonAddress())) {
+          if (auto point = station->getPoint(message->getIOA())) {
+            if (point->getType() != type) {
+              cause = MISMATCHED_TYPE_ID;
+            } else {
+              instance->handleParameter(connection, message, point);
             }
           } else {
             cause = UNKNOWN_IOA;

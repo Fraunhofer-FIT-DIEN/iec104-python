@@ -69,11 +69,13 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
   // only monitoring points
   const auto pointInfo = point->getInfo();
   const auto category = pointInfo->getCategory();
+  // parameters are reported by interrogation (101 7.4.9, V3 plan E2)
   if (category != Object::InfoCategory::MONITORING_STATUS &&
       category != Object::InfoCategory::MONITORING_COUNTER &&
-      category != Object::InfoCategory::MONITORING_EVENT)
+      category != Object::InfoCategory::MONITORING_EVENT &&
+      category != Object::InfoCategory::PARAMETER)
     throw std::invalid_argument(
-        "Only monitoring points are allowed in a batch");
+        "Only monitoring and parameter points are allowed in a batch");
 
   // the form of this point in the batch: causes 1, 2 and 20..36 never carry
   // a time tag, otherwise Point.timestamped decides

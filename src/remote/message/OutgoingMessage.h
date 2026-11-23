@@ -83,6 +83,9 @@ public:
    */
   void setCauseOfTransmission(CS101_CauseOfTransmission cause);
 
+  /// @brief set the P/N bit (negative confirmation)
+  void setNegative(bool value) { negative.store(value); }
+
 protected:
   OutgoingMessage();
   /**

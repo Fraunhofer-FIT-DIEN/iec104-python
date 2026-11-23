@@ -478,6 +478,38 @@ Transformer::fromInformationObject(InformationObject io,
         true);
   } break;
 
+    /**
+     * PARAMETER (101 7.3.5.1..3): the kind is bits 1..6 of the QPM, LPC and
+     * POP are not used
+     */
+
+  case P_ME_NA_1: {
+    auto p = reinterpret_cast<ParameterNormalizedValue>(io);
+    info = std::make_shared<Object::NormalizedParameter>(
+        NormalizedFloat(ParameterNormalizedValue_getValue(p)),
+        static_cast<CS101_KindOfParameter>(ParameterNormalizedValue_getQPM(p) &
+                                           0x3F),
+        true);
+  } break;
+
+  case P_ME_NB_1: {
+    auto p = reinterpret_cast<ParameterScaledValue>(io);
+    info = std::make_shared<Object::ScaledParameter>(
+        LimitedInt16(ParameterScaledValue_getValue(p)),
+        static_cast<CS101_KindOfParameter>(ParameterScaledValue_getQPM(p) &
+                                           0x3F),
+        true);
+  } break;
+
+  case P_ME_NC_1: {
+    auto p = reinterpret_cast<ParameterFloatValue>(io);
+    info = std::make_shared<Object::ShortParameter>(
+        ParameterFloatValue_getValue(p),
+        static_cast<CS101_KindOfParameter>(ParameterFloatValue_getQPM(p) &
+                                           0x3F),
+        true);
+  } break;
+
   case C_BO_NA_1: {
     info = std::make_shared<Object::BinaryCmd>(
         Byte32(Bitstring32Command_getValue(
@@ -893,6 +925,28 @@ InformationObject Transformer::asInformationObject(
         SetpointCommandShortWithCP56Time2a_create(
             nullptr, informationObjectAddress, i->getTarget(), select,
             i->getQualifier().get(), &time));
+  } break;
+
+    // parameters of measured values: QPM = kind, LPC = POP = 0
+  case P_ME_NA_1: {
+    auto i = as<Object::NormalizedParameter>(info);
+    io = reinterpret_cast<InformationObject>(ParameterNormalizedValue_create(
+        nullptr, informationObjectAddress, i->getTarget().get(),
+        static_cast<QualifierOfParameterMV>(i->getKind())));
+  } break;
+
+  case P_ME_NB_1: {
+    auto i = as<Object::ScaledParameter>(info);
+    io = reinterpret_cast<InformationObject>(ParameterScaledValue_create(
+        nullptr, informationObjectAddress, i->getTarget().get(),
+        static_cast<QualifierOfParameterMV>(i->getKind())));
+  } break;
+
+  case P_ME_NC_1: {
+    auto i = as<Object::ShortParameter>(info);
+    io = reinterpret_cast<InformationObject>(ParameterFloatValue_create(
+        nullptr, informationObjectAddress, i->getTarget(),
+        static_cast<QualifierOfParameterMV>(i->getKind())));
   } break;
 
   case M_SP_TA_1:

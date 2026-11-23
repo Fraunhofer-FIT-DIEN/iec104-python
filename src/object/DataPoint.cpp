@@ -606,6 +606,11 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
     const auto type =
         Transformer::asType(*pointInfo, resolved.value_or(isTimestamped()));
     bool allowed = Transformer::causeAllowed(type, cause);
+    if (allowed && pointInfo->getCategory() == InfoCategory::PARAMETER) {
+      // a client loads a parameter, a server confirms or reports it
+      allowed = is_server ? cause != CS101_COT_ACTIVATION
+                          : cause == CS101_COT_ACTIVATION;
+    }
     if (allowed && pointInfo->getCategory() == InfoCategory::COMMAND) {
       const bool negativeReply =
           cause >= CS101_COT_UNKNOWN_TYPE_ID && cause <= CS101_COT_UNKNOWN_IOA;

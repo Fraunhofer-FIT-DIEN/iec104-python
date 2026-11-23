@@ -1553,6 +1553,18 @@ void Connection::setAwaitBitstringTermination(const bool value) {
 bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
                           const CS101_CauseOfTransmission cause,
                           const std::optional<bool> timestamp) {
+  // parameter of measured values: loaded with an activation, completed by
+  // the ACT_CON, which carries the value in operation (101 7.4.9, E2)
+  if (point->getInfo()->getCategory() == Object::InfoCategory::PARAMETER) {
+    if (cause != CS101_COT_ACTIVATION) {
+      throw std::invalid_argument("A parameter is loaded with cause "
+                                  "ACTIVATION only");
+    }
+    auto message = Message::OutgoingMessage::create(point, false, timestamp);
+    message->setCauseOfTransmission(cause);
+    return command(std::move(message), true, COMMAND_AWAIT_CON);
+  }
+
   // is a supported control command?
   if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND) {
     throw std::invalid_argument("Invalid point type");
@@ -1918,6 +1930,42 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
       // first, then the configured initialization is repeated (DEC-12)
       instance->handleEndOfInitialization(station,
                                           EndOfInitialization_getCOI(io));
+      handled = true;
+    }
+
+    // parameter of measured values: the ACT_CON and the interrogation
+    // carry the value in operation (101 7.4.9, V3 plan E2)
+    if (type >= P_ME_NA_1 && type <= P_ME_NC_1) {
+      if (!station) {
+        instance->onUnexpectedMessage(message, UNKNOWN_CA);
+        throw std::domain_error("Unknown station");
+      }
+      const bool interrogated = cot >= CS101_COT_INTERROGATED_BY_STATION &&
+                                cot <= CS101_COT_INTERROGATED_BY_GROUP_16;
+      // an interrogation reply may carry several parameters
+      while (message->next()) {
+        if (!message->getInformationObject()) {
+          throw std::domain_error("Malformed information object");
+        }
+        auto point = station->getPoint(message->getIOA());
+        if (!point && interrogated) {
+          client->onNewPoint(station, message->getIOA(), type);
+          point = station->getPoint(message->getIOA());
+        }
+        if (!point) {
+          instance->onUnexpectedMessage(message, UNKNOWN_IOA);
+          throw std::domain_error("Unknown point");
+        }
+        if (point->getType() != type) {
+          instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
+          throw std::domain_error("Mismatched TypeID");
+        }
+        if (interrogated || cot == CS101_COT_ACTIVATION_CON) {
+          point->onReceive(message);
+        }
+      }
+      // after onReceive: the waiting transmit() sees the value in operation
+      instance->setCommandSuccess(message);
       handled = true;
     }
 

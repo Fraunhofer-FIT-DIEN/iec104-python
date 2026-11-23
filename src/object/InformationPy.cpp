@@ -819,6 +819,137 @@ The setter is available via point.value=xyz)def")
           "None: This information does not contain quality information.")
       .def("__repr__", &Object::ShortCmd::toString);
 
+  py::class_<Object::NormalizedParameter, Object::Information,
+             std::shared_ptr<Object::NormalizedParameter>>(
+      m, "NormalizedParameter",
+      "This class represents a parameter of measured values, normalized value "
+      "(P_ME_NA_1)")
+      .def(
+          py::init(
+              [](const py::object &value, const CS101_KindOfParameter kind) {
+                return Object::NormalizedParameter::create(
+                    toNumber<NormalizedFloat>(value), kind);
+              }),
+          R"def(__init__(self: c104.NormalizedParameter, value: c104.NormalizedFloat, kind: c104.Kpa) -> None
+
+create a parameter of measured values, normalized value (P_ME_NA_1) (IEC 60870-5-101 7.3.5)
+
+A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+Parameters
+----------
+value: c104.NormalizedFloat
+    Parameter value [-1.f, 1.f]
+kind: c104.Kpa
+    Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+Raises
+------
+ValueError
+    kind is NOT_USED or undefined
+
+Example
+-------
+>>> parameter = c104.NormalizedParameter(value=c104.NormalizedFloat(0.25), kind=c104.Kpa.THRESHOLD)
+)def",
+          "value"_a, "kind"_a)
+      .def_property_readonly(
+          "value", &Object::NormalizedParameter::getValue,
+          "c104.NormalizedFloat: the parameter value (read-only)\n\n"
+          "The setter is available via point.value=xyz")
+      .def_property_readonly("kind", &Object::NormalizedParameter::getKind,
+                             "c104.Kpa: the kind of parameter (read-only)")
+      .def_property_readonly(
+          "quality", &Object::NormalizedParameter::getQuality,
+          "None: This information does not contain quality information.")
+      .def("__repr__", &Object::NormalizedParameter::toString);
+
+  py::class_<Object::ScaledParameter, Object::Information,
+             std::shared_ptr<Object::ScaledParameter>>(
+      m, "ScaledParameter",
+      "This class represents a parameter of measured values, scaled value "
+      "(P_ME_NB_1)")
+      .def(
+          py::init(
+              [](const py::object &value, const CS101_KindOfParameter kind) {
+                return Object::ScaledParameter::create(
+                    toNumber<LimitedInt16>(value), kind);
+              }),
+          R"def(__init__(self: c104.ScaledParameter, value: c104.Int16, kind: c104.Kpa) -> None
+
+create a parameter of measured values, scaled value (P_ME_NB_1) (IEC 60870-5-101 7.3.5)
+
+A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+Parameters
+----------
+value: c104.Int16
+    Parameter value [-32768, 32767]
+kind: c104.Kpa
+    Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+Raises
+------
+ValueError
+    kind is NOT_USED or undefined
+
+Example
+-------
+>>> parameter = c104.ScaledParameter(value=c104.Int16(100), kind=c104.Kpa.THRESHOLD)
+)def",
+          "value"_a, "kind"_a)
+      .def_property_readonly("value", &Object::ScaledParameter::getValue,
+                             "c104.Int16: the parameter value (read-only)\n\n"
+                             "The setter is available via point.value=xyz")
+      .def_property_readonly("kind", &Object::ScaledParameter::getKind,
+                             "c104.Kpa: the kind of parameter (read-only)")
+      .def_property_readonly(
+          "quality", &Object::ScaledParameter::getQuality,
+          "None: This information does not contain quality information.")
+      .def("__repr__", &Object::ScaledParameter::toString);
+
+  py::class_<Object::ShortParameter, Object::Information,
+             std::shared_ptr<Object::ShortParameter>>(
+      m, "ShortParameter",
+      "This class represents a parameter of measured values, short floating "
+      "point value (P_ME_NC_1)")
+      .def(
+          py::init([](const float value, const CS101_KindOfParameter kind) {
+            return Object::ShortParameter::create(value, kind);
+          }),
+          R"def(__init__(self: c104.ShortParameter, value: float, kind: c104.Kpa) -> None
+
+create a parameter of measured values, short floating point value (P_ME_NC_1) (IEC 60870-5-101 7.3.5)
+
+A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+Parameters
+----------
+value: float
+    Parameter value in 32-bit precision
+kind: c104.Kpa
+    Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+Raises
+------
+ValueError
+    kind is NOT_USED or undefined
+
+Example
+-------
+>>> parameter = c104.ShortParameter(value=0.5, kind=c104.Kpa.THRESHOLD)
+)def",
+          "value"_a, "kind"_a)
+      .def_property_readonly("value", &Object::ShortParameter::getValue,
+                             "float: the parameter value (read-only)\n\n"
+                             "The setter is available via point.value=xyz")
+      .def_property_readonly("kind", &Object::ShortParameter::getKind,
+                             "c104.Kpa: the kind of parameter (read-only)")
+      .def_property_readonly(
+          "quality", &Object::ShortParameter::getQuality,
+          "None: This information does not contain quality information.")
+      .def("__repr__", &Object::ShortParameter::toString);
+
   py::class_<Object::BinaryCounterInfo, Object::Information,
              std::shared_ptr<Object::BinaryCounterInfo>>(
       m, "BinaryCounterInfo",

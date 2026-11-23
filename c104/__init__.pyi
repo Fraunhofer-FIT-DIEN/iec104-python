@@ -1804,6 +1804,151 @@ class Int7:
         ...
     def __hash__(self) -> int:
         ...
+class Kpa:
+    """
+    This enum contains the kinds of parameter of measured values (IEC 60870-5-101 7.2.6.24).
+    """
+    HIGH_LIMIT: typing.ClassVar[Kpa]
+    LOW_LIMIT: typing.ClassVar[Kpa]
+    NOT_USED: typing.ClassVar[Kpa]
+    SMOOTHING_FACTOR: typing.ClassVar[Kpa]
+    THRESHOLD: typing.ClassVar[Kpa]
+    __members__: typing.ClassVar[dict[str, Kpa]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
+class NormalizedParameter(Information):
+    """
+    This class represents a parameter of measured values, normalized value (P_ME_NA_1)
+    """
+    def __init__(self, value: NormalizedFloat | float, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, normalized value (P_ME_NA_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: c104.NormalizedFloat
+            Parameter value [-1.f, 1.f]
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.NormalizedParameter(value=c104.NormalizedFloat(0.25), kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> NormalizedFloat:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
+class ScaledParameter(Information):
+    """
+    This class represents a parameter of measured values, scaled value (P_ME_NB_1)
+    """
+    def __init__(self, value: Int16 | int, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, scaled value (P_ME_NB_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: c104.Int16
+            Parameter value [-32768, 32767]
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.ScaledParameter(value=c104.Int16(100), kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> Int16:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
+class ShortParameter(Information):
+    """
+    This class represents a parameter of measured values, short floating point value (P_ME_NC_1)
+    """
+    def __init__(self, value: float, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, short floating point value (P_ME_NC_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: float
+            Parameter value in 32-bit precision
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.ShortParameter(value=0.5, kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> float:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
 class NormalizedCmd(Information):
     """
     This class represents all specific normalized set point command information
@@ -4868,6 +5013,9 @@ class Type:
     M_ST_NA_1: typing.ClassVar[Type]
     M_ST_TA_1: typing.ClassVar[Type]
     M_ST_TB_1: typing.ClassVar[Type]
+    P_ME_NA_1: typing.ClassVar[Type]
+    P_ME_NB_1: typing.ClassVar[Type]
+    P_ME_NC_1: typing.ClassVar[Type]
     __members__: typing.ClassVar[dict[str, Type]]
     @property
     def name(self) -> str:

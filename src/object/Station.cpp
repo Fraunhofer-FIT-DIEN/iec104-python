@@ -316,10 +316,12 @@ void Station::setPointGroups(const std::shared_ptr<DataPoint> &point,
   }
   const auto category = point->getInfo()->getCategory();
   const bool counter = category == InfoCategory::MONITORING_COUNTER;
-  if (!counter && category != InfoCategory::MONITORING_STATUS) {
+  // parameters of measured values are reported by group interrogation too
+  if (!counter && category != InfoCategory::MONITORING_STATUS &&
+      category != InfoCategory::PARAMETER) {
     throw std::invalid_argument(
-        "Groups are only available for monitoring states, measured values "
-        "and counters, but not for " +
+        "Groups are only available for monitoring states, measured values, "
+        "counters and parameters, but not for " +
         point->getInfo()->name());
   }
   const int maximum = counter ? 4 : 16;

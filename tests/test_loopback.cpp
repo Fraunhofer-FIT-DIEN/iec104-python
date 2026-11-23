@@ -2087,3 +2087,72 @@ TEST_CASE("E1: a large interrogation answers completely, commands overtake",
   }
   server->stop();
 }
+
+TEST_CASE("E2: parameters of measured values", "[loopback][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26225;
+  using Kpa = CS101_KindOfParameter;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  auto svStation = server->addStation(5);
+  svStation->addPoint(10, M_ME_NC_1);
+  auto svShort = svStation->addPoint(
+      20, Object::ShortParameter::create(0.5f, Kpa::THRESHOLD), std::nullopt, 0,
+      10);
+  auto svNormalized = svStation->addPoint(
+      21, Object::NormalizedParameter::create(NormalizedFloat(0.25f),
+                                              Kpa::SMOOTHING_FACTOR));
+  auto svScaled = svStation->addPoint(
+      22, Object::ScaledParameter::create(LimitedInt16(100), Kpa::LOW_LIMIT));
+  REQUIRE(svShort->getRelatedInformationObjectAddress() == 10);
+  REQUIRE(svShort->getType() == P_ME_NC_1);
+  REQUIRE(svNormalized->getType() == P_ME_NA_1);
+  REQUIRE(svScaled->getType() == P_ME_NB_1);
+  REQUIRE_NOTHROW(server->start());
+
+  auto client = Client::create(50, 3000);
+  auto conn = client->addConnection("127.0.0.1", port, INIT_NONE);
+  auto clStation = conn->addStation(5);
+  auto clShort = clStation->addPoint(
+      20, Object::ShortParameter::create(0.75f, Kpa::THRESHOLD));
+  auto clNormalized = clStation->addPoint(
+      21, Object::NormalizedParameter::create(NormalizedFloat(-0.5f),
+                                              Kpa::SMOOTHING_FACTOR));
+  // the kind differs from the server's parameter at this address
+  auto clScaled = clStation->addPoint(
+      22, Object::ScaledParameter::create(LimitedInt16(7), Kpa::HIGH_LIMIT));
+  client->start();
+  REQUIRE(waitUntil([&]() { return conn->getState() == OPEN; }, 8000));
+
+  // accepted without on_receive: the new value is in operation
+  REQUIRE(clShort->transmit(CS101_COT_ACTIVATION));
+  REQUIRE(std::get<float>(svShort->getValue()) == 0.75f);
+  REQUIRE(std::get<float>(clShort->getValue()) == 0.75f);
+  REQUIRE(clNormalized->transmit(CS101_COT_ACTIVATION));
+  REQUIRE(std::get<NormalizedFloat>(svNormalized->getValue()).get() == -0.5f);
+
+  // another kind: refused, the confirmation carries the value in operation
+  REQUIRE_FALSE(clScaled->transmit(CS101_COT_ACTIVATION));
+  REQUIRE(std::get<LimitedInt16>(svScaled->getValue()).get() == 100);
+  REQUIRE(std::get<LimitedInt16>(clScaled->getValue()).get() == 100);
+  auto kind = std::dynamic_pointer_cast<Object::Parameter>(clScaled->getInfo());
+  REQUIRE(kind);
+  REQUIRE(kind->getKind() == Kpa::LOW_LIMIT);
+
+  // a parameter is loaded with an activation only
+  REQUIRE_THROWS_AS(clShort->transmit(CS101_COT_DEACTIVATION),
+                    std::invalid_argument);
+
+  // reported by station interrogation
+  svNormalized->setValue(InfoValue{NormalizedFloat(0.125f)});
+  REQUIRE(conn->interrogation(5, CS101_COT_ACTIVATION, QOI_STATION, true));
+  REQUIRE(waitUntil(
+      [&]() {
+        auto v = clNormalized->getValue();
+        return std::get<NormalizedFloat>(v).get() == 0.125f;
+      },
+      3000));
+
+  REQUIRE_NOTHROW(client->stop());
+  REQUIRE_NOTHROW(server->stop());
+}

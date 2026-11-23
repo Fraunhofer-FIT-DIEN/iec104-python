@@ -281,6 +281,22 @@ std::string QualifierOfCommand_toString(const int qualifier) {
   }
 }
 
+std::string KindOfParameter_toString(const CS101_KindOfParameter kind) {
+  switch (kind) {
+  case CS101_KindOfParameter::NOT_USED:
+    return "NOT_USED";
+  case CS101_KindOfParameter::THRESHOLD:
+    return "THRESHOLD";
+  case CS101_KindOfParameter::SMOOTHING_FACTOR:
+    return "SMOOTHING_FACTOR";
+  case CS101_KindOfParameter::LOW_LIMIT:
+    return "LOW_LIMIT";
+  case CS101_KindOfParameter::HIGH_LIMIT:
+    return "HIGH_LIMIT";
+  }
+  return std::to_string(static_cast<int>(kind));
+}
+
 std::string ConnectionState_toString(const ConnectionState &state) {
   switch (state) {
   case CLOSED:

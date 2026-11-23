@@ -202,6 +202,7 @@ set(c104_SOURCES
     src/object/information/ProtectionEquipmentStartEventsInfo.h
     src/object/information/ProtectionEquipmentOutputCircuitInfo.h
     src/object/information/StatusWithChangeDetection.h
+    src/object/information/Parameter.h
     src/object/DataPoint.h
     src/object/Station.h
     src/remote/Helper.h
@@ -247,6 +248,7 @@ set(c104_SOURCES
     src/object/information/ProtectionEquipmentStartEventsInfo.cpp
     src/object/information/ProtectionEquipmentOutputCircuitInfo.cpp
     src/object/information/StatusWithChangeDetection.cpp
+    src/object/information/Parameter.cpp
     src/object/DataPoint.cpp
     src/object/Station.cpp
     src/bindings.h

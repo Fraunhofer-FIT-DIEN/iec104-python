@@ -193,6 +193,18 @@ Transformer::fromType(const IEC60870_5_TypeID type) {
     info = std::make_shared<StatusWithChangeDetection>(
         FieldSet16(0), FieldSet16(0), Quality::None, std::nullopt, false);
     break;
+  case P_ME_NA_1:
+    info = std::make_shared<NormalizedParameter>(
+        NormalizedFloat(0), CS101_KindOfParameter::THRESHOLD, false);
+    break;
+  case P_ME_NB_1:
+    info = std::make_shared<ScaledParameter>(
+        LimitedInt16(0), CS101_KindOfParameter::THRESHOLD, false);
+    break;
+  case P_ME_NC_1:
+    info = std::make_shared<ShortParameter>(
+        0.0f, CS101_KindOfParameter::THRESHOLD, false);
+    break;
   default:
     throw std::invalid_argument("Unsupported type " +
                                 std::string(TypeID_toString(type)));
@@ -232,6 +244,9 @@ const std::unordered_map<std::type_index, TypeForms> &typeForms() {
       {typeid(ScaledCmd), {C_SE_NB_1, C_SE_TB_1}},
       {typeid(ShortCmd), {C_SE_NC_1, C_SE_TC_1}},
       {typeid(ClockSyncInfo), {0, C_CS_NA_1}},
+      {typeid(NormalizedParameter), {P_ME_NA_1, 0}},
+      {typeid(ScaledParameter), {P_ME_NB_1, 0}},
+      {typeid(ShortParameter), {P_ME_NC_1, 0}},
   };
   return forms;
 }

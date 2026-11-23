@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- parameters of measured values (IEC 60870-5-101 7.4.9): **c104.NormalizedParameter**, **c104.ScaledParameter** and **c104.ShortParameter** (P_ME_NA_1, P_ME_NB_1, P_ME_NC_1) with the kind **c104.Kpa** (threshold, smoothing factor, low and high limit); a client loads a parameter with ``point.transmit(cause=c104.Cot.ACTIVATION)``, which completes on the ACT_CON and stores the value in operation that it carries; a server accepts it unless **Point.on_receive** refuses it or the kind differs, confirms with the value in operation, and reports parameters in station and group interrogations
 - **Server.max_command_delay** (``datetime.timedelta | None``, default None) drops time-tagged commands (C_SC_TA_1 .. C_BO_TA_1) whose time tag lies outside the window or is flagged invalid without any answer, as IEC 60870-5-104 clause 8 requires; **Server.on_late_command** reports them; **Server.require_command_time_tag** refuses commands without time tag (COT 44, IEC 60870-5-104 9.5); clock synchronization is not checked
 - **Server.auto_end_of_initialization** and **Connection.reinit_on_end_of_initialization** control the end of initialization handling (M_EI_NA_1), see Breaking changes
 - **Point.cancel_selection()** cancels the selection of a client command point in select-and-execute mode (DEACTIVATION, waits for DEACTIVATION_CON, IEC 60870-5-101 7.4.7)

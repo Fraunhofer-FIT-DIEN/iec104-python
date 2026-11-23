@@ -130,7 +130,10 @@ void init_enums(py::module_ &m) {
       .value("C_TS_NA_1", IEC60870_5_TypeID::C_TS_NA_1)
       .value("C_RP_NA_1", IEC60870_5_TypeID::C_RP_NA_1)
       .value("C_CD_NA_1", IEC60870_5_TypeID::C_CD_NA_1)
-      .value("C_TS_TA_1", IEC60870_5_TypeID::C_TS_TA_1);
+      .value("C_TS_TA_1", IEC60870_5_TypeID::C_TS_TA_1)
+      .value("P_ME_NA_1", IEC60870_5_TypeID::P_ME_NA_1)
+      .value("P_ME_NB_1", IEC60870_5_TypeID::P_ME_NB_1)
+      .value("P_ME_NC_1", IEC60870_5_TypeID::P_ME_NC_1);
 
   py::enum_<CS101_CauseOfTransmission>(
       m, "Cot",
@@ -347,6 +350,16 @@ void init_enums(py::module_ &m) {
       .value("GENERAL_RESET", CS101_QualifierOfResetProcess::GENERAL_RESET)
       .value("RESET_PENDING_INFO_WITH_TIME_TAG",
              CS101_QualifierOfResetProcess::RESET_PENDING_INFO_WITH_TIME_TAG);
+
+  py::enum_<CS101_KindOfParameter>(
+      m, "Kpa",
+      "This enum contains the kinds of parameter of measured values "
+      "(IEC 60870-5-101 7.2.6.24).")
+      .value("NOT_USED", CS101_KindOfParameter::NOT_USED)
+      .value("THRESHOLD", CS101_KindOfParameter::THRESHOLD)
+      .value("SMOOTHING_FACTOR", CS101_KindOfParameter::SMOOTHING_FACTOR)
+      .value("LOW_LIMIT", CS101_KindOfParameter::LOW_LIMIT)
+      .value("HIGH_LIMIT", CS101_KindOfParameter::HIGH_LIMIT);
 
   py::enum_<CS101_CauseOfInitialization>(
       m, "Coi",
