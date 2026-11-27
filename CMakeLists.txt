@@ -211,6 +211,7 @@ set(c104_SOURCES
     src/remote/TransportSecurity.h
     src/remote/Connection.cpp
     src/remote/ConnectionFile.cpp
+    src/remote/ConnectionRedundancy.cpp
     src/remote/FileTransferError.h
     src/remote/Connection.h
     src/remote/message/IMessageInterface.h
@@ -304,6 +305,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_loopback.cpp
     tests/test_server_file.cpp
     tests/test_server_redundancy.cpp
+    tests/test_client_redundancy.cpp
     tests/test_protocol_parameters.cpp
     tests/test_module_functions.cpp
     tests/test_callback_signature.cpp

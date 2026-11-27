@@ -210,6 +210,26 @@ public:
   getConnectionFromCommonAddress(uint_fast16_t commonAddress);
 
   /**
+   * @brief form a redundancy group (IEC 60870-5-104 clause 10, V3 plan G2)
+   *
+   * Exactly one connection of the group is started, the others stay open and
+   * stopped. Only while the client is stopped.
+   *
+   * @param members at least two closed connections of this client that are
+   * not in a group and do not use Init.MUTED
+   * @throws std::invalid_argument invalid members
+   * @throws std::runtime_error the client is running
+   */
+  void addRedundancyGroup(
+      const std::vector<std::shared_ptr<Remote::Connection>> &members);
+
+  /**
+   * @brief the redundancy groups of this client, members in group order
+   */
+  std::vector<std::vector<std::shared_ptr<Remote::Connection>>>
+  getRedundancyGroups() const;
+
+  /**
    * @brief reestablish lost connections
    */
   void reconnectAll() const;
@@ -408,6 +428,9 @@ private:
 
   /// @brief list of all created connections to remote servers
   Remote::ConnectionVector connections;
+
+  /// @brief redundancy groups (G2), guarded by connections_mutex
+  std::vector<std::shared_ptr<Remote::RedundancyGroup>> redundancyGroups;
 
   /**
    * @brief state of the run loop, shared with the run thread

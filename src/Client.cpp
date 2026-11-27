@@ -407,6 +407,80 @@ bool Client::removeConnection(const std::string &ip,
   return true;
 }
 
+void Client::addRedundancyGroup(
+    const std::vector<std::shared_ptr<Remote::Connection>> &members) {
+  if (members.size() < 2) {
+    throw std::invalid_argument(
+        "A redundancy group needs at least two connections");
+  }
+  Module::ScopedGilRelease const scoped("Client.add_redundancy_group");
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  if (enabled.load()) {
+    throw std::runtime_error(
+        "Redundancy groups can only be added while the client is stopped");
+  }
+  std::lock_guard<Module::GilAwareMutex> const lock(connections_mutex);
+  for (std::size_t i = 0; i < members.size(); ++i) {
+    const auto &member = members[i];
+    if (!member ||
+        std::ranges::find(connections, member) == connections.end()) {
+      throw std::invalid_argument(
+          "A redundancy group takes connections of this client only");
+    }
+    for (std::size_t j = 0; j < i; ++j) {
+      if (members[j] == member) {
+        throw std::invalid_argument(
+            "Connection " + member->getConnectionString() + " is listed twice");
+      }
+    }
+    if (member->getRedundancyGroup()) {
+      throw std::invalid_argument("Connection " +
+                                  member->getConnectionString() +
+                                  " is already in a redundancy group");
+    }
+    if (member->getInit() == INIT_MUTED) {
+      throw std::invalid_argument(
+          "Connection " + member->getConnectionString() +
+          " uses Init.MUTED, the group decides which member is started");
+    }
+    if (member->getState() != CLOSED) {
+      throw std::invalid_argument("Connection " +
+                                  member->getConnectionString() +
+                                  " must be closed to join a redundancy group");
+    }
+  }
+
+  auto group = std::make_shared<Remote::RedundancyGroup>();
+  group->client = shared_from_this();
+  for (const auto &member : members) {
+    group->members.push_back(member);
+  }
+  for (const auto &member : members) {
+    member->setRedundancyGroup(group);
+  }
+  redundancyGroups.push_back(std::move(group));
+}
+
+std::vector<std::vector<std::shared_ptr<Remote::Connection>>>
+Client::getRedundancyGroups() const {
+  std::vector<std::shared_ptr<Remote::RedundancyGroup>> groups;
+  {
+    std::lock_guard<Module::GilAwareMutex> const lock(connections_mutex);
+    groups = redundancyGroups;
+  }
+  std::vector<std::vector<std::shared_ptr<Remote::Connection>>> result;
+  for (const auto &group : groups) {
+    std::vector<std::shared_ptr<Remote::Connection>> members;
+    for (const auto &weak : group->members) {
+      if (auto member = weak.lock()) {
+        members.push_back(std::move(member));
+      }
+    }
+    result.push_back(std::move(members));
+  }
+  return result;
+}
+
 void Client::reconnectAll() const {
   Module::ScopedGilRelease const scoped("Client.reconnectAll");
 

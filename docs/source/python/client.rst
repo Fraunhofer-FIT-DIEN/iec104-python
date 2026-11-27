@@ -6,3 +6,23 @@ Client
 .. autoclass:: c104.Client
    :members:
    :exclude-members: __new__
+
+Redundancy groups
+-----------------
+
+``Client.add_redundancy_group`` combines connections to the same process image of a server, usually one per network
+path, into a redundancy group (IEC 60870-5-104 clause 10). Exactly one connection of a group is started and carries
+user data; the others are opened as well, stay stopped and are supervised with test frames.
+
+* The first connection of the group that opens is started.
+* When the started connection closes, because the connection was lost or t1 expired, the next open connection of the
+  group in the order given is started and runs its ``Init`` procedure. Use ``Init.ALL`` or ``Init.INTERROGATION`` so
+  that the station interrogation recovers data that may have been lost during the switch-over (104 10.5).
+* A connection that reopens stays stopped: there is no automatic switch-back.
+* ``Connection.activate()`` switches over manually: STOPDT on the started connection, then STARTDT on this one.
+* Commands sent on a connection that closes are not repeated on the next one; the application decides whether to send
+  them again (104 10.5).
+* Connections outside a group are started as soon as they open, as before.
+
+The server must keep one process image for the connections of a group, for c104 servers
+``c104.ServerMode.SINGLE_REDUNDANCY_GROUP`` or ``MULTIPLE_REDUNDANCY_GROUPS``.

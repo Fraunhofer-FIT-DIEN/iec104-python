@@ -94,6 +94,46 @@ void init_connection(py::module_ &m) {
       .def_property_readonly(
           "is_muted", &Remote::Connection::isMuted,
           "bool: test if the connection is muted (read-only)")
+      .def_property_readonly(
+          "is_started", &Remote::Connection::isStarted,
+          "bool: test if the connection is open and started, i.e. STARTDT "
+          "was confirmed and no STOPDT requested since (read-only)")
+      .def_property_readonly(
+          "redundancy_group",
+          [](const Remote::Connection &self) {
+            return Module::vector_to_tuple(self.getRedundancyMembers());
+          },
+          "tuple[c104.Connection, ...]: the members of the redundancy group "
+          "of this connection, empty outside a group (read-only)")
+      .def(
+          "activate", &Remote::Connection::activate,
+          R"def(activate(self: c104.Connection, timeout_ms: int = 10000) -> bool
+
+switch the redundancy group of this connection over to this connection (IEC 60870-5-104 10.2)
+
+Sends STOPDT on the started connection of the group and waits for its confirmation, then sends STARTDT on this connection and waits for STARTDT_CON. The Init procedure of this connection runs afterwards, in the background.
+
+Parameters
+----------
+timeout_ms: int
+    how long to wait for each confirmation in milliseconds
+
+Returns
+-------
+bool
+    True if this connection is started
+
+Raises
+------
+ValueError
+    the connection is not in a redundancy group
+
+Example
+-------
+>>> if backup.activate():
+>>>     print("backup carries the data now")
+)def",
+          "timeout_ms"_a = 10000)
       .def_property(
           "await_activation_termination",
           &Remote::Connection::isAwaitActivationTermination,

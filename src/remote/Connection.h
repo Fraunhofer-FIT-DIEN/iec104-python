@@ -43,6 +43,23 @@
 #include <deque>
 
 namespace Remote {
+class Connection;
+
+/**
+ * @brief connections of one client to the same process image, of which only
+ * one is started (redundancy group, IEC 60870-5-104 clause 10, V3 plan G2)
+ */
+struct RedundancyGroup {
+  /// @brief guards started
+  std::mutex mutex;
+  /// @brief members in the order given, fixed at creation
+  std::vector<std::weak_ptr<Connection>> members;
+  /// @brief the member chosen to carry user data, empty if none is open
+  std::weak_ptr<Connection> started;
+  /// @brief owner of the members, also after a member was removed from it
+  std::weak_ptr<Client> client;
+};
+
 /**
  * @brief connection model for connections via client component to remote
  * servers
@@ -312,6 +329,40 @@ public:
    * @return information on operation success
    */
   bool unmute() const;
+
+  // REDUNDANCY (IEC 60870-5-104 clause 10, V3 plan G2)
+
+  /**
+   * @brief join a redundancy group, see Client::addRedundancyGroup()
+   */
+  void setRedundancyGroup(std::shared_ptr<RedundancyGroup> group);
+
+  /**
+   * @brief the redundancy group of this connection or nullptr
+   */
+  std::shared_ptr<RedundancyGroup> getRedundancyGroup() const;
+
+  /**
+   * @brief the members of the redundancy group of this connection, empty
+   * outside a group
+   */
+  std::vector<std::shared_ptr<Connection>> getRedundancyMembers() const;
+
+  /**
+   * @brief manual switch-over (104 10.2): STOPDT on the started connection of
+   * the group, wait for STOPDT_CON, then STARTDT on this connection and wait
+   * for STARTDT_CON
+   *
+   * @param timeout_ms how long to wait for each confirmation
+   * @return true if this connection is started
+   * @throws std::invalid_argument the connection is not in a group
+   */
+  bool activate(std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief connection initialization procedure given at creation
+   */
+  ConnectionInit getInit() const { return init.load(); }
 
   // Client accessors
 
@@ -809,6 +860,33 @@ private:
 
   /// @brief STARTDT confirmed and no STOPDT requested since, see isStarted()
   mutable std::atomic_bool transferStarted{false};
+
+  /// @brief counts STOPDT_CON, see activate()
+  std::atomic_uint_fast32_t stopConfirmations{0};
+
+  /// @brief guards redundancyGroup
+  mutable std::mutex group_mutex{};
+
+  /// @brief redundancy group, nullptr outside a group (G2)
+  std::shared_ptr<RedundancyGroup> redundancyGroup;
+
+  /**
+   * @brief whether this opened connection may send STARTDT: always outside a
+   * group, in a group only if no other open member is the started one (then
+   * this one becomes it)
+   */
+  bool claimStart();
+
+  /**
+   * @brief this connection carries user data now (STARTDT_CON received)
+   */
+  void markStarted();
+
+  /**
+   * @brief the started member of the group closed: start the next open
+   * member (104 10.5, 10.6), or none if no member is open
+   */
+  void failOver();
 
   /// @brief current state of state machine behaviour
   std::atomic<ConnectionState> state{CLOSED};

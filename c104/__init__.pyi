@@ -515,6 +515,40 @@ class Client:
         -------
         >>> my_client.reconnect_all()
         """
+    def add_redundancy_group(self, connections: list[Connection]) -> None:
+        """
+        form a redundancy group of connections to the same process image of a server (IEC 60870-5-104 clause 10), only while the client is stopped
+
+        Exactly one connection of the group is started and carries user data; the others are opened as well, stay stopped and are supervised with test frames. When the started connection closes (connection loss, or t1 expired) the next open connection of the group is started and runs its Init procedure, an interrogation for Init.ALL and Init.INTERROGATION. A connection that reopens stays stopped: there is no automatic switch-back. Connection.activate() switches over manually.
+
+        Parameters
+        ----------
+        connections: list[c104.Connection]
+            at least two closed connections of this client that are in no group yet and do not use Init.MUTED; their order decides which connection takes over next
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            fewer than two connections, a connection of another client, listed twice, already in a group, Init.MUTED or not closed
+        RuntimeError
+            the client is running
+
+        Example
+        -------
+        >>> primary = my_client.add_connection(ip="192.168.50.3", port=2404, init=c104.Init.ALL)
+        >>> backup = my_client.add_connection(ip="192.168.51.3", port=2404, init=c104.Init.ALL)
+        >>> my_client.add_redundancy_group(connections=[primary, backup])
+        >>> my_client.start()
+        """
+    @property
+    def redundancy_groups(self) -> list[tuple[Connection, ...]]:
+        """
+        the redundancy groups of this client (read-only)
+        """
     def remove_connection(self, ip: str, port: int = 2404) -> bool:
         """
         close and remove an existing remote server connection from this client
@@ -1347,6 +1381,42 @@ class Connection:
     def is_connected(self) -> bool:
         """
         test if the connection is opened
+        """
+    @property
+    def is_started(self) -> bool:
+        """
+        test if the connection is open and started, i.e. STARTDT was confirmed and no STOPDT requested since (read-only)
+        """
+    @property
+    def redundancy_group(self) -> tuple[Connection, ...]:
+        """
+        the members of the redundancy group of this connection, empty outside a group (read-only)
+        """
+    def activate(self, timeout_ms: int = 10000) -> bool:
+        """
+        switch the redundancy group of this connection over to this connection (IEC 60870-5-104 10.2)
+
+        Sends STOPDT on the started connection of the group and waits for its confirmation, then sends STARTDT on this connection and waits for STARTDT_CON. The Init procedure of this connection runs afterwards, in the background.
+
+        Parameters
+        ----------
+        timeout_ms: int
+            how long to wait for each confirmation in milliseconds
+
+        Returns
+        -------
+        bool
+            True if this connection is started
+
+        Raises
+        ------
+        ValueError
+            the connection is not in a redundancy group
+
+        Example
+        -------
+        >>> if backup.activate():
+        >>>     print("backup carries the data now")
         """
     @property
     def is_muted(self) -> bool:

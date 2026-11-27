@@ -652,6 +652,12 @@ void Connection::setMuted(bool value) {
   // STARTDT_CON (value false) starts, STOPDT_CON (value true) stops the data
   // transfer, independent of the initialization state below
   transferStarted.store(!value);
+  if (!value) {
+    // the connection that received STARTDT_CON is the started one (G2)
+    markStarted();
+  } else {
+    ++stopConfirmations;
+  }
   ConnectionState current = state.load();
   if (OPEN == current && value) {
     // print
@@ -758,7 +764,8 @@ void Connection::setOpen() {
   // unmute() does nothing unless the connection is already open
   setState(OPEN_MUTED);
 
-  if (INIT_MUTED != init) {
+  // in a redundancy group the other open members stay stopped (G2)
+  if (INIT_MUTED != init && claimStart()) {
     if (auto c = getClient()) {
       std::weak_ptr<Connection> weakSelf =
           shared_from_this(); // Weak reference to `this`
@@ -863,6 +870,9 @@ void Connection::setClosed() {
       }
     }
   }
+
+  // the started member of a redundancy group is gone: start the next one
+  failOver();
 
   DEBUG_PRINT(Debug::Connection,
               "set_closed] Connection closed to " + getConnectionString());
