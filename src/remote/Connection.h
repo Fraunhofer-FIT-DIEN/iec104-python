@@ -364,6 +364,34 @@ public:
    */
   ConnectionInit getInit() const { return init.load(); }
 
+  // LOCAL ADDRESS AND BUFFER (V3 plan G3)
+
+  /**
+   * @brief bind the connection to a local IPv4 address and TCP port; only
+   * for a new connection, see Client::addConnection()
+   * @param local_ip local IPv4 address, "0.0.0.0" for any
+   * @param local_port local TCP port, 0: chosen by the operating system
+   * @throws std::invalid_argument invalid address or port
+   */
+  void setLocalAddress(const std::string &local_ip,
+                       std::uint_fast16_t local_port);
+
+  /**
+   * @brief local IPv4 address given at creation, empty if none
+   */
+  std::string getLocalIP() const { return localIp; }
+
+  /**
+   * @brief local TCP port given at creation, 0 if chosen by the system
+   */
+  std::uint_fast16_t getLocalPort() const { return localPort; }
+
+  /**
+   * @brief whether k I frames wait for their acknowledgement, so the next
+   * one cannot be sent now (IEC 60870-5-104 5.5)
+   */
+  bool isTransmitBufferFull() const;
+
   // Client accessors
 
   /**
@@ -860,6 +888,12 @@ private:
 
   /// @brief STARTDT confirmed and no STOPDT requested since, see isStarted()
   mutable std::atomic_bool transferStarted{false};
+
+  /// @brief local IPv4 address, empty if the system chooses (G3)
+  std::string localIp{};
+
+  /// @brief local TCP port, 0 if the system chooses (G3)
+  std::uint_fast16_t localPort{0};
 
   /// @brief counts STOPDT_CON, see activate()
   std::atomic_uint_fast32_t stopConfirmations{0};

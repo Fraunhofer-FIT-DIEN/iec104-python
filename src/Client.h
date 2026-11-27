@@ -188,7 +188,9 @@ public:
   std::shared_ptr<Remote::Connection>
   addConnection(const std::string &ip,
                 std::uint_fast16_t port = IEC_60870_5_104_DEFAULT_PORT,
-                ConnectionInit init = INIT_ALL);
+                ConnectionInit init = INIT_ALL,
+                const std::optional<std::string> &local_ip = std::nullopt,
+                std::uint_fast16_t local_port = 0);
 
   /**
    * @brief close and remove an existing remote server connection from this

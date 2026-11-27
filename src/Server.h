@@ -223,6 +223,14 @@ public:
   std::vector<std::string> getRedundancyGroups() const;
 
   /**
+   * @brief number of ASDUs in the event buffers of the redundancy groups,
+   * summed over all groups; always 0 in CONNECTION_IS_REDUNDANCY_GROUP mode
+   * (lib60870 counts no per-connection buffer) and before the first start
+   * (V3 plan G3)
+   */
+  std::uint_fast32_t getQueuedMessageCount() const;
+
+  /**
    * @brief whether events are kept in a group event buffer while no master
    * is started (SINGLE_ and MULTIPLE_REDUNDANCY_GROUPS)
    */
@@ -1301,6 +1309,16 @@ private:
   /// lifecycle_mutex; lib60870 owns the group objects
   std::vector<std::pair<std::string, std::vector<std::string>>>
       redundancyGroups;
+
+  /// @brief guards queuesReady and groupHandles: lib60870 creates the event
+  /// buffers in CS104_Slave_start(). Never held while waiting for a thread.
+  mutable std::mutex queue_mutex{};
+
+  /// @brief the event buffers exist (set after the first start)
+  bool queuesReady{false};
+
+  /// @brief lib60870 objects of redundancyGroups, owned by the slave
+  std::vector<CS104_RedundancyGroup> groupHandles;
 
   std::priority_queue<Task> tasks;
 

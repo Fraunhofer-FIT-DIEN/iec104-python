@@ -357,7 +357,9 @@ Client::getConnectionFromCommonAddress(const std::uint_fast16_t commonAddress) {
 
 std::shared_ptr<Remote::Connection>
 Client::addConnection(const std::string &ip, const uint_fast16_t port,
-                      const ConnectionInit init) {
+                      const ConnectionInit init,
+                      const std::optional<std::string> &local_ip,
+                      const std::uint_fast16_t local_port) {
   std::string const conStr = Remote::connectionStringFormatter(ip, port);
 
   // check and insert under the same lock, concurrent calls must not add the
@@ -377,6 +379,10 @@ Client::addConnection(const std::string &ip, const uint_fast16_t port,
   auto connection = Remote::Connection::create(
       shared_from_this(), ip, port, commandTimeout_ms, init, security,
       originatorAddress.load());
+  if (local_ip.has_value() || local_port > 0) {
+    // bind before the first connect (G3); a port alone binds any address
+    connection->setLocalAddress(local_ip.value_or("0.0.0.0"), local_port);
+  }
   connections.push_back(connection);
 
   return connection;

@@ -305,7 +305,7 @@ class Client:
         -------
         >>> my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=10000)
         """
-    def add_connection(self, ip: str, port: int = 2404, init: Init | None = Init.ALL) -> Connection | None:
+    def add_connection(self, ip: str, port: int = 2404, init: Init | None = Init.ALL, local_ip: str | None = None, local_port: int = 0) -> Connection | None:
         """
         add a remote server connection to this client and return the connection object
 
@@ -317,6 +317,11 @@ class Client:
             remote terminal units port
         init: c104.Init
             communication initiation commands
+        local_ip: str, optional
+            local IPv4 address the connection binds to before connecting, None: chosen by the operating system
+        local_port: int
+            local TCP port the connection binds to, 0: chosen by the operating system; a fixed port can delay reconnects
+            while the operating system keeps the previous connection in TIME_WAIT
 
         Returns
         -------
@@ -326,11 +331,12 @@ class Client:
         Raises
         ------
         ValueError
-            ip or port are invalid
+            ip, port, local_ip or local_port are invalid
 
         Example
         -------
         >>> con = my_client.add_connection(ip="192.168.50.3", port=2406, init=c104.Init.ALL)
+        >>> backup = my_client.add_connection(ip="192.168.51.3", port=2406, local_ip="192.168.51.10")
         """
     def disconnect_all(self) -> None:
         """
@@ -1381,6 +1387,21 @@ class Connection:
     def is_connected(self) -> bool:
         """
         test if the connection is opened
+        """
+    @property
+    def local_ip(self) -> str | None:
+        """
+        local IPv4 address given to add_connection, None if the operating system chooses (read-only)
+        """
+    @property
+    def local_port(self) -> int:
+        """
+        local TCP port given to add_connection, 0 if the operating system chooses (read-only)
+        """
+    @property
+    def is_transmit_buffer_full(self) -> bool:
+        """
+        test if k I frames wait for their acknowledgement, so the next one cannot be sent now (IEC 60870-5-104 5.5); False while closed (read-only)
         """
     @property
     def is_started(self) -> bool:
@@ -4494,6 +4515,11 @@ class Server:
     def mode(self) -> ServerMode:
         """
         redundancy mode (IEC 60870-5-104 clause 10), fixed at construction (read-only)
+        """
+    @property
+    def queued_message_count(self) -> int:
+        """
+        number of ASDUs waiting in the event buffers of the redundancy groups, summed over all groups; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP and before the first start (read-only)
         """
     @property
     def redundancy_groups(self) -> list[str]:

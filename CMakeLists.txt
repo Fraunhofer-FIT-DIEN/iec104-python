@@ -306,6 +306,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_server_file.cpp
     tests/test_server_redundancy.cpp
     tests/test_client_redundancy.cpp
+    tests/test_api_gaps.cpp
     tests/test_protocol_parameters.cpp
     tests/test_module_functions.cpp
     tests/test_callback_signature.cpp

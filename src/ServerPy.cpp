@@ -141,6 +141,12 @@ Example
           "redundancy_groups", &Server::getRedundancyGroups,
           "list[str]: names of the redundancy groups added by "
           "add_redundancy_group (read-only)")
+      .def_property_readonly(
+          "queued_message_count", &Server::getQueuedMessageCount,
+          "int: number of ASDUs waiting in the event buffers of the "
+          "redundancy groups, summed over all groups; always 0 in mode "
+          "CONNECTION_IS_REDUNDANCY_GROUP and before the first start "
+          "(read-only)")
       .def(
           "add_redundancy_group", &Server::addRedundancyGroup,
           R"def(add_redundancy_group(self: c104.Server, name: str, allowed_clients: list[str]) -> None

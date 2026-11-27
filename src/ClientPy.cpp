@@ -118,7 +118,7 @@ Example
 )def")
       .def(
           "add_connection", &Client::addConnection,
-          R"def(add_connection(self: c104.Client, ip: str, port: int = 2404, init = c104.Init.ALL) -> c104.Connection | None
+          R"def(add_connection(self: c104.Client, ip: str, port: int = 2404, init = c104.Init.ALL, local_ip: str | None = None, local_port: int = 0) -> c104.Connection | None
 
 add a remote server connection to this client and return the connection object
 
@@ -130,6 +130,11 @@ port: int
     remote terminal units port
 init: c104.Init
     communication initiation commands
+local_ip: str, optional
+    local IPv4 address the connection binds to before connecting, None: chosen by the operating system
+local_port: int
+    local TCP port the connection binds to, 0: chosen by the operating system; a fixed port can delay reconnects
+    while the operating system keeps the previous connection in TIME_WAIT
 
 Returns
 -------
@@ -139,13 +144,15 @@ c104.Connection, optional
 Raises
 ------
 ValueError
-    ip or port are invalid
+    ip, port, local_ip or local_port are invalid
 
 Example
 -------
 >>> con = my_client.add_connection(ip="192.168.50.3", port=2406, init=c104.Init.ALL)
+>>> backup = my_client.add_connection(ip="192.168.51.3", port=2406, local_ip="192.168.51.10")
 )def",
-          "ip"_a, "port"_a = IEC_60870_5_104_DEFAULT_PORT, "init"_a = INIT_ALL)
+          "ip"_a, "port"_a = IEC_60870_5_104_DEFAULT_PORT, "init"_a = INIT_ALL,
+          "local_ip"_a = py::none(), "local_port"_a = 0)
       .def(
           "add_redundancy_group", &Client::addRedundancyGroup,
           R"def(add_redundancy_group(self: c104.Client, connections: list[c104.Connection]) -> None

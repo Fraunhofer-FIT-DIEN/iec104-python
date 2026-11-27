@@ -361,8 +361,29 @@ void Server::addRedundancyGroup(
   for (const auto &client : allowedClients) {
     CS104_RedundancyGroup_addAllowedClient(group, client.c_str());
   }
-  CS104_Slave_addRedundancyGroup(slave, group);
+  {
+    std::lock_guard<std::mutex> const queue_lock(queue_mutex);
+    CS104_Slave_addRedundancyGroup(slave, group);
+    groupHandles.push_back(group);
+  }
   redundancyGroups.emplace_back(name, allowedClients);
+}
+
+std::uint_fast32_t Server::getQueuedMessageCount() const {
+  Module::ScopedGilRelease const scoped("Server.queued_message_count");
+  std::lock_guard<std::mutex> const queue_lock(queue_mutex);
+  if (!queuesReady) {
+    return 0;
+  }
+  std::uint_fast32_t count = 0;
+  if (mode == CS104_MODE_SINGLE_REDUNDANCY_GROUP) {
+    count = CS104_Slave_getNumberOfQueueEntries(slave, nullptr);
+  } else if (mode == CS104_MODE_MULTIPLE_REDUNDANCY_GROUPS) {
+    for (const auto group : groupHandles) {
+      count += CS104_Slave_getNumberOfQueueEntries(slave, group);
+    }
+  }
+  return count;
 }
 
 std::vector<std::string> Server::getRedundancyGroups() const {
@@ -397,7 +418,13 @@ void Server::start() {
   startAnnouncementPending.store(true);
 
   CS104_Slave_setMaxOpenConnections(slave, maxOpenConnections.load());
-  CS104_Slave_start(slave);
+  {
+    // CS104_Slave_start() (re)creates the event buffers that
+    // getQueuedMessageCount() reads
+    std::lock_guard<std::mutex> const queue_lock(queue_mutex);
+    CS104_Slave_start(slave);
+    queuesReady = true;
+  }
 
   if (!CS104_Slave_isRunning(slave)) {
     enabled.store(false);

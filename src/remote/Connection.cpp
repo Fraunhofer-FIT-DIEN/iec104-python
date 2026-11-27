@@ -119,6 +119,35 @@ Connection::Connection(
   DEBUG_PRINT(Debug::Connection, "Created");
 }
 
+void Connection::setLocalAddress(const std::string &local_ip,
+                                 const std::uint_fast16_t local_port) {
+  if (local_ip == "localhost" || local_ip == "lo") {
+    throw std::invalid_argument("IP " + local_ip + " is invalid!");
+  }
+  Assert_IPv4(local_ip);
+  if (local_port > 65535) {
+    throw std::invalid_argument("Port " + std::to_string(local_port) +
+                                " is invalid!");
+  }
+  std::lock_guard<std::mutex> const params_lock(parameters_mutex);
+  if (state.load() != CLOSED || everConnected.load()) {
+    throw std::runtime_error(
+        "The local address can only be set before the first connect");
+  }
+  localIp = local_ip;
+  localPort = local_port;
+  // lib60870 binds before every connect (CS104_Connection_connectAsync)
+  CS104_Connection_setLocalAddress(connection, localIp.c_str(),
+                                   static_cast<int>(localPort));
+}
+
+bool Connection::isTransmitBufferFull() const {
+  if (!isOpen()) {
+    return false;
+  }
+  return CS104_Connection_isTransmitBufferFull(connection);
+}
+
 Connection::~Connection() {
   // unregister first: lib60870 callbacks arriving from now on find no instance
   {

@@ -95,6 +95,26 @@ void init_connection(py::module_ &m) {
           "is_muted", &Remote::Connection::isMuted,
           "bool: test if the connection is muted (read-only)")
       .def_property_readonly(
+          "local_ip",
+          [](const Remote::Connection &self) -> std::optional<std::string> {
+            auto local = self.getLocalIP();
+            if (local.empty()) {
+              return std::nullopt;
+            }
+            return local;
+          },
+          "str | None: local IPv4 address given to add_connection, None if "
+          "the operating system chooses (read-only)")
+      .def_property_readonly(
+          "local_port", &Remote::Connection::getLocalPort,
+          "int: local TCP port given to add_connection, 0 if the operating "
+          "system chooses (read-only)")
+      .def_property_readonly(
+          "is_transmit_buffer_full", &Remote::Connection::isTransmitBufferFull,
+          "bool: test if k I frames wait for their acknowledgement, so the "
+          "next one cannot be sent now (IEC 60870-5-104 5.5); False while "
+          "closed (read-only)")
+      .def_property_readonly(
           "is_started", &Remote::Connection::isStarted,
           "bool: test if the connection is open and started, i.e. STARTDT "
           "was confirmed and no STOPDT requested since (read-only)")

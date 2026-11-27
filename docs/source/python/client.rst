@@ -26,3 +26,12 @@ user data; the others are opened as well, stay stopped and are supervised with t
 
 The server must keep one process image for the connections of a group, for c104 servers
 ``c104.ServerMode.SINGLE_REDUNDANCY_GROUP`` or ``MULTIPLE_REDUNDANCY_GROUPS``.
+
+Network addresses
+-----------------
+
+c104 speaks IEC 60870-5-104 over IPv4 only: lib60870 opens IPv4 TCP sockets, so IPv6 literals such as ``::1`` are
+refused with ``ValueError`` for the server bind address, the client target, the local address of a client connection
+and the allowed clients of a redundancy group. ``Client.add_connection(..., local_ip=..., local_port=...)`` binds a
+connection to a local IPv4 address and TCP port, for example to choose the network interface of each path of a
+redundancy group; the server sees this address as the peer address.
