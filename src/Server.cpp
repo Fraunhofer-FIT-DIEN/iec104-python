@@ -1565,7 +1565,7 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
                       const uint_fast8_t originator,
                       IMasterConnection connection,
                       const std::optional<std::uint64_t> connectionId,
-                      const std::optional<bool> timestamp) {
+                      const std::optional<bool> timestamp, const bool test) {
   // double transmission (104 9.6): one spontaneous change is sent without
   // and then with time tag, both through the low-priority FIFO in this order
   if (cause == CS101_COT_SPONTANEOUS && !connection &&
@@ -1573,9 +1573,11 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
     auto plain = Message::OutgoingMessage::create(point, false, false);
     plain->setCauseOfTransmission(cause);
     plain->setOriginatorAddress(originator);
+    plain->setTest(test);
     auto tagged = Message::OutgoingMessage::create(point, false, true);
     tagged->setCauseOfTransmission(cause);
     tagged->setOriginatorAddress(originator);
+    tagged->setTest(test);
     const bool first = send(std::move(plain), connection, connectionId);
     const bool second = send(std::move(tagged), connection, connectionId);
     return first && second;
@@ -1587,6 +1589,7 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
       std::move(point), false, Transformer::resolveTimeTag(cause, timestamp));
   message->setCauseOfTransmission(cause);
   message->setOriginatorAddress(originator);
+  message->setTest(test);
   return send(std::move(message), connection, connectionId);
 }
 

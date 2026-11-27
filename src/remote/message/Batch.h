@@ -70,9 +70,12 @@ public:
   [[nodiscard]] static std::shared_ptr<Batch>
   create(const CS101_CauseOfTransmission cause,
          const std::optional<Object::DataPointVector> &points = std::nullopt,
-         const bool strict = true) {
+         const bool strict = true, const bool test = false) {
     // Not using std::make_shared because the constructor is private.
-    return std::shared_ptr<Batch>(new Batch(cause, points, strict));
+    auto batch = std::shared_ptr<Batch>(new Batch(cause, points, strict));
+    // the T bit marks a batch generated during a test (101 7.2.3, E5)
+    batch->setTest(test);
+    return batch;
   }
 
   /**

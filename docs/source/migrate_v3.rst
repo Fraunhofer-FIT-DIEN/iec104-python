@@ -238,3 +238,15 @@ a burst of end of initialization messages queues one re-initialization at most. 
 connection state.
 
 >>> connection.reinit_on_end_of_initialization = False  # v2: the callback only
+
+Test bit
+--------
+
+A client no longer stores the value of received monitoring and parameter frames that carry the test bit (T = 1,
+IEC 60870-5-101 7.2.3: data generated during a test must not affect the process). ``point.on_receive`` is still called
+for them; the point keeps its previous value, ``message.is_test`` tells the frames apart.
+
+>>> connection.accept_test_frames = True  # v2: test frames update the point like any other frame
+
+A server sets the test bit with ``point.transmit(cause=c104.Cot.SPONTANEOUS, test=True)`` or
+``c104.Batch(..., test=True)``.

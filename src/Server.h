@@ -566,7 +566,8 @@ public:
                 CS101_CauseOfTransmission cause, uint_fast8_t originator = 0,
                 IMasterConnection connection = nullptr,
                 std::optional<std::uint64_t> connectionId = std::nullopt,
-                std::optional<bool> timestamp = std::nullopt);
+                std::optional<bool> timestamp = std::nullopt,
+                bool test = false);
 
   /**
    * @brief send a message object to a remote client

@@ -89,6 +89,15 @@ void init_connection(py::module_ &m) {
           "termination when await_activation_termination is True, default "
           "False.")
       .def_property(
+          "accept_test_frames", &Remote::Connection::isAcceptTestFrames,
+          &Remote::Connection::setAcceptTestFrames,
+          "bool: received monitoring and parameter frames with the test bit (T "
+          "= 1, IEC 60870-5-101 7.2.3) update the stored value of the point, "
+          "default False. Point.on_receive is called for them in any case, "
+          "with the point still holding its previous value unless this option "
+          "is True; check message.is_test. Before c104 3.0 test frames updated "
+          "the point like any other frame.")
+      .def_property(
           "reinit_on_end_of_initialization",
           &Remote::Connection::isReinitOnEndOfInitialization,
           &Remote::Connection::setReinitOnEndOfInitialization,

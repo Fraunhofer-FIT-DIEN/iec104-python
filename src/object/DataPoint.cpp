@@ -642,8 +642,20 @@ void DataPoint::setOnReceiveCallback(py::object &callable) {
   py_onReceive.reset(callable);
 }
 
-CommandResponseState DataPoint::onReceive(
-    std::shared_ptr<Remote::Message::IncomingMessage> message) {
+CommandResponseState
+DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
+                     const bool store) {
+  if (!store) {
+    // a test frame the client does not accept: the callback sees it, the
+    // point keeps its information (101 7.2.3, E5)
+    if (!py_onReceive.is_set()) {
+      return RESPONSE_STATE_SUCCESS;
+    }
+    std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
+    Module::ScopedGilAcquire const scoped("Point.on_receive");
+    return py_onReceive.call(shared_from_this(), getInfo(), message->snapshot())
+        .value_or(RESPONSE_STATE_FAILURE);
+  }
   // swap under lock: concurrent readers must never observe a null info
   auto prev = message->getInfo();
   if (!prev) {
@@ -788,8 +800,8 @@ bool DataPoint::read() {
 
 bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
                          const uint_fast8_t originator,
-                         const std::optional<bool> timestamp,
-                         const bool strict) {
+                         const std::optional<bool> timestamp, const bool strict,
+                         const bool test) {
   DEBUG_PRINT(Debug::Point,
               "transmit_ex] " + std::string(TypeID_toString(getType())) +
                   " at IOA " + std::to_string(informationObjectAddress));
@@ -836,7 +848,7 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
       throw std::invalid_argument("Server reference deleted");
     }
     return server->transmit(shared_from_this(), cause, originator, nullptr,
-                            std::nullopt, resolved);
+                            std::nullopt, resolved, test);
   }
 
   // as client
@@ -848,6 +860,11 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
     throw std::invalid_argument(
         "Cannot use originator argument in client context. Set "
         "originator_address at connection instance instead.");
+  }
+  if (test) {
+    // a server refuses commands with the test bit (V3 plan section 5)
+    throw std::invalid_argument("The test bit is available for server-sided "
+                                "points only");
   }
   return connection->transmit(shared_from_this(), cause, resolved);
 }

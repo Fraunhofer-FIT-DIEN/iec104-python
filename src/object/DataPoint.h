@@ -519,8 +519,13 @@ public:
    * @param message incoming message information
    * @return response handling information (success, failure or none)
    */
+  /**
+   * @param store false: the point keeps its information, the callback still
+   * sees the message (test frames, V3 plan E5)
+   */
   CommandResponseState
-  onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message);
+  onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
+            bool store = true);
 
   /**
    * @brief set python callback that will be executed on every incoming message
@@ -594,7 +599,7 @@ public:
   bool transmit(CS101_CauseOfTransmission cause = CS101_COT_UNKNOWN_COT,
                 uint_fast8_t originator = 0,
                 std::optional<bool> timestamp = std::nullopt,
-                bool strict = true);
+                bool strict = true, bool test = false);
 
   /**
    * @brief Remove reference to station, do not call this method, this is called

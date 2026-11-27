@@ -42,7 +42,7 @@ void init_batch(py::module_ &m) {
       "and type")
       .def(
           py::init(&Remote::Message::Batch::create),
-          R"def(__init__(self, cause: c104.Cot, points: list[c104.Point] | None = None, strict: bool = True) -> None
+          R"def(__init__(self, cause: c104.Cot, points: list[c104.Point] | None = None, strict: bool = True, test: bool = False) -> None
 
 create a batch of monitoring messages of the same station and the same type
 
@@ -54,6 +54,8 @@ points: list[c104.Point], optional
     initial list of points
 strict: bool
     reject points whose type does not allow the cause (IEC 60870-5-104 clause 9), False only for test tools
+test: bool
+    set the test bit (T): the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
 Raises
 ------
@@ -64,7 +66,8 @@ Example
 -------
 >>> batch = c104.Batch(cause=c104.Cot.SPONTANEOUS, points=[point1, point2, point3])
 )def",
-          "cause"_a, "points"_a = py::none(), "strict"_a = true)
+          "cause"_a, "points"_a = py::none(), "strict"_a = true,
+          "test"_a = false)
       .def_property_readonly(
           "type", &Remote::Message::Batch::getType,
           "c104.Type: IEC60870 message type identifier (read-only)",

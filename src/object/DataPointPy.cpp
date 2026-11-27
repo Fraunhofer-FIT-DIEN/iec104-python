@@ -439,7 +439,7 @@ Example
            py::return_value_policy::copy)
       .def(
           "transmit", &Object::DataPoint::transmit,
-          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True) -> bool
+          R"def(transmit(self: c104.Point, cause: c104.Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True, test: bool = False) -> bool
 
 **Server-side point**
 report a measurement value to connected clients
@@ -457,6 +457,8 @@ timestamp: bool, optional
     send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
 strict: bool
     reject a cause that the type does not allow (IEC 60870-5-104 clause 9); commands of a client allow ACTIVATION and DEACTIVATION only. False only for test tools.
+test: bool
+    server only: set the test bit (T), the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
 Raises
 ------
@@ -466,6 +468,8 @@ ValueError
     timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
 ValueError
     strict is True and the cause is not allowed for the type
+ValueError
+    test is True for a client-sided point (a server refuses commands with the test bit)
 
 Returns
 -------
@@ -479,7 +483,7 @@ Example
 >>> cl_single_command_point.transmit(cause=c104.Cot.ACTIVATION)
 )def",
           "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
-          "strict"_a = true, py::return_value_policy::copy)
+          "strict"_a = true, "test"_a = false, py::return_value_policy::copy)
       .def(
           "set_periodic_transmission",
           &Object::DataPoint::setPeriodicTransmission,

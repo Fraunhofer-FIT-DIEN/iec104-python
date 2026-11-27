@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- **Point.transmit(..., test=True)** and **c104.Batch(..., test=True)** set the test bit (T) on server-sided reports (IEC 60870-5-101 7.2.3)
 - **Station.background_scan_ms** sends the states and measured values of a server-sided station that have no report_ms of their own with cause BACKGROUND_SCAN, untagged, low priority (IEC 60870-5-101 7.4.13); **Point.spontaneous_on_change** sends a changed value or quality with cause SPONTANEOUS, for measured values only when the threshold or limit parameters of the point (related_io_address) require it; **Point.double_transmission** sends a spontaneous transmission without and then with time tag (IEC 60870-5-104 9.6); all off by default
 - parameter activation (P_AC_NA_1, QPA 3, IEC 60870-5-101 7.4.9): **Point.set_periodic_transmission(enabled)** activates or deactivates the periodic transmission (report_ms) of a state, measured value or counter point, on a client at the server, on a server locally; **Server.on_parameter_activation** decides (without callback refused) and **Point.periodic_transmission** shows the state of a server-sided point
 - parameters of measured values (IEC 60870-5-101 7.4.9): **c104.NormalizedParameter**, **c104.ScaledParameter** and **c104.ShortParameter** (P_ME_NA_1, P_ME_NB_1, P_ME_NC_1) with the kind **c104.Kpa** (threshold, smoothing factor, low and high limit); a client loads a parameter with ``point.transmit(cause=c104.Cot.ACTIVATION)``, which completes on the ACT_CON and stores the value in operation that it carries; a server accepts it unless **Point.on_receive** refuses it or the kind differs, confirms with the value in operation, and reports parameters in station and group interrogations
@@ -44,6 +45,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- a client no longer stores the value of received monitoring and parameter frames with the test bit (T = 1): **Point.on_receive** still sees them (``message.is_test``), the point keeps its value; **Connection.accept_test_frames** = True restores the v2 behaviour, see :doc:`migrate_v3`
 - a **Batch** of type M_EP_TE_1 or M_EP_TF_1 refuses a second point with ValueError: these types carry a single information object (IEC 60870-5-101 7.3.1)
 - a server announces every start: each station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after **Server.start()** (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3); **Server.auto_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
 - a client repeats the initialization of a connection (interrogation and/or clock synchronization, as configured by ``init``) when a station reports the end of its initialization, after **Client.on_station_initialized** was called (IEC 60870-5-101 7.4.5); a burst of end of initialization messages queues one re-initialization at most; **Connection.reinit_on_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`

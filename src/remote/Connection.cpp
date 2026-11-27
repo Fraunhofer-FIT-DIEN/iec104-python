@@ -573,6 +573,12 @@ void Connection::runInit(const std::uint_fast64_t claim,
   }
 }
 
+bool Connection::isAcceptTestFrames() const { return acceptTestFrames.load(); }
+
+void Connection::setAcceptTestFrames(const bool value) {
+  acceptTestFrames.store(value);
+}
+
 bool Connection::isReinitOnEndOfInitialization() const {
   return reinitOnEndOfInitialization.load();
 }
@@ -1950,7 +1956,9 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
           throw std::domain_error("Mismatched TypeID");
         }
-        point->onReceive(message);
+        // test frames reach on_receive, the value only if accepted (E5)
+        point->onReceive(message, !message->isTest() ||
+                                      instance->acceptTestFrames.load());
         handled = true;
       }
 
@@ -2009,7 +2017,8 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           throw std::domain_error("Mismatched TypeID");
         }
         if (interrogated || cot == CS101_COT_ACTIVATION_CON) {
-          point->onReceive(message);
+          point->onReceive(message, !message->isTest() ||
+                                        instance->acceptTestFrames.load());
         }
       }
       // after onReceive: the waiting transmit() sees the value in operation

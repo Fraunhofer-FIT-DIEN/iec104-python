@@ -145,6 +145,12 @@ public:
   /// @brief bitstring commands wait for ACT_TERM (direct mode only)
   void setAwaitBitstringTermination(bool value);
 
+  /// @brief test if frames with the test bit update stored values (E5)
+  bool isAcceptTestFrames() const;
+
+  /// @brief frames with the test bit update stored values (101 7.2.3)
+  void setAcceptTestFrames(bool value);
+
   /// @brief test if an end of initialization re-runs the initialization
   bool isReinitOnEndOfInitialization() const;
 
@@ -680,6 +686,9 @@ private:
 
   /// @brief M_EI_NA_1 re-runs the initialization (DEC-12)
   std::atomic_bool reinitOnEndOfInitialization{true};
+
+  /// @brief test frames update stored values (E5)
+  std::atomic_bool acceptTestFrames{false};
 
   /// @brief set-point commands wait for ACT_TERM (DEC-11)
   std::atomic_bool awaitSetpointTermination{true};

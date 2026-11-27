@@ -7,7 +7,7 @@ class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
     """
-    def __init__(self, cause: Cot, points: list[Point] | None = None, strict: bool = True) -> None:
+    def __init__(self, cause: Cot, points: list[Point] | None = None, strict: bool = True, test: bool = False) -> None:
         """
         create a batch of monitoring messages of the same station and the same type
 
@@ -19,6 +19,8 @@ class Batch:
             initial list of points
         strict: bool
             reject points whose type does not allow the cause (IEC 60870-5-104 clause 9), False only for test tools
+        test: bool
+            set the test bit (T): the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
         Raises
         ------
@@ -1108,6 +1110,14 @@ class Connection:
         """
     @await_setpoint_termination.setter
     def await_setpoint_termination(self, value: bool) -> None:
+        ...
+    @property
+    def accept_test_frames(self) -> bool:
+        """
+        received monitoring and parameter frames with the test bit (T = 1, IEC 60870-5-101 7.2.3) update the stored value of the point, default False. Point.on_receive is called for them in any case, with the point still holding its previous value unless this option is True; check message.is_test. Before c104 3.0 test frames updated the point like any other frame.
+        """
+    @accept_test_frames.setter
+    def accept_test_frames(self, value: bool) -> None:
         ...
     @property
     def reinit_on_end_of_initialization(self) -> bool:
@@ -2445,7 +2455,7 @@ class Point:
         >>> if cl_step_point.read():
         >>>     print("read command successful")
         """
-    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True) -> bool:
+    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True, test: bool = False) -> bool:
         """
         **Server-side point**
         report a measurement value to connected clients
@@ -2463,6 +2473,8 @@ class Point:
             send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
         strict: bool
             reject a cause that the type does not allow (IEC 60870-5-104 clause 9); commands of a client allow ACTIVATION and DEACTIVATION only. False only for test tools.
+        test: bool
+            server only: set the test bit (T), the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
         Raises
         ------
@@ -2472,6 +2484,8 @@ class Point:
             timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
         ValueError
             strict is True and the cause is not allowed for the type
+        ValueError
+            test is True for a client-sided point (a server refuses commands with the test bit)
 
         Returns
         -------

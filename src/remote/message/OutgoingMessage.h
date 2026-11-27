@@ -86,6 +86,10 @@ public:
   /// @brief set the P/N bit (negative confirmation)
   void setNegative(bool value) { negative.store(value); }
 
+  /// @brief set the T bit: the message was generated during a test
+  /// (101 7.2.3)
+  void setTest(bool value) { test.store(value); }
+
 protected:
   OutgoingMessage();
   /**
