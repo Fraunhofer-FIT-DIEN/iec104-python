@@ -35,6 +35,64 @@
 using namespace pybind11::literals;
 
 void init_server(py::module_ &m) {
+  py::class_<Object::FileInfo, std::shared_ptr<Object::FileInfo>>(
+      m, "FileInfo",
+      "This class represents an entry of a file directory (file or "
+      "subdirectory)")
+      .def(
+          py::init([](const std::uint32_t ioa, const std::uint16_t nof,
+                      const std::uint32_t length,
+                      std::optional<Object::DateTime> createdAt,
+                      const bool isDirectory, const std::uint8_t status) {
+            return std::make_shared<Object::FileInfo>(
+                ioa, nof, length, std::move(createdAt), isDirectory, status);
+          }),
+          R"def(__init__(self: c104.FileInfo, io_address: int, name_of_file: int, length: int = 0, created_at: c104.DateTime | datetime.datetime | None = None, is_directory: bool = False, status: int = 0) -> None
+
+create an entry of a file directory (F_DR_TA_1, IEC 60870-5-101 7.3.6.7)
+
+Parameters
+----------
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file, 1..65535 (1 transparent, 2 disturbance data, 3 sequences of events, 4 sequences of recorded analogue values, 128..255 private)
+length: int
+    length of the file in octets, 0..16777215
+created_at: c104.DateTime | datetime.datetime, optional
+    time of creation, None: now
+is_directory: bool
+    the name defines a subdirectory (FOR bit)
+status: int
+    status of file, 0..31 (passed through)
+
+Raises
+------
+ValueError
+    a value is out of range
+
+Example
+-------
+>>> entry = c104.FileInfo(io_address=100, name_of_file=1, length=1234)
+)def",
+          "io_address"_a, "name_of_file"_a, "length"_a = 0,
+          "created_at"_a = py::none(), "is_directory"_a = false, "status"_a = 0)
+      .def_property_readonly("io_address", &Object::FileInfo::getIOA,
+                             "int: information object address (read-only)")
+      .def_property_readonly("name_of_file", &Object::FileInfo::getNameOfFile,
+                             "int: name of file (read-only)")
+      .def_property_readonly("length", &Object::FileInfo::getLength,
+                             "int: length of the file in octets (read-only)")
+      .def_property_readonly(
+          "created_at", &Object::FileInfo::getCreatedAt,
+          "c104.DateTime | None: time of creation, None: now (read-only)")
+      .def_property_readonly(
+          "is_directory", &Object::FileInfo::isDirectory,
+          "bool: the name defines a subdirectory (read-only)")
+      .def_property_readonly("status", &Object::FileInfo::getStatus,
+                             "int: status of file, 0..31 (read-only)")
+      .def("__repr__", &Object::FileInfo::toString);
+
   py::class_<Server, std::shared_ptr<Server>>(
       m, "Server",
       "This class represents a local server and provides access to meta "
@@ -119,6 +177,30 @@ Example
           "with a negative mirror, cause UNKNOWN_TYPE_ID (44), default False. "
           "IEC 60870-5-104 9.5: towards a station either the commands without "
           "or with time tag are used, not both.")
+      .def_property(
+          "file_transfer_enabled", &Server::isFileTransferEnabled,
+          &Server::setFileTransferEnabled,
+          "bool: handle file transfer requests (types 120..127, IEC "
+          "60870-5-101 7.4.11), default False: they are answered with cause "
+          "UNKNOWN_TYPE_ID (44) as before c104 3.0. One transfer at a time per "
+          "connection, in either direction; frames of a transfer are accepted "
+          "only from the connection that owns it.")
+      .def_property("max_file_size", &Server::getMaxFileSize,
+                    &Server::setMaxFileSize,
+                    "int: largest file in octets that is sent or received, "
+                    "default 1048576 (1 MiB), 1..16777215. Received data is "
+                    "bounded while it arrives.")
+      .def_property(
+          "max_file_sections", &Server::getMaxFileSections,
+          &Server::setMaxFileSections,
+          "int: largest number of sections of a file, default 255, 1..255")
+      .def_property("file_transfer_timeout_ms",
+                    &Server::getFileTransferTimeout_ms,
+                    &Server::setFileTransferTimeout_ms,
+                    "int: supervision time of a file transfer step in "
+                    "milliseconds, default 3000; when it elapses the server "
+                    "aborts the transfer (as sender with LSQ 2, as receiver "
+                    "with SCQ 3, IEC 60870-5-101 7.4.11.2.7)")
       .def_property(
           "auto_end_of_initialization", &Server::isAutoEndOfInitialization,
           &Server::setAutoEndOfInitialization,
@@ -500,6 +582,325 @@ Example
 >>>     return c104.ResponseState.SUCCESS
 >>>
 >>> my_server.on_clock_sync(callable=sv_on_clock_sync)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_directory", &Server::setOnFileDirectoryCallback,
+          R"def(on_file_directory(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int], list[c104.FileInfo]]) -> None
+
+set python callback that answers a call of the file directory (F_SC_NA_1 with cause REQUEST, IEC 60870-5-101 7.4.11)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int], list[c104.FileInfo]]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the call
+
+Callable Returns
+----------------
+list[c104.FileInfo]
+    the directory; the module sets LFD on the last entry and FA on files in transfer
+
+Without a registered callable, if it raises or returns another type, the call is answered negatively.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_directory(server: c104.Server, station: c104.Station, io_address: int) -> list[c104.FileInfo]:
+>>>     return [c104.FileInfo(io_address=100, name_of_file=1, length=1234)]
+>>>
+>>> my_server.on_file_directory(callable=sv_on_file_directory)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_request", &Server::setOnFileRequestCallback,
+          R"def(on_file_request(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], list[bytes] | None]) -> None
+
+set python callback that hands over a file a client selects (F_SC_NA_1 SCQ 1, monitor direction, IEC 60870-5-101 7.4.11.2.6)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], list[bytes] | None]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file (1..65535)
+
+Callable Returns
+----------------
+list[bytes] | None
+    the file as sections (each 1..16777215 octets, at most max_file_sections, together at most max_file_size), or None to refuse
+
+Without a registered callable, if it raises, returns None, an empty section or more than the limits allow, the selection is answered with a negative file ready (F_FR_NA_1). The module splits the sections into segments, computes the checksums and serves section and file requests until the client acknowledges the file.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_request(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int) -> list[bytes] | None:
+>>>     return [b"first section", b"second section"]
+>>>
+>>> my_server.on_file_request(callable=sv_on_file_request)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_announced", &Server::setOnFileAnnouncedCallback,
+          R"def(on_file_announced(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, int], bool]) -> None
+
+set python callback that decides on a file a client announces (F_FR_NA_1, control direction, IEC 60870-5-104 7.11)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, int], bool]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file
+length: int
+    announced length of the file in octets
+
+Callable Returns
+----------------
+bool
+    True to receive the file
+
+Without a registered callable every upload is refused (negative F_FR_NA_1), as is a file longer than max_file_size, without calling the callable. Received sections are bounded by the announced length, max_file_size and max_file_sections while they arrive.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_announced(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, length: int) -> bool:
+>>>     return length < 100000
+>>>
+>>> my_server.on_file_announced(callable=sv_on_file_announced)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_received", &Server::setOnFileReceivedCallback,
+          R"def(on_file_received(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, list[bytes]], c104.ResponseState]) -> None
+
+set python callback that receives an uploaded file after all sections arrived and every checksum matched
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, list[bytes]], c104.ResponseState]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file
+sections: list[bytes]
+    the received sections
+
+Callable Returns
+----------------
+c104.ResponseState
+    SUCCESS acknowledges the file positively, anything else negatively
+
+Without a registered callable or if it raises, the file is acknowledged negatively.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_received(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, sections: list[bytes]) -> c104.ResponseState:
+>>>     print(b"".join(sections))
+>>>     return c104.ResponseState.SUCCESS
+>>>
+>>> my_server.on_file_received(callable=sv_on_file_received)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_delete", &Server::setOnFileDeleteCallback,
+          R"def(on_file_delete(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], bool]) -> None
+
+set python callback that decides on deleting a file (F_SC_NA_1 SCQ 4); the answer is a positive or negative file ready (F_FR_NA_1)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], bool]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file
+
+Callable Returns
+----------------
+bool
+    True if the file was deleted
+
+Without a registered callable or if it raises, the deletion is refused.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_delete(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int) -> bool:
+>>>     return False
+>>>
+>>> my_server.on_file_delete(callable=sv_on_file_delete)
+)def",
+          "callable"_a)
+      .def(
+          "on_file_query", &Server::setOnFileQueryCallback,
+          R"def(on_file_query(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, c104.DateTime | None, c104.DateTime | None], bool]) -> None
+
+set python callback for a QueryLog (F_SC_NB_1, IEC 60870-5-104 8.9): the client requests the part of an archive file between start and stop
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, c104.DateTime | None, c104.DateTime | None], bool]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+station: c104.Station
+    addressed station
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file
+start: c104.DateTime | None
+    start of the range, None for the beginning
+stop: c104.DateTime | None
+    stop of the range, None for the end
+
+Callable Returns
+----------------
+bool
+    True to transfer the range: on_file_request is called next and the transfer starts with file ready
+
+Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready.
+File transfer must be enabled with **Server.file_transfer_enabled**.
+
+The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+**RuntimeError** when called from within the callable; call it from another thread instead.
+
+Example
+-------
+>>> def sv_on_file_query(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, start: c104.DateTime | None, stop: c104.DateTime | None) -> bool:
+>>>     return True
+>>>
+>>> my_server.on_file_query(callable=sv_on_file_query)
 )def",
           "callable"_a)
       .def(

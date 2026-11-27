@@ -240,6 +240,10 @@ Server::~Server() {
     std::lock_guard<std::mutex> const lock(reply_mutex);
     replyQueues.clear();
   }
+  {
+    std::lock_guard<std::mutex> const lock(file_mutex);
+    fileTransfers.clear();
+  }
   clearSelections();
 
   if (onCallbackThread) {
@@ -350,6 +354,7 @@ void Server::start() {
         if (!self)
           return; // Prevent running if `this` was destroyed
 
+        self->checkFileTransferTimeouts();
         self->sendPeriodicInventory();
       },
       tickRate_ms);
@@ -557,6 +562,10 @@ void Server::stop() {
   {
     std::lock_guard<std::mutex> const lock(reply_mutex);
     replyQueues.clear();
+  }
+  {
+    std::lock_guard<std::mutex> const lock(file_mutex);
+    fileTransfers.clear();
   }
   clearSelections();
 
@@ -1496,6 +1505,7 @@ void Server::connectionEventHandler(void *parameter,
     // after this event and must not inherit a selection
     instance->dropConnectionSelections(closedId.value());
     instance->dropReplies(connection);
+    instance->dropFileTransfer(connection);
   }
 
   if (event == CS104_CON_EVENT_ACTIVATED) {
@@ -1976,10 +1986,16 @@ Server::OwnedAsdu Server::makeStationReply(
 }
 
 void Server::queueReply(IMasterConnection connection,
-                        std::vector<OwnedAsdu> frames) {
+                        std::vector<OwnedAsdu> frames,
+                        const std::optional<std::uint64_t> expectedId) {
   const auto connectionId = getConnectionId(connection);
   if (!connectionId.has_value()) {
     DEBUG_PRINT(Debug::Server, "queue_reply] Connection not found, skip");
+    return;
+  }
+  if (expectedId.has_value() && expectedId != connectionId) {
+    // the requesting peer is gone, its connection object serves another one
+    DEBUG_PRINT(Debug::Server, "queue_reply] Connection was reused, skip");
     return;
   }
   {
@@ -2669,6 +2685,15 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
   if (!instance) {
     DEBUG_PRINT(Debug::Server, "Reject asdu in shutdown");
     return false;
+  }
+
+  // file transfer (types 120..127) has its own state machine (V3 plan F1)
+  // the raw octet: a peer may send any value, an enum load would be UB
+  const auto rawType = rawTypeId(asdu, instance->appLayerParameters);
+  if (rawType >= static_cast<int>(F_FR_NA_1) &&
+      rawType <= static_cast<int>(F_SC_NB_1)) {
+    instance->handleFileAsdu(connection, asdu);
+    return true;
   }
 
   // message with more than one object is not allowed for command type ids

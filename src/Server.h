@@ -38,6 +38,7 @@
 
 #include "ProtocolParameters.h"
 #include "object/DateTime.h"
+#include "object/FileInfo.h"
 #include "remote/Helper.h"
 #include "types.h"
 
@@ -511,6 +512,44 @@ public:
    */
   void setOnLateCommandCallback(py::object &callable);
 
+  // ---- file transfer (V3 plan F1, DEC-16) ----
+
+  /// @brief test if file transfer requests are handled (default false)
+  bool isFileTransferEnabled() const;
+  /// @brief handle file transfer requests; false: answered with COT 44
+  void setFileTransferEnabled(bool value);
+
+  /// @brief largest file in octets, both directions
+  std::uint_fast32_t getMaxFileSize() const;
+  /// @throws std::invalid_argument outside 1..16777215
+  void setMaxFileSize(std::uint_fast32_t value);
+
+  /// @brief largest number of sections of a file
+  std::uint_fast16_t getMaxFileSections() const;
+  /// @throws std::invalid_argument outside 1..255
+  void setMaxFileSections(std::uint_fast16_t value);
+
+  /// @brief supervision time of a file transfer step
+  std::uint_fast32_t getFileTransferTimeout_ms() const;
+  /// @throws std::invalid_argument for 0
+  void setFileTransferTimeout_ms(std::uint_fast32_t value);
+
+  void setOnFileDirectoryCallback(py::object &callable);
+  void setOnFileRequestCallback(py::object &callable);
+  void setOnFileAnnouncedCallback(py::object &callable);
+  void setOnFileReceivedCallback(py::object &callable);
+  void setOnFileDeleteCallback(py::object &callable);
+  void setOnFileQueryCallback(py::object &callable);
+
+  /**
+   * @brief send a directory spontaneously (COT 3) to all clients
+   * @param commonAddress station
+   * @param entries files and subdirectories, split over several ASDUs
+   */
+  void transmitFileDirectory(
+      std::uint_fast16_t commonAddress,
+      const std::vector<std::shared_ptr<Object::FileInfo>> &entries);
+
   /// @brief test if the server announces its start with M_EI_NA_1
   bool isAutoEndOfInitialization() const;
 
@@ -874,12 +913,98 @@ private:
   /// @brief pending interrogation replies per connection
   std::map<IMasterConnection, ReplyQueue> replyQueues;
 
+  // ---- file transfer (V3 plan F1) ----
+
+  /// @brief step of the file transfer of one connection
+  enum class FileState {
+    IDLE,
+    /// a callback decides, frames of this transfer are refused meanwhile
+    PENDING,
+    /// download: F_FR sent, waiting for the file call (SCQ 2)
+    DOWNLOAD_SELECTED,
+    /// download: F_SR sent, waiting for the section call (SCQ 6)
+    DOWNLOAD_SECTION_CALL,
+    /// download: segments and F_LS (LSQ 3) sent, waiting for F_AF
+    DOWNLOAD_SECTION_ACK,
+    /// download: F_LS (LSQ 1) sent, waiting for F_AF
+    DOWNLOAD_FILE_ACK,
+    /// upload: file or section acknowledged, waiting for F_SR or F_LS
+    UPLOAD_SECTION_READY,
+    /// upload: section called, receiving segments until F_LS (LSQ 3)
+    UPLOAD_SEGMENTS
+  };
+
+  /// @brief the one file transfer of a connection (both directions)
+  struct FileTransfer {
+    std::uint64_t connectionId{0};
+    /// @brief changes on every new transfer, a late callback result of an
+    /// older one is dropped
+    std::uint64_t generation{0};
+    FileState state{FileState::IDLE};
+    std::uint16_t ca{0};
+    std::uint32_t ioa{0};
+    std::uint16_t nof{0};
+    std::uint8_t oa{0};
+    /// @brief download: sections to send, upload: sections received
+    std::vector<std::string> sections;
+    /// @brief index of the current section
+    std::size_t section{0};
+    /// @brief upload: announced length of the file
+    std::uint32_t announced{0};
+    /// @brief upload: octets of the acknowledged sections
+    std::uint32_t received{0};
+    /// @brief upload: announced length of the current section
+    std::uint32_t sectionLength{0};
+    /// @brief upload: segments of the current section
+    std::string buffer;
+    std::chrono::steady_clock::time_point lastActivity{};
+  };
+
+  std::atomic_bool fileTransferEnabled{false};
+  std::atomic<std::uint_fast32_t> maxFileSize{1048576};
+  std::atomic<std::uint_fast16_t> maxFileSections{255};
+  std::atomic<std::uint_fast32_t> fileTransferTimeout_ms{3000};
+
+  /// @brief MUTEX Lock to access fileTransfers, never held while calling out
+  mutable std::mutex file_mutex;
+  std::map<IMasterConnection, FileTransfer> fileTransfers;
+  std::uint64_t fileGeneration{0};
+
+  /// @brief handle a file transfer ASDU (types 120..127), any COT
+  void handleFileAsdu(IMasterConnection connection, CS101_ASDU asdu);
+
+  /// @brief abort transfers whose supervision time elapsed
+  void checkFileTransferTimeouts();
+
+  /// @brief drop the transfer of a closed connection
+  void dropFileTransfer(IMasterConnection connection);
+
+  /// @brief run a file callback on the bounded task path
+  /// @return false if the notification limit refused it
+  bool scheduleFileTask(const char *what, std::function<void(Server &)> task);
+
+  /// @brief directory ASDUs (SQ = 1 per run of consecutive addresses)
+  std::vector<OwnedAsdu> encodeFileDirectory(
+      std::uint_fast16_t commonAddress, std::uint8_t oa,
+      CS101_CauseOfTransmission cot,
+      const std::vector<std::shared_ptr<Object::FileInfo>> &entries) const;
+
+  /// @brief a file transfer frame with one information object (consumed)
+  OwnedAsdu fileFrame(std::uint16_t ca, std::uint8_t oa,
+                      CS101_CauseOfTransmission cot, bool negative,
+                      InformationObject io) const;
+
+  /// @brief segments and last segment of one section of a download
+  void appendSection(std::vector<OwnedAsdu> &frames,
+                     const FileTransfer &transfer) const;
+
   /**
    * @brief append replies for a connection in order and send what fits
    * @param connection requesting connection
    * @param frames replies, sent in this order after earlier queued replies
    */
-  void queueReply(IMasterConnection connection, std::vector<OwnedAsdu> frames);
+  void queueReply(IMasterConnection connection, std::vector<OwnedAsdu> frames,
+                  std::optional<std::uint64_t> expectedId = std::nullopt);
 
   /**
    * @brief hand queued replies to lib60870 as far as the queue has room,
@@ -1173,6 +1298,32 @@ private:
       "Server.on_unexpected_message",
       "(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) "
       "-> None"};
+
+  Module::Callback<py::object> py_onFileDirectory{
+      "Server.on_file_directory",
+      "(server: c104.Server, station: c104.Station, io_address: int) -> "
+      "list[c104.FileInfo]"};
+  Module::Callback<py::object> py_onFileRequest{
+      "Server.on_file_request",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int) -> list[bytes] | None"};
+  Module::Callback<bool> py_onFileAnnounced{
+      "Server.on_file_announced",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, length: int) -> bool"};
+  Module::Callback<CommandResponseState> py_onFileReceived{
+      "Server.on_file_received",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, sections: list[bytes]) -> c104.ResponseState"};
+  Module::Callback<bool> py_onFileDelete{
+      "Server.on_file_delete",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int) -> bool"};
+  Module::Callback<bool> py_onFileQuery{
+      "Server.on_file_query",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, start: c104.DateTime | None, stop: c104.DateTime "
+      "| None) -> bool"};
 
   /// @brief python callback function pointer
   Module::Callback<CommandResponseState> py_onParameterActivation{

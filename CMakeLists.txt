@@ -226,6 +226,8 @@ set(c104_SOURCES
     src/Client.h
     src/Server.cpp
     src/Server.h
+    src/ServerFile.cpp
+    src/object/FileInfo.h
     src/object/information/Information.cpp
     src/object/information/Command.cpp
     src/object/information/ClockSyncInfo.cpp
@@ -298,6 +300,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/depends/catch/src"
     tests/test_server.cpp
     tests/test_connection_client.cpp
     tests/test_loopback.cpp
+    tests/test_server_file.cpp
     tests/test_protocol_parameters.cpp
     tests/test_module_functions.cpp
     tests/test_callback_signature.cpp

@@ -355,6 +355,45 @@ Example
 >>> sv_station_1.remove_point(io_address=17)
 )def",
            "io_address"_a)
+      .def(
+          "transmit_file_directory",
+          [](Object::Station &self,
+             const std::vector<std::shared_ptr<Object::FileInfo>> &entries) {
+            if (!self.isLocal()) {
+              throw std::invalid_argument(
+                  "Only server-sided stations send a file directory");
+            }
+            auto server = self.getServer();
+            if (!server) {
+              throw std::invalid_argument("Server reference deleted");
+            }
+            server->transmitFileDirectory(self.getCommonAddress(), entries);
+          },
+          R"def(transmit_file_directory(self: c104.Station, entries: list[c104.FileInfo]) -> None
+
+send the file directory of this server-sided station spontaneously (F_DR_TA_1, cause SPONTANEOUS) to all clients, for example after a file was created or deleted (IEC 60870-5-101 7.4.11.1.2)
+
+Runs of consecutive information object addresses share an ASDU (sequence flag, 101 7.3.6.7); the module sets LFD on the last entry and FA on files in transfer.
+
+Parameters
+----------
+entries: list[c104.FileInfo]
+    files and subdirectories
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    the station is client-sided or its server no longer exists
+
+Example
+-------
+>>> sv_station.transmit_file_directory(entries=[c104.FileInfo(io_address=100, name_of_file=1, length=1234)])
+)def",
+          "entries"_a)
       .def("signal_initialized", &Object::Station::sendEndOfInitialization,
            R"def(signal_initialized(self: c104.Station, cause: c104.Coi) -> None
 
