@@ -81,6 +81,26 @@ void init_data_point(py::module_ &m) {
           "60870-5-101 7.4.9) if Server.on_parameter_activation accepts it. "
           "Raises ValueError for client-sided points.")
       .def_property(
+          "spontaneous_on_change", &Object::DataPoint::isSpontaneousOnChange,
+          &Object::DataPoint::setSpontaneousOnChange,
+          "bool : assigning a different value or quality (Point.value, "
+          "Point.quality, Point.info) sends this server-sided state or "
+          "measured value point with cause SPONTANEOUS (default False). A "
+          "measured value with parameter points (related_io_address = this "
+          "point) is sent only when the change since its last spontaneous "
+          "transmission reaches the THRESHOLD parameter or the value crosses a "
+          "LOW_LIMIT or HIGH_LIMIT parameter (IEC 60870-5-101 7.2.6.24); a "
+          "quality change is always sent. Raises ValueError for other points.")
+      .def_property(
+          "double_transmission", &Object::DataPoint::isDoubleTransmission,
+          &Object::DataPoint::setDoubleTransmission,
+          "bool : every spontaneous transmission of this server-sided point is "
+          "sent twice, first without and then with time tag (double "
+          "transmission, IEC 60870-5-104 9.6), default False. Raises "
+          "ValueError for points other than single, double and step position "
+          "information, bitstrings and the measured values that exist with and "
+          "without time tag.")
+      .def_property(
           "transmit_on_freeze", &Object::DataPoint::isTransmitOnFreeze,
           &Object::DataPoint::setTransmitOnFreeze,
           "bool : transmit the frozen reading with cause SPONTANEOUS after "

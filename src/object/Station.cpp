@@ -139,6 +139,38 @@ void Station::setAutoTimeSubstituted(const bool value) {
   timeSettings.autoSubstituted = value;
 }
 
+std::uint_fast32_t Station::getBackgroundScanInterval_ms() const {
+  return backgroundScan_ms.load();
+}
+
+void Station::setBackgroundScanInterval_ms(
+    const std::uint_fast32_t interval_ms) {
+  if (!isLocal()) {
+    throw std::invalid_argument("background_scan_ms is only available for "
+                                "server-sided stations");
+  }
+  {
+    std::lock_guard<std::mutex> const lock(time_mutex);
+    nextBackgroundScan = std::chrono::steady_clock::now() +
+                         std::chrono::milliseconds(interval_ms);
+  }
+  backgroundScan_ms.store(interval_ms);
+}
+
+bool Station::takeBackgroundScan(
+    const std::chrono::steady_clock::time_point now) {
+  const auto interval = backgroundScan_ms.load();
+  if (interval == 0) {
+    return false;
+  }
+  std::lock_guard<std::mutex> const lock(time_mutex);
+  if (now < nextBackgroundScan) {
+    return false;
+  }
+  nextBackgroundScan = now + std::chrono::milliseconds(interval);
+  return true;
+}
+
 bool Station::isTimeDayOfWeek() const {
   std::lock_guard<std::mutex> const lock(time_mutex);
   return timeSettings.dayOfWeek;

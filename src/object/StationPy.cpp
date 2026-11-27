@@ -113,6 +113,15 @@ void init_station(py::module_ &m) {
           "bool: time tags the module takes from processed_at because a point "
           "has no recorded_at are flagged substituted (default: False)")
       .def_property(
+          "background_scan_ms", &Object::Station::getBackgroundScanInterval_ms,
+          &Object::Station::setBackgroundScanInterval_ms,
+          "int: interval in milliseconds of the background scan of this "
+          "server-sided station, 0 = off (default). Every state and measured "
+          "value point without a report_ms of its own and with "
+          "interrogation_enabled is sent with cause BACKGROUND_SCAN, without "
+          "time tag, with low priority (IEC 60870-5-101 7.4.13). Raises "
+          "ValueError for client-sided stations.")
+      .def_property(
           "time_day_of_week", &Object::Station::isTimeDayOfWeek,
           &Object::Station::setTimeDayOfWeek,
           "bool: fill the day-of-week field of outgoing time tags, else it "

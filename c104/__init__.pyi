@@ -2678,6 +2678,22 @@ class Point:
     def interrogation_enabled(self, value: bool) -> None:
         ...
     @property
+    def spontaneous_on_change(self) -> bool:
+        """
+        assigning a different value or quality (Point.value, Point.quality, Point.info) sends this server-sided state or measured value point with cause SPONTANEOUS (default False). A measured value with parameter points (related_io_address = this point) is sent only when the change since its last spontaneous transmission reaches the THRESHOLD parameter or the value crosses a LOW_LIMIT or HIGH_LIMIT parameter (IEC 60870-5-101 7.2.6.24); a quality change is always sent. Raises ValueError for other points.
+        """
+    @spontaneous_on_change.setter
+    def spontaneous_on_change(self, value: bool) -> None:
+        ...
+    @property
+    def double_transmission(self) -> bool:
+        """
+        every spontaneous transmission of this server-sided point is sent twice, first without and then with time tag (double transmission, IEC 60870-5-104 9.6), default False. Raises ValueError for points other than single, double and step position information, bitstrings and the measured values that exist with and without time tag.
+        """
+    @double_transmission.setter
+    def double_transmission(self, value: bool) -> None:
+        ...
+    @property
     def transmit_on_freeze(self) -> bool:
         """
         transmit the frozen reading with cause SPONTANEOUS after every freeze, local (Point.freeze) or by counter interrogation command (default False, IEC 60870-5-101 7.4.8 modes A and D). The time tag follows ``timestamped`` and is the time of the freeze. Raises ValueError for points other than server-sided counters.
@@ -4284,6 +4300,14 @@ class Station:
         """
         parent Server of local station
         """
+    @property
+    def background_scan_ms(self) -> int:
+        """
+        interval in milliseconds of the background scan of this server-sided station, 0 = off (default). Every state and measured value point without a report_ms of its own and with interrogation_enabled is sent with cause BACKGROUND_SCAN, without time tag, with low priority (IEC 60870-5-101 7.4.13). Raises ValueError for client-sided stations.
+        """
+    @background_scan_ms.setter
+    def background_scan_ms(self, value: int) -> None:
+        ...
     @property
     def time_day_of_week(self) -> bool:
         """

@@ -134,6 +134,12 @@ private:
   /// @brief guards timeSettings, never held while calling out
   mutable std::mutex time_mutex;
 
+  /// @brief background scan interval (E4), 0 = off
+  std::atomic<std::uint_fast32_t> backgroundScan_ms{0};
+
+  /// @brief next background scan, guarded by time_mutex
+  std::chrono::steady_clock::time_point nextBackgroundScan{};
+
   /// @brief synchronized state, time_mutex must be held
   bool isClockSynchronizedLocked() const;
 
@@ -173,6 +179,19 @@ public:
 
   bool isTimeDayOfWeek() const;
   void setTimeDayOfWeek(bool value);
+
+  /// @brief background scan interval in ms, 0 = off (101 7.4.13, E4)
+  std::uint_fast32_t getBackgroundScanInterval_ms() const;
+
+  /// @throws std::invalid_argument for client-sided stations
+  void setBackgroundScanInterval_ms(std::uint_fast32_t interval_ms);
+
+  /**
+   * @brief test if the background scan is due and start the next interval
+   * @param now current time of the server's periodic task
+   * @return true if the station has to send its background scan now
+   */
+  bool takeBackgroundScan(std::chrono::steady_clock::time_point now);
 
   bool isTimeSummerBit() const;
   void setTimeSummerBit(bool value);

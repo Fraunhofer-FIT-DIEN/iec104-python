@@ -48,6 +48,29 @@ bool isReportable(const Information &info) {
          info.getCategory() == InfoCategory::MONITORING_STATUS;
 }
 
+/// numeric value of a measured value or parameter, if any
+std::optional<double> numericValue(const InfoValue &value) {
+  if (const auto *n = std::get_if<NormalizedFloat>(&value)) {
+    return static_cast<double>(n->get());
+  }
+  if (const auto *s = std::get_if<LimitedInt16>(&value)) {
+    return static_cast<double>(s->get());
+  }
+  if (const auto *f = std::get_if<float>(&value)) {
+    return static_cast<double>(*f);
+  }
+  if (const auto *i = std::get_if<int32_t>(&value)) {
+    return static_cast<double>(*i);
+  }
+  return std::nullopt;
+}
+
+bool isMeasuredValue(const Information &info) {
+  return dynamic_cast<const NormalizedInfo *>(&info) ||
+         dynamic_cast<const ScaledInfo *>(&info) ||
+         dynamic_cast<const ShortInfo *>(&info);
+}
+
 /// commands that support select and execute: all except C_BO_*
 bool isSelectable(const Information &info) {
   return info.getCategory() == InfoCategory::COMMAND &&
@@ -387,8 +410,12 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   // points does not make them share mutable state
   new_info = new_info->clone();
 
+  InfoValue before;
+  InfoQuality qualityBefore;
   {
     auto const current = getInfo();
+    before = current->getValue();
+    qualityBefore = current->getQuality();
     // the class defines the point (DEC-6): exactly the same class, a
     // subclass such as NormalizedValueInfo is another point type
     if (typeid(*new_info) != typeid(*current)) {
@@ -400,34 +427,168 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   }
   normalizeTimeTag(*new_info, timestamped.load());
 
-  std::lock_guard<std::mutex> const lock(info_mutex);
-  // a counter keeps its frozen reading and pending flags (DEC-9)
-  if (auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(new_info)) {
-    if (auto previous = std::dynamic_pointer_cast<BinaryCounterInfo>(info)) {
-      counter->adoptFreezeState(*previous);
+  {
+    std::lock_guard<std::mutex> const lock(info_mutex);
+    // a counter keeps its frozen reading and pending flags (DEC-9)
+    if (auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(new_info)) {
+      if (auto previous = std::dynamic_pointer_cast<BinaryCounterInfo>(info)) {
+        counter->adoptFreezeState(*previous);
+      }
     }
+    info = std::move(new_info);
   }
-  info = std::move(new_info);
+  reportChange(before, qualityBefore);
 }
 
 InfoValue DataPoint::getValue() { return getInfo()->getValue(); }
 
 void DataPoint::setValue(const InfoValue new_value) {
   auto const current = getInfo();
+  const auto before = current->getValue();
+  const auto qualityBefore = current->getQuality();
   current->setValue(new_value);
   if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
   }
+  reportChange(before, qualityBefore);
 }
 
 InfoQuality DataPoint::getQuality() { return getInfo()->getQuality(); }
 
 void DataPoint::setQuality(const InfoQuality new_quality) {
   auto const current = getInfo();
+  const auto before = current->getValue();
+  const auto qualityBefore = current->getQuality();
   current->setQuality(new_quality);
   if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
   }
+  reportChange(before, qualityBefore);
+}
+
+void DataPoint::reportChange(const InfoValue &before,
+                             const InfoQuality &qualityBefore) {
+  if (!is_server || !spontaneousOnChange.load()) {
+    return;
+  }
+  auto const current = getInfo();
+  const auto value = current->getValue();
+  const bool qualityChanged = InfoQuality_toString(qualityBefore) !=
+                              InfoQuality_toString(current->getQuality());
+  const bool valueChanged =
+      InfoValue_toString(before) != InfoValue_toString(value);
+  if (!qualityChanged && !valueChanged) {
+    return;
+  }
+
+  auto _station = getStation();
+  if (!_station) {
+    return;
+  }
+
+  // measured values: threshold and limit parameters of E2 decide, compared
+  // with the value of the last change-driven transmission (101 7.2.6.24)
+  const auto now = numericValue(value);
+  if (isMeasuredValue(*current) && now.has_value()) {
+    std::optional<double> threshold, low, high;
+    for (const auto &candidate : _station->getPoints()) {
+      if (candidate->getRelatedInformationObjectAddress() !=
+          informationObjectAddress) {
+        continue;
+      }
+      const auto parameter =
+          std::dynamic_pointer_cast<Parameter>(candidate->getInfo());
+      if (!parameter) {
+        continue;
+      }
+      const auto setting = numericValue(parameter->getValue());
+      switch (parameter->getKind()) {
+      case CS101_KindOfParameter::THRESHOLD:
+        threshold = setting;
+        break;
+      case CS101_KindOfParameter::LOW_LIMIT:
+        low = setting;
+        break;
+      case CS101_KindOfParameter::HIGH_LIMIT:
+        high = setting;
+        break;
+      default:
+        break; // the smoothing factor is not applied
+      }
+    }
+    std::lock_guard<std::mutex> const lock(change_mutex);
+    // the first change after enabling compares with the value before it
+    if (!changeBaseline.has_value()) {
+      changeBaseline = numericValue(before).value_or(*now);
+    }
+    const double baseline = *changeBaseline;
+    bool send = qualityChanged;
+    if (!threshold && !low && !high) {
+      send = send || valueChanged;
+    } else {
+      if (threshold && std::abs(*now - baseline) >= std::abs(*threshold)) {
+        send = true;
+      }
+      if (low && ((baseline < *low) != (*now < *low))) {
+        send = true;
+      }
+      if (high && ((baseline > *high) != (*now > *high))) {
+        send = true;
+      }
+    }
+    if (!send) {
+      return;
+    }
+    changeBaseline = *now;
+  }
+
+  auto server = _station->getServer();
+  if (!server) {
+    return;
+  }
+  try {
+    server->transmit(shared_from_this(), CS101_COT_SPONTANEOUS);
+  } catch (const std::exception &e) {
+    DEBUG_PRINT(Debug::Point,
+                "report_change] Not sent: " + std::string(e.what()));
+  }
+}
+
+bool DataPoint::isSpontaneousOnChange() const {
+  return spontaneousOnChange.load();
+}
+
+void DataPoint::setSpontaneousOnChange(const bool value) {
+  if (!is_server ||
+      getInfo()->getCategory() != InfoCategory::MONITORING_STATUS) {
+    throw std::invalid_argument(
+        "spontaneous_on_change is only available for server-sided states and "
+        "measured values");
+  }
+  {
+    std::lock_guard<std::mutex> const lock(change_mutex);
+    changeBaseline.reset();
+  }
+  spontaneousOnChange.store(value);
+}
+
+bool DataPoint::isDoubleTransmission() const {
+  return doubleTransmission.load();
+}
+
+void DataPoint::setDoubleTransmission(const bool value) {
+  const auto pointInfo = getInfo();
+  if (!is_server ||
+      pointInfo->getCategory() != InfoCategory::MONITORING_STATUS ||
+      !Transformer::hasForm(*pointInfo, false) ||
+      !Transformer::hasForm(*pointInfo, true)) {
+    throw std::invalid_argument(
+        "double_transmission is only available for server-sided single, "
+        "double and step position information, bitstrings and measured "
+        "values with and without time tag (IEC 60870-5-104 9.6), but not for " +
+        pointInfo->name());
+  }
+  doubleTransmission.store(value);
 }
 
 std::optional<std::chrono::system_clock::time_point>

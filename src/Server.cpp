@@ -1566,6 +1566,21 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
                       IMasterConnection connection,
                       const std::optional<std::uint64_t> connectionId,
                       const std::optional<bool> timestamp) {
+  // double transmission (104 9.6): one spontaneous change is sent without
+  // and then with time tag, both through the low-priority FIFO in this order
+  if (cause == CS101_COT_SPONTANEOUS && !connection &&
+      point->isDoubleTransmission()) {
+    auto plain = Message::OutgoingMessage::create(point, false, false);
+    plain->setCauseOfTransmission(cause);
+    plain->setOriginatorAddress(originator);
+    auto tagged = Message::OutgoingMessage::create(point, false, true);
+    tagged->setCauseOfTransmission(cause);
+    tagged->setOriginatorAddress(originator);
+    const bool first = send(std::move(plain), connection, connectionId);
+    const bool second = send(std::move(tagged), connection, connectionId);
+    return first && second;
+  }
+
   // report a monitoring point, or lazy confirm a previous control command;
   // causes 1, 2 and 20..36 never carry a time tag (DEC-7)
   auto message = Message::OutgoingMessage::create(
@@ -2128,7 +2143,33 @@ void Server::sendPeriodicInventory() {
       batchMap;
 
   for (const auto &station : getStations()) {
+    // background scan (101 7.4.13, E4): states and measured values without
+    // their own periodic transmission, COT 2, untagged, low priority
+    const bool backgroundScan = station->takeBackgroundScan(begin);
     for (const auto &point : station->getPoints()) {
+      if (backgroundScan && point->getReportInterval_ms() == 0 &&
+          point->isInterrogationEnabled() &&
+          point->getInfo()->getCategory() ==
+              Object::InfoCategory::MONITORING_STATUS) {
+        try {
+          const auto type = Transformer::asType(*point->getInfo(), false);
+          const auto key = std::make_pair(CS101_COT_BACKGROUND_SCAN, type);
+          auto g = batchMap.find(key);
+          if (g == batchMap.end()) {
+            auto b = Remote::Message::Batch::create(CS101_COT_BACKGROUND_SCAN);
+            b->addPoint(point);
+            batchMap[key] = std::move(b);
+            empty = false;
+          } else {
+            g->second->addPoint(point);
+          }
+        } catch (const std::exception &e) {
+          DEBUG_PRINT(Debug::Server, "Invalid point for background scan: " +
+                                         std::string(e.what()));
+        }
+        continue;
+      }
+
       // enabled cyclic report and ready for cyclic transmission ? (only
       // monitoring points SP,DP,ST,ME,BO + IT accept report_ms)
       const auto next = point->nextReportAt();

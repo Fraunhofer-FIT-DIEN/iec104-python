@@ -2234,3 +2234,140 @@ TEST_CASE("E3: parameter activation without callback and negative paths",
   }
   server->stop();
 }
+
+TEST_CASE("E4: background scan, change-driven reports, double transmission",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26227;
+  using Kpa = CS101_KindOfParameter;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  auto scanned = server->addStation(5);
+  scanned->addPoint(1, M_SP_NA_1);
+  scanned->addPoint(2, M_ME_NC_1);
+  scanned->addPoint(3, M_ME_NC_1, 5000); // own periodic transmission
+  auto silent = scanned->addPoint(4, M_SP_NA_1);
+  silent->setInterrogationEnabled(false);
+
+  auto station = server->addStation(6);
+  auto single = station->addPoint(10, M_SP_NA_1);
+  auto withThreshold = station->addPoint(20, M_ME_NC_1);
+  station->addPoint(120, Object::ShortParameter::create(1.0f, Kpa::THRESHOLD),
+                    std::nullopt, 0, 20);
+  auto withLimits = station->addPoint(30, M_ME_NC_1);
+  station->addPoint(130, Object::ShortParameter::create(10.0f, Kpa::LOW_LIMIT),
+                    std::nullopt, 0, 30);
+  station->addPoint(131, Object::ShortParameter::create(20.0f, Kpa::HIGH_LIMIT),
+                    std::nullopt, 0, 30);
+  auto twice = station->addPoint(40, M_SP_NA_1);
+  auto packed = station->addPoint(50, M_ME_ND_1);
+  REQUIRE_NOTHROW(server->start());
+
+  ReplyLog log;
+  auto con = connectRaw(port, log);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto settle = [&]() {
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    return log.take();
+  };
+
+  // background scan: 1 and 2 with COT 2, untagged; 3 and 4 never
+  scanned->setBackgroundScanInterval_ms(150);
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  }
+  scanned->setBackgroundScanInterval_ms(0);
+  auto frames = settle();
+  int singles = 0;
+  int measured = 0;
+  for (const auto &f : frames) {
+    if (f.cot != CS101_COT_BACKGROUND_SCAN) {
+      continue;
+    }
+    REQUIRE(f.elements == 1);
+    if (f.type == M_SP_NA_1) {
+      REQUIRE(f.payload[0] == 1);
+      ++singles;
+    } else {
+      REQUIRE(f.type == M_ME_NC_1);
+      REQUIRE(f.payload[0] == 2);
+      ++measured;
+    }
+  }
+  REQUIRE(singles >= 3);
+  REQUIRE(singles == measured);
+  REQUIRE(settle().empty());
+
+  const auto spontaneous = [&](const int ioa) {
+    int count = 0;
+    for (const auto &f : settle()) {
+      if (f.cot == CS101_COT_SPONTANEOUS && f.payload[0] == ioa) {
+        ++count;
+      }
+    }
+    return count;
+  };
+
+  // change-driven: a different value or quality, never the same value
+  single->setSpontaneousOnChange(true);
+  single->setValue(InfoValue{true});
+  REQUIRE(spontaneous(10) == 1);
+  single->setValue(InfoValue{true});
+  REQUIRE(spontaneous(10) == 0);
+  single->setQuality(InfoQuality{Quality::Invalid});
+  REQUIRE(spontaneous(10) == 1);
+  single->setSpontaneousOnChange(false);
+  single->setValue(InfoValue{false});
+  REQUIRE(spontaneous(10) == 0);
+
+  // threshold 1.0 against the last change-driven transmission
+  withThreshold->setSpontaneousOnChange(true);
+  withThreshold->setValue(InfoValue{0.5f});
+  REQUIRE(spontaneous(20) == 0);
+  withThreshold->setValue(InfoValue{1.2f});
+  REQUIRE(spontaneous(20) == 1);
+  withThreshold->setValue(InfoValue{1.5f});
+  REQUIRE(spontaneous(20) == 0);
+  withThreshold->setValue(InfoValue{2.3f});
+  REQUIRE(spontaneous(20) == 1);
+
+  // limits 10 and 20: only crossings
+  withLimits->setValue(InfoValue{15.0f});
+  withLimits->setSpontaneousOnChange(true);
+  withLimits->setValue(InfoValue{16.0f});
+  REQUIRE(spontaneous(30) == 0);
+  withLimits->setValue(InfoValue{21.0f});
+  REQUIRE(spontaneous(30) == 1);
+  withLimits->setValue(InfoValue{22.0f});
+  REQUIRE(spontaneous(30) == 0);
+  withLimits->setValue(InfoValue{19.0f});
+  REQUIRE(spontaneous(30) == 1);
+  withLimits->setValue(InfoValue{9.0f});
+  REQUIRE(spontaneous(30) == 1);
+
+  // double transmission: without, then with time tag
+  twice->setDoubleTransmission(true);
+  REQUIRE(twice->transmit(CS101_COT_SPONTANEOUS));
+  std::vector<int> types;
+  for (const auto &f : settle()) {
+    if (f.cot == CS101_COT_SPONTANEOUS && f.payload[0] == 40) {
+      types.push_back(f.type);
+    }
+  }
+  REQUIRE(types == std::vector<int>{M_SP_NA_1, M_SP_TB_1});
+  REQUIRE_THROWS_AS(packed->setDoubleTransmission(true), std::invalid_argument);
+  REQUIRE_THROWS_AS(station->getPoint(120)->setSpontaneousOnChange(true),
+                    std::invalid_argument);
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

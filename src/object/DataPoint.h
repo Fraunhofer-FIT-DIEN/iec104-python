@@ -139,6 +139,24 @@ private:
   /// @brief periodic transmission activated (P_AC_NA_1 QPA 3, E3)
   std::atomic_bool periodicTransmission{true};
 
+  /// @brief changes are sent spontaneously (E4)
+  std::atomic_bool spontaneousOnChange{false};
+
+  /// @brief spontaneous transmissions without and with time tag (E4)
+  std::atomic_bool doubleTransmission{false};
+
+  /// @brief value of the last change-driven transmission of a measured value,
+  /// guarded by change_mutex
+  std::optional<double> changeBaseline{};
+  mutable std::mutex change_mutex;
+
+  /**
+   * @brief send a spontaneous report if the value or quality changed (E4)
+   * @param before value before the assignment
+   * @param qualityBefore quality before the assignment
+   */
+  void reportChange(const InfoValue &before, const InfoQuality &qualityBefore);
+
   /**
    * @brief add or drop recorded_at according to the time tag setting
    * @details a timestamped point always has a recorded_at (now if missing),
@@ -357,6 +375,18 @@ public:
    * values and counters
    */
   bool setPeriodicTransmission(bool enabled, bool wait_for_response = true);
+
+  /// @brief test if a changed value or quality is sent spontaneously (E4)
+  bool isSpontaneousOnChange() const;
+
+  /// @throws std::invalid_argument if no server-sided state or measured value
+  void setSpontaneousOnChange(bool value);
+
+  /// @brief test if spontaneous transmissions are sent twice (E4)
+  bool isDoubleTransmission() const;
+
+  /// @throws std::invalid_argument for types without both forms (104 9.6)
+  void setDoubleTransmission(bool value);
 
   /// @brief test if a freeze transmits the frozen reading (D4)
   bool isTransmitOnFreeze() const;
