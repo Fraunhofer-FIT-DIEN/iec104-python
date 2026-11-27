@@ -503,6 +503,60 @@ Example
 )def",
           "callable"_a)
       .def(
+          "on_parameter_activation", &Server::setOnParameterActivationCallback,
+          R"def(on_parameter_activation(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Point, bool], c104.ResponseState]) -> None
+
+set python callback that decides on parameter activations (P_AC_NA_1): a client activates or deactivates the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, QPA 3)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Point, bool], c104.ResponseState]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+point: c104.Point
+    addressed point
+enabled: bool
+    True for an activation, False for a deactivation
+
+Callable Returns
+----------------
+c104.ResponseState
+    SUCCESS switches the periodic transmission of the point for all clients (Point.periodic_transmission) and confirms positively, FAILURE confirms negatively, NONE sends no confirmation
+
+If the callable raises an exception or returns an invalid value, the activation is answered with a negative confirmation and the callable stays registered.
+The exception is passed to **sys.unraisablehook** with the callable as object.
+
+Without a registered callable every parameter activation is answered with a negative confirmation, as are the
+qualifiers other than 3 and points other than states, measured values and counters; the callable is not called for them.
+
+The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+Example
+-------
+>>> def sv_on_parameter_activation(server: c104.Server, point: c104.Point, enabled: bool) -> c104.ResponseState:
+>>>     print("->@| Periodic transmission of IOA {0}: {1}".format(point.io_address, enabled))
+>>>     return c104.ResponseState.SUCCESS
+>>>
+>>> my_server.on_parameter_activation(callable=sv_on_parameter_activation)
+)def",
+          "callable"_a)
+      .def(
           "on_reset_process", &Server::setOnResetProcessCallback,
           R"def(on_reset_process(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Station | None, c104.Qrp], c104.ResponseState]) -> None
 

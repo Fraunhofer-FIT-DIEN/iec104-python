@@ -283,6 +283,38 @@ bool DataPoint::cancelSelection() {
   return connection->cancelSelection(shared_from_this());
 }
 
+bool DataPoint::isPeriodicTransmission() const {
+  if (!is_server) {
+    throw std::invalid_argument("periodic_transmission is only available for "
+                                "server-sided points");
+  }
+  return periodicTransmission.load();
+}
+
+bool DataPoint::setPeriodicTransmission(const bool enabled,
+                                        const bool wait_for_response) {
+  if (!isReportable(*getInfo())) {
+    throw std::invalid_argument(
+        "Periodic transmission exists for states, measured values and "
+        "counters only, but not for " +
+        getInfo()->name());
+  }
+  if (is_server) {
+    periodicTransmission.store(enabled);
+    return true;
+  }
+  auto _station = getStation();
+  if (!_station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  auto connection = _station->getConnection();
+  if (!connection) {
+    throw std::invalid_argument("Client connection reference deleted");
+  }
+  return connection->setPeriodicTransmission(shared_from_this(), enabled,
+                                             wait_for_response);
+}
+
 bool DataPoint::isTransmitOnFreeze() const { return transmitOnFreeze.load(); }
 
 void DataPoint::setTransmitOnFreeze(const bool value) {
@@ -538,7 +570,8 @@ void DataPoint::onBeforeAutoTransmit() {
 
 std::optional<std::chrono::steady_clock::time_point>
 DataPoint::nextReportAt() const {
-  if (reportInterval_ms > 0) {
+  // a deactivated periodic transmission sends nothing (E3)
+  if (reportInterval_ms > 0 && periodicTransmission.load()) {
     return lastSentAt.load() + std::chrono::milliseconds(reportInterval_ms);
   }
   return std::nullopt;

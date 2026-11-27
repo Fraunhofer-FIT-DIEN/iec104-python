@@ -402,6 +402,20 @@ public:
   void setOnResetProcessCallback(py::object &callable);
 
   /**
+   * @brief set python callback that decides on parameter activations
+   * (P_AC_NA_1 with QPA 3, V3 plan E3)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnParameterActivationCallback(py::object &callable);
+
+  /**
+   * @brief execute the parameter activation callback
+   * @return the callback's answer, FAILURE without callback or if it raised
+   */
+  CommandResponseState
+  onParameterActivation(std::shared_ptr<Object::DataPoint> point, bool enabled);
+
+  /**
    * @brief execute the reset process callback
    * @param station addressed station, nullptr for the global common address
    * @param qualifier GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
@@ -1158,6 +1172,12 @@ private:
       "Server.on_unexpected_message",
       "(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) "
       "-> None"};
+
+  /// @brief python callback function pointer
+  Module::Callback<CommandResponseState> py_onParameterActivation{
+      "Server.on_parameter_activation",
+      "(server: c104.Server, point: c104.Point, enabled: bool) -> "
+      "c104.ResponseState"};
 
   /// @brief python callback function pointer
   Module::Callback<CommandResponseState> py_onResetProcess{

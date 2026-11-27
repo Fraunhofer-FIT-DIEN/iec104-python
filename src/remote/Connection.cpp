@@ -1608,6 +1608,54 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
                  awaitTermination ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
 }
 
+bool Connection::setPeriodicTransmission(
+    std::shared_ptr<Object::DataPoint> point, const bool enabled,
+    const bool wait_for_response) {
+  auto station = point->getStation();
+  if (!station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  const auto commonAddress = station->getCommonAddress();
+  const auto ioa = point->getInformationObjectAddress();
+
+  Module::ScopedGilRelease const scoped("Connection.setPeriodicTransmission");
+
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
+    return false;
+
+  std::string const cmdId =
+      std::to_string(commonAddress) + "-P_AC_NA_1-" + std::to_string(ioa);
+  if (wait_for_response) {
+    prepareCommandSuccess(cmdId, enabled ? COMMAND_AWAIT_CON
+                                         : COMMAND_AWAIT_DEACT_CON);
+  }
+
+  auto io = ParameterActivation_create(nullptr, static_cast<int>(ioa),
+                                       IEC60870_QPA_DE_ACT_OBJECT_TRANSMISSION);
+  if (!io) {
+    if (wait_for_response) {
+      cancelCommandSuccess(cmdId);
+    }
+    return false;
+  }
+
+  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
+  bool const result = CS104_Connection_sendProcessCommandEx(
+      connection, enabled ? CS101_COT_ACTIVATION : CS101_COT_DEACTIVATION,
+      commonAddress, reinterpret_cast<InformationObject>(io));
+  lock.unlock();
+  ParameterActivation_destroy(io);
+
+  if (wait_for_response) {
+    if (result) {
+      return awaitCommandSuccess(cmdId);
+    }
+    cancelCommandSuccess(cmdId);
+  }
+  return result;
+}
+
 bool Connection::cancelSelection(std::shared_ptr<Object::DataPoint> point) {
   if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND ||
       point->getCommandMode() != SELECT_AND_EXECUTE_COMMAND) {
@@ -1965,6 +2013,12 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         }
       }
       // after onReceive: the waiting transmit() sees the value in operation
+      instance->setCommandSuccess(message);
+      handled = true;
+    }
+
+    // parameter activation: ACT_CON, DEACT_CON or a negative mirror (E3)
+    if (P_AC_NA_1 == type) {
       instance->setCommandSuccess(message);
       handled = true;
     }

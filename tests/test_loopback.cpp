@@ -2156,3 +2156,81 @@ TEST_CASE("E2: parameters of measured values", "[loopback][conformance]") {
   REQUIRE_NOTHROW(client->stop());
   REQUIRE_NOTHROW(server->stop());
 }
+
+TEST_CASE("E3: parameter activation without callback and negative paths",
+          "[loopback][server][conformance]") {
+  ensurePythonCallbacks();
+  const uint_fast16_t port = 26226;
+
+  auto server = Server::create("127.0.0.1", port, 50, 10000, 8);
+  server->setAutoEndOfInitialization(false); // raw peer: no M_EI_NA_1 (D8)
+  auto station = server->addStation(5);
+  auto measured = station->addPoint(10, M_ME_NC_1, 100);
+  station->addPoint(30, C_SC_NA_1);
+  REQUIRE_NOTHROW(server->start());
+
+  ReplyLog log;
+  auto con = connectRaw(port, log);
+  REQUIRE(waitUntil([&]() { return server->hasActiveConnections(); }, 8000));
+
+  const auto activation = [](const int ioa, const int qpa) {
+    return [ioa, qpa] {
+      return reinterpret_cast<InformationObject>(ParameterActivation_create(
+          nullptr, ioa, static_cast<QualifierOfParameterActivation>(qpa)));
+    };
+  };
+  // the only reply of a request, periodic frames of point 10 ignored
+  const auto reply = [&](const CS101_CauseOfTransmission cot, const int ioa,
+                         const int qpa) {
+    log.take();
+    sendRaw(con, cot, 5, activation(ioa, qpa));
+    {
+      py::gil_scoped_release const release;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    std::vector<ReplyFrame> replies;
+    for (auto &f : log.take()) {
+      if (f.type == P_AC_NA_1) {
+        replies.push_back(std::move(f));
+      }
+    }
+    REQUIRE(replies.size() == 1);
+    return replies.front();
+  };
+
+  // no callback: refused, the point keeps reporting
+  auto r = reply(CS101_COT_DEACTIVATION, 10, 3);
+  REQUIRE(r.cot == CS101_COT_DEACTIVATION_CON);
+  REQUIRE(r.negative);
+  REQUIRE(measured->isPeriodicTransmission());
+  r = reply(CS101_COT_ACTIVATION, 10, 3);
+  REQUIRE(r.cot == CS101_COT_ACTIVATION_CON);
+  REQUIRE(r.negative);
+  // the confirmation mirrors the request: IOA 10, QPA 3
+  REQUIRE(r.payload == std::vector<uint8_t>{10, 0, 0, 3});
+
+  // QPA 1 and 2 are not used, a command has no periodic transmission
+  REQUIRE(reply(CS101_COT_ACTIVATION, 10, 1).negative);
+  REQUIRE(reply(CS101_COT_ACTIVATION, 10, 2).negative);
+  REQUIRE(reply(CS101_COT_ACTIVATION, 30, 3).negative);
+
+  // unknown address, cause other than activation / deactivation
+  r = reply(CS101_COT_ACTIVATION, 99, 3);
+  REQUIRE(r.cot == CS101_COT_UNKNOWN_IOA);
+  REQUIRE(r.negative);
+  r = reply(CS101_COT_REQUEST, 10, 3);
+  REQUIRE(r.cot == CS101_COT_UNKNOWN_COT);
+
+  // local switch of a server-sided point
+  REQUIRE(measured->setPeriodicTransmission(false));
+  REQUIRE_FALSE(measured->isPeriodicTransmission());
+  REQUIRE_FALSE(measured->nextReportAt().has_value());
+  REQUIRE(measured->setPeriodicTransmission(true));
+  REQUIRE(measured->nextReportAt().has_value());
+
+  {
+    py::gil_scoped_release const release;
+    CS104_Connection_destroy(con);
+  }
+  server->stop();
+}

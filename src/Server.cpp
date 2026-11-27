@@ -966,6 +966,26 @@ CommandResponseState Server::onClockSync(const std::string _ip,
   return RESPONSE_STATE_FAILURE;
 }
 
+void Server::setOnParameterActivationCallback(py::object &callable) {
+  py_onParameterActivation.reset(callable);
+}
+
+CommandResponseState
+Server::onParameterActivation(std::shared_ptr<Object::DataPoint> point,
+                              const bool enabled) {
+  if (py_onParameterActivation.is_set()) {
+    DEBUG_PRINT(Debug::Server, "CALLBACK on_parameter_activation");
+    Module::ScopedGilAcquire const scoped("Server.on_parameter_activation");
+    // fail closed: a raising handler or an invalid return value rejects it
+    return py_onParameterActivation
+        .call(shared_from_this(), std::move(point), enabled)
+        .value_or(RESPONSE_STATE_FAILURE);
+  }
+  // nothing switches a transmission without a callback: reject (E3)
+  DEBUG_PRINT(Debug::Server, "on_parameter_activation] No callback, reject");
+  return RESPONSE_STATE_FAILURE;
+}
+
 void Server::setOnResetProcessCallback(py::object &callable) {
   py_onResetProcess.reset(callable);
 }
@@ -2772,6 +2792,42 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
 
             } else {
               cause = MISMATCHED_TYPE_ID;
+            }
+          } else {
+            cause = UNKNOWN_IOA;
+          }
+        } else {
+          cause = UNKNOWN_CA;
+        }
+      } else if (type == P_AC_NA_1) {
+        // parameter activation: only QPA 3, act/deact of the periodic
+        // transmission of the addressed object (101 7.4.9, V3 plan E3)
+        const auto cot = message->getCauseOfTransmission();
+        if (message->isTest() || message->isNegative() ||
+            (cot != CS101_COT_ACTIVATION && cot != CS101_COT_DEACTIVATION)) {
+          responseState = RESPONSE_STATE_NONE;
+          cause = UNKNOWN_COT;
+        } else if (auto station =
+                       instance->getStation(message->getCommonAddress())) {
+          if (auto point = station->getPoint(message->getIOA())) {
+            std::uint8_t qpa = IEC60870_QPA_NOT_USED;
+            if (InformationObject io = CS101_ASDU_getElement(asdu, 0)) {
+              qpa = ParameterActivation_getQuality(
+                  reinterpret_cast<ParameterActivation>(io));
+              InformationObject_destroy(io);
+            }
+            const auto category = point->getInfo()->getCategory();
+            const bool periodic =
+                category == Object::InfoCategory::MONITORING_STATUS ||
+                category == Object::InfoCategory::MONITORING_COUNTER;
+            responseState = RESPONSE_STATE_FAILURE;
+            if (qpa == IEC60870_QPA_DE_ACT_OBJECT_TRANSMISSION && periodic) {
+              const bool enabled = cot == CS101_COT_ACTIVATION;
+              responseState = instance->onParameterActivation(point, enabled);
+              if (responseState == RESPONSE_STATE_SUCCESS) {
+                // for every master: the point's own periodic transmission
+                point->setPeriodicTransmission(enabled);
+              }
             }
           } else {
             cause = UNKNOWN_IOA;

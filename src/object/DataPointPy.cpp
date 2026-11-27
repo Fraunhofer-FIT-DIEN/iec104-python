@@ -73,6 +73,13 @@ void init_data_point(py::module_ &m) {
           "bool : include the point in interrogation responses (default True). "
           "Objects that are only transmitted periodically need not be part of "
           "them (IEC 60870-5-101 7.4.5).")
+      .def_property_readonly(
+          "periodic_transmission", &Object::DataPoint::isPeriodicTransmission,
+          "bool : the periodic transmission (report_ms) of this server-sided "
+          "point is activated, default True. A client deactivates or activates "
+          "it with Point.set_periodic_transmission() (P_AC_NA_1, IEC "
+          "60870-5-101 7.4.9) if Server.on_parameter_activation accepts it. "
+          "Raises ValueError for client-sided points.")
       .def_property(
           "transmit_on_freeze", &Object::DataPoint::isTransmitOnFreeze,
           &Object::DataPoint::setTransmitOnFreeze,
@@ -453,6 +460,37 @@ Example
 )def",
           "cause"_a, "originator"_a = 0, "timestamp"_a = std::nullopt,
           "strict"_a = true, py::return_value_policy::copy)
+      .def(
+          "set_periodic_transmission",
+          &Object::DataPoint::setPeriodicTransmission,
+          R"def(set_periodic_transmission(self: c104.Point, enabled: bool, wait_for_response: bool = True) -> bool
+
+activate or deactivate the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, P_AC_NA_1 with QPA 3)
+
+A client-sided point sends the parameter activation with cause ACTIVATION or DEACTIVATION to the server. A server-sided point switches its own periodic transmission for all clients.
+
+Parameters
+----------
+enabled: bool
+    True activates, False deactivates the periodic transmission
+wait_for_response: bool
+    client only: wait for the confirmation (ACT_CON or DEACT_CON)
+
+Returns
+-------
+bool
+    True if the server confirmed positively (client) or the transmission was switched (server)
+
+Raises
+------
+ValueError
+    the point is no state, measured value or counter point, or the connection reference is invalid
+
+Example
+-------
+>>> cl_measurement_point.set_periodic_transmission(enabled=False)
+)def",
+          "enabled"_a, "wait_for_response"_a = true)
       .def("cancel_selection", &Object::DataPoint::cancelSelection,
            R"def(cancel_selection(self: c104.Point) -> bool
 

@@ -484,6 +484,17 @@ public:
                  std::optional<Object::DateTime> dateTime = std::nullopt);
 
   /**
+   * @brief activate or deactivate the periodic transmission of a point at the
+   * server (P_AC_NA_1, QPA 3, 101 7.4.9, V3 plan E3)
+   * @param point client-sided state, measured value or counter point
+   * @param enabled ACTIVATION (true) or DEACTIVATION (false)
+   * @param wait_for_response wait for ACT_CON or DEACT_CON
+   * @return true if confirmed positively (or sent, without waiting)
+   */
+  bool setPeriodicTransmission(std::shared_ptr<Object::DataPoint> point,
+                               bool enabled, bool wait_for_response);
+
+  /**
    * @brief cancel the selection of a select-and-execute command point
    * (DEACTIVATION, waits for DEACT_CON, V3 plan D7)
    * @param point client command point in select-and-execute mode

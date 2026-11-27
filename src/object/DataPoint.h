@@ -136,6 +136,9 @@ private:
   /// @brief send the frozen reading spontaneously after a freeze (D4)
   std::atomic_bool transmitOnFreeze{false};
 
+  /// @brief periodic transmission activated (P_AC_NA_1 QPA 3, E3)
+  std::atomic_bool periodicTransmission{true};
+
   /**
    * @brief add or drop recorded_at according to the time tag setting
    * @details a timestamped point always has a recorded_at (now if missing),
@@ -335,6 +338,25 @@ public:
    * select-and-execute command points or a deleted connection
    */
   bool cancelSelection();
+
+  /**
+   * @brief test if the periodic transmission (report_ms) of this
+   * server-sided point is activated (101 7.4.9, P_AC_NA_1 QPA 3, E3)
+   * @throws std::invalid_argument for client-sided points
+   */
+  bool isPeriodicTransmission() const;
+
+  /**
+   * @brief activate or deactivate the periodic transmission of this point
+   * @details server-sided: switches it locally for all masters; client-sided:
+   * sends P_AC_NA_1 with QPA 3 and cause ACTIVATION or DEACTIVATION
+   * @param enabled activate (true) or deactivate (false)
+   * @param wait_for_response client only: wait for ACT_CON or DEACT_CON
+   * @return true if switched (server) or confirmed positively (client)
+   * @throws std::invalid_argument for points other than states, measured
+   * values and counters
+   */
+  bool setPeriodicTransmission(bool enabled, bool wait_for_response = true);
 
   /// @brief test if a freeze transmits the frozen reading (D4)
   bool isTransmitOnFreeze() const;

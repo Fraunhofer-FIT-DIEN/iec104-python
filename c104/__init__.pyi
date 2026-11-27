@@ -2153,6 +2153,33 @@ class Point:
     """
     This class represents command and measurement data point of a station and provides access to structured properties of points
     """
+    def set_periodic_transmission(self, enabled: bool, wait_for_response: bool = True) -> bool:
+        """
+        activate or deactivate the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, P_AC_NA_1 with QPA 3)
+
+        A client-sided point sends the parameter activation with cause ACTIVATION or DEACTIVATION to the server. A server-sided point switches its own periodic transmission for all clients.
+
+        Parameters
+        ----------
+        enabled: bool
+            True activates, False deactivates the periodic transmission
+        wait_for_response: bool
+            client only: wait for the confirmation (ACT_CON or DEACT_CON)
+
+        Returns
+        -------
+        bool
+            True if the server confirmed positively (client) or the transmission was switched (server)
+
+        Raises
+        ------
+        ValueError
+            the point is no state, measured value or counter point, or the connection reference is invalid
+
+        Example
+        -------
+        >>> cl_measurement_point.set_periodic_transmission(enabled=False)
+        """
     def cancel_selection(self) -> bool:
         """
         cancel the selection of a client command point in SELECT_AND_EXECUTE mode: send the command with cause DEACTIVATION and wait for the DEACTIVATION_CON (IEC 60870-5-101 7.4.7)
@@ -2583,6 +2610,11 @@ class Point:
         Returns
         -------
         None
+        """
+    @property
+    def periodic_transmission(self) -> bool:
+        """
+        the periodic transmission (report_ms) of this server-sided point is activated, default True. A client deactivates or activates it with Point.set_periodic_transmission() (P_AC_NA_1, IEC 60870-5-101 7.4.9) if Server.on_parameter_activation accepts it. Raises ValueError for client-sided points.
         """
     @property
     def report_ms(self) -> int:
@@ -3406,6 +3438,57 @@ class Server:
         >>>     print("-->| {1} [{0}] | SERVER {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), server.ip, server.port))
         >>>
         >>> my_server.on_receive_raw(callable=sv_on_receive_raw)
+        """
+    def on_parameter_activation(self, callable: collections.abc.Callable[[Server, Point, bool], ResponseState]) -> None:
+        """
+        set python callback that decides on parameter activations (P_AC_NA_1): a client activates or deactivates the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, QPA 3)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Point, bool], c104.ResponseState]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        point: c104.Point
+            addressed point
+        enabled: bool
+            True for an activation, False for a deactivation
+
+        Callable Returns
+        ----------------
+        c104.ResponseState
+            SUCCESS switches the periodic transmission of the point for all clients (Point.periodic_transmission) and confirms positively, FAILURE confirms negatively, NONE sends no confirmation
+
+        If the callable raises an exception or returns an invalid value, the activation is answered with a negative confirmation and the callable stays registered.
+        The exception is passed to **sys.unraisablehook** with the callable as object.
+
+        Without a registered callable every parameter activation is answered with a negative confirmation, as are the
+        qualifiers other than 3 and points other than states, measured values and counters; the callable is not called for them.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_parameter_activation(server: c104.Server, point: c104.Point, enabled: bool) -> c104.ResponseState:
+        >>>     print("->@| Periodic transmission of IOA {0}: {1}".format(point.io_address, enabled))
+        >>>     return c104.ResponseState.SUCCESS
+        >>>
+        >>> my_server.on_parameter_activation(callable=sv_on_parameter_activation)
         """
     def on_reset_process(self, callable: collections.abc.Callable[[Server, Station | None, Qrp], ResponseState]) -> None:
         """
