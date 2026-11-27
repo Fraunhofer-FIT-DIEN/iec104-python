@@ -15,6 +15,7 @@ c104 python module
    information/index
    transportsecurity
    batch
+   filetransfer
    incomingmessage
    enumset/index
    enum/index

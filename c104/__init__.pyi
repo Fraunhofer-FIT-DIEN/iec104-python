@@ -1018,6 +1018,202 @@ class Connection:
         -------
         >>> my_connection.remove_station(common_address=12)
         """
+    def read_directory(self, common_address: int, io_address: int = 0, timeout_ms: int = 10000) -> tuple[FileInfo, ...]:
+        """
+        read the file directory of a station (F_SC_NA_1 with cause REQUEST, F_DR_TA_1, IEC 60870-5-101 7.4.11.1)
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the directory call
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        tuple[c104.FileInfo, ...]
+            the entries of the directory
+
+        Raises
+        ------
+        c104.FileTransferError
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+        Example
+        -------
+        >>> for entry in my_connection.read_directory(common_address=47):
+        >>>     print(entry.io_address, entry.name_of_file, entry.length)
+        """
+    def read_file(self, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> list[bytes]:
+        """
+        read a file from the server (monitor direction, IEC 60870-5-101 7.4.11.2.6): select, call the file, call and acknowledge every section, acknowledge the file
+
+        The module checks every section and the file against their checksums and requests a failed section once more before it aborts. A file longer than ``max_file_size`` is not read. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        list[bytes]
+            the sections of the file (empty for an empty file)
+
+        Raises
+        ------
+        c104.FileTransferError
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+        Example
+        -------
+        >>> sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=1)
+        >>> data = b"".join(sections)
+        """
+    def write_file(self, common_address: int, io_address: int, name_of_file: int, sections: list[bytes] | bytes, timeout_ms: int = 10000) -> bool:
+        """
+        write a file to the server (control direction, IEC 60870-5-104 7.11): announce the file, send every section with its checksum, send the file checksum
+
+        A section the server acknowledges negatively is sent once more before the transfer is aborted. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        sections: list[bytes] | bytes
+            the file as sections (at most 255, none empty, together at most 16777215 octets); bytes is one section, empty bytes an empty file
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server acknowledged the file positively
+
+        Raises
+        ------
+        ValueError
+            more than 255 sections, an empty section or more than 16777215 octets
+        c104.FileTransferError
+            another file transfer of this connection runs
+
+        Example
+        -------
+        >>> my_connection.write_file(common_address=47, io_address=100, name_of_file=1, sections=[b"first", b"second"])
+        """
+    def delete_file(self, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> bool:
+        """
+        delete a file on the server (F_SC_NA_1 with SCQ 4, confirmed by file ready)
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        timeout_ms: int
+            supervision time in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the deletion
+
+        Example
+        -------
+        >>> my_connection.delete_file(common_address=47, io_address=100, name_of_file=1)
+        """
+    def query_log(self, common_address: int, io_address: int, name_of_file: int, start: DateTime | datetime.datetime | None = None, stop: DateTime | datetime.datetime | None = None, timeout_ms: int = 10000) -> bool:
+        """
+        select the time range of an archive file (QueryLog, F_SC_NB_1, IEC 60870-5-104 8.9); read the file afterwards with read_file
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        start: c104.DateTime | datetime.datetime, optional
+            start of the range, None for the beginning
+        stop: c104.DateTime | datetime.datetime, optional
+            stop of the range, None for the end
+        timeout_ms: int
+            supervision time in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the range
+
+        Example
+        -------
+        >>> if my_connection.query_log(common_address=47, io_address=100, name_of_file=3, start=yesterday):
+        >>>     sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=3)
+        """
+    def on_file_directory(self, callable: collections.abc.Callable[[Connection, Station, tuple[FileInfo, ...]], None]) -> None:
+        """
+        set python callback that receives a file directory the server sends spontaneously (F_DR_TA_1 with cause SPONTANEOUS, IEC 60870-5-101 7.4.11.1.2)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Connection, c104.Station, tuple[c104.FileInfo, ...]], None]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        connection: c104.Connection
+            connection instance
+        station: c104.Station
+            reporting station (directories of unknown stations are ignored)
+        entries: tuple[c104.FileInfo, ...]
+            entries of one ASDU; the last entry of the directory has LFD set by the server
+
+        Callable Returns
+        ----------------
+        None
+
+        Example
+        -------
+        >>> def con_on_file_directory(connection: c104.Connection, station: c104.Station, entries: tuple[c104.FileInfo, ...]) -> None:
+        >>>     print(entries)
+        >>>
+        >>> my_connection.on_file_directory(callable=con_on_file_directory)
+        """
+    @property
+    def max_file_size(self) -> int:
+        """
+        largest file in octets that read_file accepts, default 1048576 (1 MiB), 1..16777215
+        """
+    @max_file_size.setter
+    def max_file_size(self, value: int) -> None:
+        ...
     def reset_process(self, common_address: int, qualifier: Qrp = Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool:
         """
         send a reset process command (C_RP_NA_1) to the remote terminal unit (server)
@@ -1638,6 +1834,11 @@ class InfoCategory:
     @property
     def value(self) -> int:
         ...
+class FileTransferError(RuntimeError):
+    """
+    A file transfer failed. The attribute ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0.
+    """
+    code: int
 class FileInfo:
     """
     This class represents an entry of a file directory (file or subdirectory)
@@ -3819,9 +4020,9 @@ class Server:
         Callable Returns
         ----------------
         bool
-            True to transfer the range: on_file_request is called next and the transfer starts with file ready
+            True to accept the range (positive file ready without length); the client then selects the file as usual and on_file_request delivers the content of the range
 
-        Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready.
+        Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready. The application remembers the range for the following on_file_request.
         File transfer must be enabled with **Server.file_transfer_enabled**.
 
         The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a

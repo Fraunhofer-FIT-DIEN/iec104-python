@@ -887,9 +887,9 @@ stop: c104.DateTime | None
 Callable Returns
 ----------------
 bool
-    True to transfer the range: on_file_request is called next and the transfer starts with file ready
+    True to accept the range (positive file ready without length); the client then selects the file as usual and on_file_request delivers the content of the range
 
-Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready.
+Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready. The application remembers the range for the following on_file_request.
 File transfer must be enabled with **Server.file_transfer_enabled**.
 
 The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a

@@ -1891,6 +1891,15 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     const auto parameters =
         CS104_Connection_getAppLayerParameters(instance->connection);
 
+    // file transfer (types 120..127) has its own state machine (V3 plan F2);
+    // the raw octet: a peer may send any value, an enum load would be UB
+    const auto rawType = rawTypeId(asdu, parameters);
+    if (rawType >= static_cast<unsigned>(F_FR_NA_1) &&
+        rawType <= static_cast<unsigned>(F_SC_NB_1)) {
+      instance->handleFileAsdu(asdu);
+      return true;
+    }
+
     // decode time tags in the addressed station's timezone (V3 plan DEC-5)
     const auto known = instance->getStation(CS101_ASDU_getCA(asdu));
     auto message = Remote::Message::IncomingMessage::create(

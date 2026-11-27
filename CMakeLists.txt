@@ -210,6 +210,8 @@ set(c104_SOURCES
     src/remote/TransportSecurity.cpp
     src/remote/TransportSecurity.h
     src/remote/Connection.cpp
+    src/remote/ConnectionFile.cpp
+    src/remote/FileTransferError.h
     src/remote/Connection.h
     src/remote/message/IMessageInterface.h
     src/remote/message/IncomingMessage.cpp

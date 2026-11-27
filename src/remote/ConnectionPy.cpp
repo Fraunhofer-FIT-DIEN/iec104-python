@@ -31,10 +31,41 @@
 
 #include "bindings.h"
 #include "module/Tuple.h"
+#include "remote/FileTransferError.h"
 
 using namespace pybind11::literals;
 
+namespace {
+/// python type of Remote::FileTransferError, owned by the module
+PyObject *fileTransferErrorType = nullptr;
+} // namespace
+
 void init_connection(py::module_ &m) {
+  // c104.FileTransferError(RuntimeError) with the attribute code (V3 plan F2)
+  static py::exception<Remote::FileTransferError> fileTransferError(
+      m, "FileTransferError", PyExc_RuntimeError);
+  fileTransferError.doc() =
+      "A file transfer failed. The attribute ``code`` holds the error code "
+      "the server sent (1 memory not available, 2 checksum failed, 3 "
+      "unexpected service, 4 unexpected name of file, 5 unexpected name of "
+      "section) or 0.";
+  fileTransferErrorType = fileTransferError.ptr();
+  py::register_exception_translator([](std::exception_ptr p) {
+    try {
+      if (p) {
+        std::rethrow_exception(p);
+      }
+    } catch (const Remote::FileTransferError &e) {
+      py::object instance = py::reinterpret_steal<py::object>(
+          PyObject_CallFunction(fileTransferErrorType, "s", e.what()));
+      if (!instance) {
+        throw py::error_already_set();
+      }
+      instance.attr("code") = e.getCode();
+      PyErr_SetObject(fileTransferErrorType, instance.ptr());
+    }
+  });
+
   py::class_<Remote::Connection, std::shared_ptr<Remote::Connection>>(
       m, "Connection",
       "This class represents connections from a client to a remote server and "
@@ -285,6 +316,249 @@ Example
 )def",
           "common_address"_a, "wait_for_response"_a = true,
           "date_time"_a = std::nullopt, py::return_value_policy::copy)
+      .def(
+          "read_directory",
+          [](Remote::Connection &self, const std::uint_fast16_t ca,
+             const std::uint_fast32_t ioa, const std::uint_fast32_t timeout) {
+            auto entries = self.readDirectory(ca, ioa, timeout);
+            return Module::vector_to_tuple(entries);
+          },
+          R"def(read_directory(self: c104.Connection, common_address: int, io_address: int = 0, timeout_ms: int = 10000) -> tuple[c104.FileInfo, ...]
+
+read the file directory of a station (F_SC_NA_1 with cause REQUEST, F_DR_TA_1, IEC 60870-5-101 7.4.11.1)
+
+Parameters
+----------
+common_address: int
+    station common address
+io_address: int
+    information object address of the directory call
+timeout_ms: int
+    supervision time of every step in milliseconds
+
+Returns
+-------
+tuple[c104.FileInfo, ...]
+    the entries of the directory
+
+Raises
+------
+c104.FileTransferError
+    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+Example
+-------
+>>> for entry in my_connection.read_directory(common_address=47):
+>>>     print(entry.io_address, entry.name_of_file, entry.length)
+)def",
+          "common_address"_a, "io_address"_a = 0, "timeout_ms"_a = 10000)
+      .def(
+          "read_file",
+          [](Remote::Connection &self, const std::uint_fast16_t ca,
+             const std::uint_fast32_t ioa, const std::uint_fast16_t nof,
+             const std::uint_fast32_t timeout) {
+            auto sections = self.readFile(ca, ioa, nof, timeout);
+            py::list list;
+            for (const auto &s : sections) {
+              list.append(py::bytes(s));
+            }
+            return list;
+          },
+          R"def(read_file(self: c104.Connection, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> list[bytes]
+
+read a file from the server (monitor direction, IEC 60870-5-101 7.4.11.2.6): select, call the file, call and acknowledge every section, acknowledge the file
+
+The module checks every section and the file against their checksums and requests a failed section once more before it aborts. A file longer than ``max_file_size`` is not read. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+Parameters
+----------
+common_address: int
+    station common address
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file (1..65535)
+timeout_ms: int
+    supervision time of every step in milliseconds
+
+Returns
+-------
+list[bytes]
+    the sections of the file (empty for an empty file)
+
+Raises
+------
+c104.FileTransferError
+    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+Example
+-------
+>>> sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=1)
+>>> data = b"".join(sections)
+)def",
+          "common_address"_a, "io_address"_a, "name_of_file"_a,
+          "timeout_ms"_a = 10000)
+      .def(
+          "write_file",
+          [](Remote::Connection &self, const std::uint_fast16_t ca,
+             const std::uint_fast32_t ioa, const std::uint_fast16_t nof,
+             const py::object &sections, const std::uint_fast32_t timeout) {
+            std::vector<std::string> list;
+            if (py::isinstance<py::bytes>(sections)) {
+              auto one = sections.cast<std::string>();
+              if (!one.empty()) {
+                list.push_back(std::move(one));
+              }
+            } else {
+              list = sections.cast<std::vector<std::string>>();
+            }
+            return self.writeFile(ca, ioa, nof, list, timeout);
+          },
+          R"def(write_file(self: c104.Connection, common_address: int, io_address: int, name_of_file: int, sections: list[bytes] | bytes, timeout_ms: int = 10000) -> bool
+
+write a file to the server (control direction, IEC 60870-5-104 7.11): announce the file, send every section with its checksum, send the file checksum
+
+A section the server acknowledges negatively is sent once more before the transfer is aborted. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+Parameters
+----------
+common_address: int
+    station common address
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file (1..65535)
+sections: list[bytes] | bytes
+    the file as sections (at most 255, none empty, together at most 16777215 octets); bytes is one section, empty bytes an empty file
+timeout_ms: int
+    supervision time of every step in milliseconds
+
+Returns
+-------
+bool
+    True if the server acknowledged the file positively
+
+Raises
+------
+ValueError
+    more than 255 sections, an empty section or more than 16777215 octets
+c104.FileTransferError
+    another file transfer of this connection runs
+
+Example
+-------
+>>> my_connection.write_file(common_address=47, io_address=100, name_of_file=1, sections=[b"first", b"second"])
+)def",
+          "common_address"_a, "io_address"_a, "name_of_file"_a, "sections"_a,
+          "timeout_ms"_a = 10000)
+      .def(
+          "delete_file", &Remote::Connection::deleteFile,
+          R"def(delete_file(self: c104.Connection, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> bool
+
+delete a file on the server (F_SC_NA_1 with SCQ 4, confirmed by file ready)
+
+Parameters
+----------
+common_address: int
+    station common address
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file (1..65535)
+timeout_ms: int
+    supervision time in milliseconds
+
+Returns
+-------
+bool
+    True if the server confirmed the deletion
+
+Example
+-------
+>>> my_connection.delete_file(common_address=47, io_address=100, name_of_file=1)
+)def",
+          "common_address"_a, "io_address"_a, "name_of_file"_a,
+          "timeout_ms"_a = 10000)
+      .def(
+          "query_log", &Remote::Connection::queryLog,
+          R"def(query_log(self: c104.Connection, common_address: int, io_address: int, name_of_file: int, start: c104.DateTime | datetime.datetime | None = None, stop: c104.DateTime | datetime.datetime | None = None, timeout_ms: int = 10000) -> bool
+
+select the time range of an archive file (QueryLog, F_SC_NB_1, IEC 60870-5-104 8.9); read the file afterwards with read_file
+
+Parameters
+----------
+common_address: int
+    station common address
+io_address: int
+    information object address of the file
+name_of_file: int
+    name of file (1..65535)
+start: c104.DateTime | datetime.datetime, optional
+    start of the range, None for the beginning
+stop: c104.DateTime | datetime.datetime, optional
+    stop of the range, None for the end
+timeout_ms: int
+    supervision time in milliseconds
+
+Returns
+-------
+bool
+    True if the server confirmed the range
+
+Example
+-------
+>>> if my_connection.query_log(common_address=47, io_address=100, name_of_file=3, start=yesterday):
+>>>     sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=3)
+)def",
+          "common_address"_a, "io_address"_a, "name_of_file"_a,
+          "start"_a = py::none(), "stop"_a = py::none(), "timeout_ms"_a = 10000)
+      .def(
+          "on_file_directory", &Remote::Connection::setOnFileDirectoryCallback,
+          R"def(on_file_directory(self: c104.Connection, callable: collections.abc.Callable[[c104.Connection, c104.Station, tuple[c104.FileInfo, ...]], None]) -> None
+
+set python callback that receives a file directory the server sends spontaneously (F_DR_TA_1 with cause SPONTANEOUS, IEC 60870-5-101 7.4.11.1.2)
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Connection, c104.Station, tuple[c104.FileInfo, ...]], None]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+connection: c104.Connection
+    connection instance
+station: c104.Station
+    reporting station (directories of unknown stations are ignored)
+entries: tuple[c104.FileInfo, ...]
+    entries of one ASDU; the last entry of the directory has LFD set by the server
+
+Callable Returns
+----------------
+None
+
+Example
+-------
+>>> def con_on_file_directory(connection: c104.Connection, station: c104.Station, entries: tuple[c104.FileInfo, ...]) -> None:
+>>>     print(entries)
+>>>
+>>> my_connection.on_file_directory(callable=con_on_file_directory)
+)def",
+          "callable"_a)
+      .def_property("max_file_size", &Remote::Connection::getMaxFileSize,
+                    &Remote::Connection::setMaxFileSize,
+                    "int: largest file in octets that read_file accepts, "
+                    "default 1048576 (1 MiB), 1..16777215")
       .def(
           "reset_process", &Remote::Connection::resetProcess,
           R"def(reset_process(self: c104.Connection, common_address: int, qualifier: c104.Qrp = c104.Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool

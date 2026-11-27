@@ -35,8 +35,12 @@
 #include "ProtocolParameters.h"
 #include "module/Callback.h"
 #include "module/GilAwareMutex.h"
+#include "object/FileInfo.h"
 #include "object/Station.h"
 #include "types.h"
+
+#include <condition_variable>
+#include <deque>
 
 namespace Remote {
 /**
@@ -144,6 +148,57 @@ public:
 
   /// @brief bitstring commands wait for ACT_TERM (direct mode only)
   void setAwaitBitstringTermination(bool value);
+
+  // ---- file transfer (V3 plan F2, DEC-16) ----
+
+  /// @brief largest file in octets that read_file accepts
+  std::uint_fast32_t getMaxFileSize() const;
+  /// @throws std::invalid_argument outside 1..16777215
+  void setMaxFileSize(std::uint_fast32_t value);
+
+  /**
+   * @brief read the file directory of a station (F_SC_NA_1 with COT 5)
+   * @throws Remote::FileTransferError on refusal or timeout
+   */
+  std::vector<std::shared_ptr<Object::FileInfo>>
+  readDirectory(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief read a file (monitor direction, 101 7.4.11.2.6)
+   * @return the sections of the file
+   * @throws Remote::FileTransferError on refusal, checksum failure, limit,
+   * abort or timeout
+   */
+  std::vector<std::string> readFile(std::uint_fast16_t commonAddress,
+                                    std::uint_fast32_t ioa,
+                                    std::uint_fast16_t nameOfFile,
+                                    std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief write a file (control direction, 104 7.11)
+   * @return true if the server acknowledged the file positively
+   * @throws std::invalid_argument for more than 255 sections, an empty
+   * section or more than 16777215 octets
+   */
+  bool writeFile(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                 std::uint_fast16_t nameOfFile,
+                 const std::vector<std::string> &sections,
+                 std::uint_fast32_t timeout_ms);
+
+  /// @brief delete a file (SCQ 4), true if confirmed positively
+  bool deleteFile(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                  std::uint_fast16_t nameOfFile, std::uint_fast32_t timeout_ms);
+
+  /// @brief QueryLog (F_SC_NB_1), true if confirmed positively
+  bool queryLog(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                std::uint_fast16_t nameOfFile,
+                const std::optional<Object::DateTime> &start,
+                const std::optional<Object::DateTime> &stop,
+                std::uint_fast32_t timeout_ms);
+
+  /// @throws std::invalid_argument if callable signature does not match
+  void setOnFileDirectoryCallback(py::object &callable);
 
   /// @brief test if frames with the test bit update stored values (E5)
   bool isAcceptTestFrames() const;
@@ -690,6 +745,53 @@ private:
   /// @brief test frames update stored values (E5)
   std::atomic_bool acceptTestFrames{false};
 
+  /// @brief a decoded file transfer frame for the waiting caller (F2)
+  struct FileFrame {
+    int type{0};
+    int cot{0};
+    bool negative{false};
+    std::uint16_t ca{0};
+    std::uint32_t ioa{0};
+    std::uint16_t nof{0};
+    std::uint8_t nos{0};
+    /// @brief FRQ, SRQ, SCQ, LSQ or AFQ
+    std::uint8_t qualifier{0};
+    std::uint32_t length{0};
+    std::uint8_t chs{0};
+    std::string data;
+    std::vector<std::shared_ptr<Object::FileInfo>> entries;
+    bool lastEntry{false};
+  };
+
+  std::atomic<std::uint_fast32_t> maxFileSize{1048576};
+
+  /// @brief serializes the file transfer calls of this connection
+  std::mutex file_call_mutex;
+
+  /// @brief guards fileInbox and fileTransferActive
+  std::mutex file_inbox_mutex;
+  std::condition_variable file_cv;
+  std::deque<FileFrame> fileInbox;
+  bool fileTransferActive{false};
+  bool fileInboxOverflow{false};
+
+  /// @brief route a received file ASDU (types 120..127, receive thread)
+  void handleFileAsdu(CS101_ASDU asdu);
+
+  /// @brief start collecting file frames for the calling thread
+  void beginFileTransfer();
+  /// @brief stop collecting, drop what is left
+  void endFileTransfer();
+
+  /// @brief next collected frame, nullopt on timeout or a lost connection
+  /// @throws Remote::FileTransferError if the inbox overflowed
+  std::optional<FileFrame>
+  awaitFileFrame(std::chrono::steady_clock::time_point deadline);
+
+  /// @brief send one file information object (consumed)
+  bool sendFileObject(CS101_CauseOfTransmission cot, std::uint16_t ca,
+                      InformationObject io);
+
   /// @brief set-point commands wait for ACT_TERM (DEC-11)
   std::atomic_bool awaitSetpointTermination{true};
 
@@ -819,6 +921,12 @@ private:
   Module::Callback<void> py_onSendRaw{
       "Connection.on_send_raw",
       "(connection: c104.Connection, data: bytes) -> None"};
+
+  /// @brief python callback function pointer
+  Module::Callback<void> py_onFileDirectory{
+      "Connection.on_file_directory",
+      "(connection: c104.Connection, station: c104.Station, entries: "
+      "tuple[c104.FileInfo, ...]) -> None"};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onUnexpectedMessage{

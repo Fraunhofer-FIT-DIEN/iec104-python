@@ -498,7 +498,8 @@ void Server::handleFileAsdu(IMasterConnection connection, CS101_ASDU asdu) {
       const bool del = scq == SCQ_DELETE_FILE;
       const bool query = type == F_SC_NB_1;
       const bool hasCallback =
-          del ? py_onFileDelete.is_set() : py_onFileRequest.is_set();
+          query ? py_onFileQuery.is_set()
+                : (del ? py_onFileDelete.is_set() : py_onFileRequest.is_set());
       t.state = FileState::PENDING;
       t.generation = ++fileGeneration;
       t.ca = ca;
@@ -532,30 +533,26 @@ void Server::handleFileAsdu(IMasterConnection connection, CS101_ASDU asdu) {
 
       if (!hasCallback ||
           !scheduleFileTask(
-              del ? "on_file_delete" : "on_file_request", [=](Server &self) {
-                if (query) {
+              query ? "on_file_query"
+                    : (del ? "on_file_delete" : "on_file_request"),
+              [=](Server &self) {
+                // QueryLog and delete are confirmed by F_FR without a
+                // transfer (101 7.2.6.28: query, deletion); the master selects
+                // the queried file afterwards as usual
+                if (query || del) {
                   bool ok = false;
                   {
                     Module::ScopedGilAcquire const scoped(
-                        "Server.on_file_query");
-                    ok = self.py_onFileQuery
-                             .call(self.shared_from_this(), station, ioa, nof,
-                                   start, stop)
-                             .value_or(false);
-                  }
-                  if (!ok) {
-                    refuse(self);
-                    return;
-                  }
-                }
-                if (del) {
-                  bool ok = false;
-                  {
-                    Module::ScopedGilAcquire const scoped(
-                        "Server.on_file_delete");
-                    ok = self.py_onFileDelete
-                             .call(self.shared_from_this(), station, ioa, nof)
-                             .value_or(false);
+                        query ? "Server.on_file_query"
+                              : "Server.on_file_delete");
+                    ok = query ? self.py_onFileQuery
+                                     .call(self.shared_from_this(), station,
+                                           ioa, nof, start, stop)
+                                     .value_or(false)
+                               : self.py_onFileDelete
+                                     .call(self.shared_from_this(), station,
+                                           ioa, nof)
+                                     .value_or(false);
                   }
                   {
                     std::lock_guard<std::mutex> const relock(self.file_mutex);
