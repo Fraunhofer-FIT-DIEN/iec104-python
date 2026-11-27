@@ -99,7 +99,7 @@ Example
       "information and containing stations")
       .def(
           py::init(&Server::create),
-          R"def(__init__(self: c104.Server, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: c104.TransportSecurity = None) -> None
+          R"def(__init__(self: c104.Server, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: c104.TransportSecurity = None, mode: c104.ServerMode = c104.ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None
 
 create a c104 communication server
 
@@ -117,6 +117,13 @@ max_connections: int
     maximum number of clients allowed to connect
 transport_security: c104.TransportSecurity, optional
     TLS configuration object
+mode: c104.ServerMode
+    redundancy mode (IEC 60870-5-104 clause 10), fixed for the lifetime of the server:
+    CONNECTION_IS_REDUNDANCY_GROUP (default) gives every connection its own event buffer, events raised while no
+    connection is started are not sent and unconfirmed events are lost with the connection;
+    SINGLE_REDUNDANCY_GROUP shares one process image and one event buffer between all connections, only the
+    connection that received STARTDT last carries user data;
+    MULTIPLE_REDUNDANCY_GROUPS does the same per redundancy group, see add_redundancy_group
 
 Example
 -------
@@ -124,7 +131,49 @@ Example
 )def",
           "ip"_a = "0.0.0.0", "port"_a = IEC_60870_5_104_DEFAULT_PORT,
           "tick_rate_ms"_a = 100, "select_timeout_ms"_a = 10000,
-          "max_connections"_a = 0, "transport_security"_a = nullptr)
+          "max_connections"_a = 0, "transport_security"_a = nullptr,
+          "mode"_a = CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP)
+      .def_property_readonly(
+          "mode", &Server::getMode,
+          "c104.ServerMode: redundancy mode (IEC 60870-5-104 clause 10), "
+          "fixed at construction (read-only)")
+      .def_property_readonly(
+          "redundancy_groups", &Server::getRedundancyGroups,
+          "list[str]: names of the redundancy groups added by "
+          "add_redundancy_group (read-only)")
+      .def(
+          "add_redundancy_group", &Server::addRedundancyGroup,
+          R"def(add_redundancy_group(self: c104.Server, name: str, allowed_clients: list[str]) -> None
+
+add a redundancy group (IEC 60870-5-104 clause 10), only in mode MULTIPLE_REDUNDANCY_GROUPS and only while the server is stopped
+
+The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused.
+
+Parameters
+----------
+name: str
+    name of the group, 1..64 characters, unique
+allowed_clients: list[str]
+    IPv4 addresses of the clients of this group, empty: every other client
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    wrong mode, invalid or duplicate name, invalid address, an address in two groups or a second group without addresses
+RuntimeError
+    the server is running
+
+Example
+-------
+>>> my_server = c104.Server(mode=c104.ServerMode.MULTIPLE_REDUNDANCY_GROUPS)
+>>> my_server.add_redundancy_group(name="scada-a", allowed_clients=["192.168.1.10", "192.168.1.11"])
+>>> my_server.add_redundancy_group(name="scada-b", allowed_clients=["192.168.2.10"])
+)def",
+          "name"_a, "allowed_clients"_a)
       .def_property_readonly(
           "tick_rate_ms", &Server::getTickRate_ms,
           "int: the servers tick rate in milliseconds (read-only)")

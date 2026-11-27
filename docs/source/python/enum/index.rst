@@ -16,6 +16,7 @@ Enums
    qoi
    responsestate
    rqt
+   servermode
    step
    tlscipher
    tlseventlevel

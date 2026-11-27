@@ -135,14 +135,19 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
                const std::uint_fast16_t tick_rate_ms,
                const std::uint_fast16_t select_timeout_ms,
                const std::uint_fast8_t max_open_connections,
-               std::shared_ptr<Remote::TransportSecurity> transport_security)
+               std::shared_ptr<Remote::TransportSecurity> transport_security,
+               const CS104_ServerMode server_mode)
     : ip(bind_ip), port(tcp_port), tickRate_ms(tick_rate_ms),
       selectTimeout_ms(select_timeout_ms),
       security(std::move(transport_security)),
       instanceKey(Module::nextCallbackKey()),
-      maxOpenConnections(max_open_connections) {
+      maxOpenConnections(max_open_connections), mode(server_mode) {
   if (tickRate_ms < 50)
     throw std::range_error("tickRate_ms must be 50 or greater");
+  if (mode != CS104_MODE_SINGLE_REDUNDANCY_GROUP &&
+      mode != CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP &&
+      mode != CS104_MODE_MULTIPLE_REDUNDANCY_GROUPS)
+    throw std::invalid_argument("Invalid server mode");
   Assert_IPv4(bind_ip);
   Assert_Port(tcp_port);
 
@@ -159,10 +164,9 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
   CS104_Slave_setLocalAddress(slave, bind_ip.c_str());
   CS104_Slave_setLocalPort(slave, tcp_port);
 
-  // Set mode to a multi redundancy group - NOTE: library has to be compiled
-  // with CONFIG_CS104_SUPPORT_SERVER_MODE_SINGLE_REDUNDANCY_GROUP enabled (=1)
-  // for single redundancy
-  CS104_Slave_setServerMode(slave, CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP);
+  // redundancy mode of IEC 60870-5-104 clause 10 (G1): every connection its
+  // own group (default, as in v2), one group, or groups by client address
+  CS104_Slave_setServerMode(slave, mode);
 
   CS104_Slave_setMaxOpenConnections(slave, max_open_connections);
 
@@ -308,6 +312,67 @@ void Server::setMaxOpenConnections(std::uint_fast8_t max_open_connections) {
 
 std::uint_fast8_t Server::getMaxOpenConnections() const {
   return maxOpenConnections;
+}
+
+void Server::addRedundancyGroup(
+    const std::string &name, const std::vector<std::string> &allowedClients) {
+  if (mode != CS104_MODE_MULTIPLE_REDUNDANCY_GROUPS) {
+    throw std::invalid_argument(
+        "Redundancy groups require mode MULTIPLE_REDUNDANCY_GROUPS");
+  }
+  if (name.empty() || name.size() > 64) {
+    throw std::invalid_argument("Group name must have 1..64 characters");
+  }
+  for (const auto &client : allowedClients) {
+    // lib60870 matches the numeric peer address, names never match
+    if (client == "localhost" || client == "lo") {
+      throw std::invalid_argument("IP " + client + " is invalid!");
+    }
+    Assert_IPv4(client);
+  }
+
+  Module::ScopedGilRelease const scoped("Server.add_redundancy_group");
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  if (enabled.load()) {
+    throw std::runtime_error(
+        "Redundancy groups can only be added while the server is stopped");
+  }
+  std::set<std::string> seen;
+  for (const auto &[groupName, clients] : redundancyGroups) {
+    if (groupName == name) {
+      throw std::invalid_argument("Duplicate redundancy group: " + name);
+    }
+    if (clients.empty() && allowedClients.empty()) {
+      throw std::invalid_argument(
+          "Only one redundancy group may accept every client");
+    }
+    seen.insert(clients.begin(), clients.end());
+  }
+  for (const auto &client : allowedClients) {
+    // lib60870 puts a client into the first group that lists it
+    if (!seen.insert(client).second) {
+      throw std::invalid_argument("Client " + client +
+                                  " is listed in more than one group");
+    }
+  }
+
+  // the slave owns and destroys the group (CS104_Slave_destroy)
+  CS104_RedundancyGroup group = CS104_RedundancyGroup_create(name.c_str());
+  for (const auto &client : allowedClients) {
+    CS104_RedundancyGroup_addAllowedClient(group, client.c_str());
+  }
+  CS104_Slave_addRedundancyGroup(slave, group);
+  redundancyGroups.emplace_back(name, allowedClients);
+}
+
+std::vector<std::string> Server::getRedundancyGroups() const {
+  Module::ScopedGilRelease const scoped("Server.redundancy_groups");
+  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  std::vector<std::string> names;
+  for (const auto &group : redundancyGroups) {
+    names.push_back(group.first);
+  }
+  return names;
 }
 
 void Server::start() {
@@ -1429,6 +1494,8 @@ void Server::connectionEventHandler(void *parameter,
   // id of a connection that ended with this event, its selections are
   // dropped below, outside of connection_mutex (lock order, see select())
   std::optional<std::uint64_t> closedId;
+  // id of a group connection that was stopped by STOPDT
+  std::optional<std::uint64_t> stoppedId;
   {
     std::lock_guard<Module::GilAwareMutex> const lock(
         instance->connection_mutex);
@@ -1493,9 +1560,17 @@ void Server::connectionEventHandler(void *parameter,
         instance->connectionMap.emplace(
             connection, PeerConnectionState{.id = ++instance->lastConnectionId,
                                             .active = false});
-      } else if (it->second.active) {
-        --instance->activeConnections;
-        it->second.active = false;
+      } else {
+        if (it->second.active) {
+          --instance->activeConnections;
+          it->second.active = false;
+        }
+        // in a redundancy group STOPDT is a switch-over (104 10.2): the
+        // selections and pending replies of this connection must not
+        // survive on the stopped connection (G1)
+        if (instance->buffersEvents()) {
+          stoppedId = it->second.id;
+        }
       }
     }
   }
@@ -1504,6 +1579,11 @@ void Server::connectionEventHandler(void *parameter,
     // synchronously: a new peer may receive the same connection object right
     // after this event and must not inherit a selection
     instance->dropConnectionSelections(closedId.value());
+    instance->dropReplies(connection);
+    instance->dropFileTransfer(connection);
+  }
+  if (stoppedId.has_value()) {
+    instance->dropConnectionSelections(stoppedId.value());
     instance->dropReplies(connection);
     instance->dropFileTransfer(connection);
   }
@@ -1606,7 +1686,12 @@ bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
 bool Server::send(std::shared_ptr<Remote::Message::OutgoingMessage> message,
                   IMasterConnection connection,
                   const std::optional<std::uint64_t> connectionId) {
-  if (!enabled.load() || !hasActiveConnections())
+  // a spontaneous event waits in the group buffer of a redundancy group
+  // mode until a master starts a connection (104 10.2, G1)
+  const bool event =
+      !connection && CS101_COT_SPONTANEOUS == message->getCauseOfTransmission();
+  if (event ? !canTransmitEvent()
+            : (!enabled.load() || !hasActiveConnections()))
     return false;
 
   Module::ScopedGilRelease const scoped("Server.send");
@@ -1715,7 +1800,10 @@ Server::encodeBatch(const std::shared_ptr<Remote::Message::Batch> &batch,
 
 bool Server::sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
                        IMasterConnection connection, const bool autoTransmit) {
-  if (!enabled.load() || !hasActiveConnections())
+  const bool event =
+      !connection && CS101_COT_SPONTANEOUS == batch->getCauseOfTransmission();
+  if (event ? !canTransmitEvent()
+            : (!enabled.load() || !hasActiveConnections()))
     return false;
 
   Module::ScopedGilRelease const scoped("Server.sendBatch");

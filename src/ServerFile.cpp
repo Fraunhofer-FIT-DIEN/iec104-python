@@ -284,7 +284,7 @@ std::vector<Server::OwnedAsdu> Server::encodeFileDirectory(
 void Server::transmitFileDirectory(
     const std::uint_fast16_t commonAddress,
     const std::vector<std::shared_ptr<Object::FileInfo>> &entries) {
-  if (!enabled.load() || !hasActiveConnections()) {
+  if (!canTransmitEvent()) {
     return;
   }
   Module::ScopedGilRelease const scoped("Server.transmitFileDirectory");

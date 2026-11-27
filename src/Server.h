@@ -128,6 +128,8 @@ public:
    * connections allowed. A value of 0 means no limit. Defaults to 0.
    * @param transport_security A shared pointer to a TransportSecurity object to
    * enable secure communication. Defaults to nullptr.
+   * @param mode redundancy mode of IEC 60870-5-104 clause 10, fixed for the
+   * lifetime of the server. Defaults to CONNECTION_IS_REDUNDANCY_GROUP.
    * @return A `std::shared_ptr` to the created `Server` instance.
    */
   [[nodiscard]] static std::shared_ptr<Server> create(
@@ -135,11 +137,12 @@ public:
       uint_fast16_t tcp_port = IEC_60870_5_104_DEFAULT_PORT,
       uint_fast16_t tick_rate_ms = 100, uint_fast16_t select_timeout_ms = 10000,
       std::uint_fast8_t max_open_connections = 0,
-      std::shared_ptr<Remote::TransportSecurity> transport_security = nullptr) {
+      std::shared_ptr<Remote::TransportSecurity> transport_security = nullptr,
+      CS104_ServerMode mode = CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP) {
     // Not using std::make_shared because the constructor is private.
     auto server = std::shared_ptr<Server>(
         new Server(bind_ip, tcp_port, tick_rate_ms, select_timeout_ms,
-                   max_open_connections, std::move(transport_security)));
+                   max_open_connections, std::move(transport_security), mode));
 
     // track reference as weak pointer for safe static callbacks
     std::lock_guard<std::mutex> lock(instanceMapMutex);
@@ -192,6 +195,40 @@ public:
    * @return The maximum number of open connections allowed on the server.
    */
   std::uint_fast8_t getMaxOpenConnections() const;
+
+  // REDUNDANCY (IEC 60870-5-104 clause 10, V3 plan G1)
+
+  /**
+   * @brief redundancy mode given at construction
+   */
+  CS104_ServerMode getMode() const { return mode; }
+
+  /**
+   * @brief add a redundancy group (mode MULTIPLE_REDUNDANCY_GROUPS only)
+   *
+   * A client whose IP address is listed joins the group; a group without
+   * addresses takes every client no other group lists (at most one such
+   * group). Only while the server is not running.
+   *
+   * @throws std::invalid_argument wrong mode, invalid or duplicate name or
+   * address, second catch-all group
+   * @throws std::runtime_error the server is running
+   */
+  void addRedundancyGroup(const std::string &name,
+                          const std::vector<std::string> &allowedClients);
+
+  /**
+   * @brief names of the configured redundancy groups in insertion order
+   */
+  std::vector<std::string> getRedundancyGroups() const;
+
+  /**
+   * @brief whether events are kept in a group event buffer while no master
+   * is started (SINGLE_ and MULTIPLE_REDUNDANCY_GROUPS)
+   */
+  bool buffersEvents() const {
+    return mode != CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP;
+  }
 
   // CONNECTION HANDLING
 
@@ -274,6 +311,15 @@ public:
    * @return information if at least one connection is active
    */
   bool hasActiveConnections() const;
+
+  /**
+   * @brief whether a spontaneous event can be sent now or kept for a master
+   * that starts later: running, and a started connection or a group event
+   * buffer (G1)
+   */
+  bool canTransmitEvent() const {
+    return enabled.load() && (hasActiveConnections() || buffersEvents());
+  }
 
   /**
    * @brief get number of active (open and not muted) connections to clients
@@ -804,7 +850,8 @@ private:
   Server(const std::string &bind_ip, std::uint_fast16_t tcp_port,
          std::uint_fast16_t tick_rate_ms, std::uint_fast16_t select_timeout_ms,
          std::uint_fast8_t max_open_connections,
-         std::shared_ptr<Remote::TransportSecurity> transport_security);
+         std::shared_ptr<Remote::TransportSecurity> transport_security,
+         CS104_ServerMode mode);
 
   /**
    * @brief Schedules timers for data points associated with servers' stations.
@@ -1246,6 +1293,14 @@ private:
 
   /// @brief maximum number of connections (0-255), 0 = no limit
   std::atomic_uint_fast8_t maxOpenConnections{0};
+
+  /// @brief redundancy mode, fixed at construction (G1)
+  const CS104_ServerMode mode;
+
+  /// @brief configured redundancy groups (name, allowed clients), guarded by
+  /// lifecycle_mutex; lib60870 owns the group objects
+  std::vector<std::pair<std::string, std::vector<std::string>>>
+      redundancyGroups;
 
   std::priority_queue<Task> tasks;
 

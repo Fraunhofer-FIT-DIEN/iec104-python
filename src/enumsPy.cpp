@@ -369,6 +369,18 @@ void init_enums(py::module_ &m) {
       .value("LOW_LIMIT", CS101_KindOfParameter::LOW_LIMIT)
       .value("HIGH_LIMIT", CS101_KindOfParameter::HIGH_LIMIT);
 
+  py::enum_<CS104_ServerMode>(
+      m, "ServerMode",
+      "This enum contains the redundancy modes of a server (IEC 60870-5-104 "
+      "clause 10): every connection is its own redundancy group with its own "
+      "event buffer (default), all connections form one redundancy group, or "
+      "the connections form redundancy groups by client IP address.")
+      .value("CONNECTION_IS_REDUNDANCY_GROUP",
+             CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP)
+      .value("SINGLE_REDUNDANCY_GROUP", CS104_MODE_SINGLE_REDUNDANCY_GROUP)
+      .value("MULTIPLE_REDUNDANCY_GROUPS",
+             CS104_MODE_MULTIPLE_REDUNDANCY_GROUPS);
+
   py::enum_<CS101_CauseOfInitialization>(
       m, "Coi",
       "This enum contains all valid IEC60870 cause of initialization values.")
