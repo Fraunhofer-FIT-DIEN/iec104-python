@@ -1163,6 +1163,13 @@ bool Connection::hasStation(const std::uint_fast16_t commonAddress) const {
 
 std::shared_ptr<Object::Station>
 Connection::addStation(std::uint_fast16_t commonAddress) {
+  // 0 is not used and 65535 is the global address (101 7.2.4): neither
+  // addresses a station
+  if (commonAddress < 1 || commonAddress >= IEC60870_GLOBAL_COMMON_ADDRESS) {
+    throw std::invalid_argument("Common address " +
+                                std::to_string(commonAddress) +
+                                " is invalid, a station has 1..65534");
+  }
   // check and insert under the same lock: the receive thread (auto-created
   // stations) and Python may add the same CA concurrently
   std::lock_guard<Module::GilAwareMutex> const lock(stations_mutex);

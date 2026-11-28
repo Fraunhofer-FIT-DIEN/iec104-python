@@ -239,6 +239,15 @@ connection state.
 
 >>> connection.reinit_on_end_of_initialization = False  # v2: the callback only
 
+Common address of a station
+---------------------------
+
+``add_station`` raises ``ValueError`` for common address 0 (not used, IEC 60870-5-101 7.2.4) and 65535 (the global
+address), on server and client, as the documentation always said. v2 accepted both. A client without
+``on_new_station`` callback no longer creates stations for frames that carry these addresses.
+
+>>> server.add_station(common_address=0)  # v3: ValueError, use 1..65534
+
 Test bit
 --------
 

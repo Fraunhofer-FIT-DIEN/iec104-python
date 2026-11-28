@@ -280,7 +280,9 @@ SECTIONS.extend([
     ("9.5", "Application layer", [
         Entry("application.ca", "Common address of ASDU: two octets", X, X,
               [_py(f"{_INTEROP}.AddressTest.test_largest_addresses")],
-              [_cpp("C7: one negative reply per rejected ASDU")], note="one octet is not selectable in 104"),
+              [_cpp("C7: one negative reply per rejected ASDU"),
+               _py(f"{_INTEROP}.TableTest.test_common_address_range")],
+              note="one octet is not selectable in 104; a station has 1..65534, 65535 is the global address"),
         Entry("application.ioa", "Information object address: three octets, unstructured", X, X,
               [_py(f"{_INTEROP}.AddressTest.test_largest_addresses")],
               [_cpp("DataPoint: constructor error branches")],

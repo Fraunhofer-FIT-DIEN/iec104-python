@@ -520,8 +520,12 @@ void Client::onNewStation(std::shared_ptr<Remote::Connection> connection,
   } else {
     DEBUG_PRINT(Debug::Client,
                 "CALLBACK on_new_station (default: add station)");
-    // default behaviour
-    connection->addStation(common_address);
+    // default behaviour; a peer that uses common address 0 or the global
+    // address for its data gets no station, the frame counts as unknown
+    if (common_address >= 1 &&
+        common_address < IEC60870_GLOBAL_COMMON_ADDRESS) {
+      connection->addStation(common_address);
+    }
   }
 }
 

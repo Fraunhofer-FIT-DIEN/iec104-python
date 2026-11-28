@@ -116,8 +116,8 @@ The tests are derived from IEC 60870-5-101 and IEC 60870-5-104; IEC 60870-5-604 
    * - Common address of ASDU: two octets
      - X
      - X
-     - positive: ``py:test_interoperability.AddressTest.test_largest_addresses``; negative: ``cpp:C7: one negative reply per rejected ASDU``
-     - one octet is not selectable in 104
+     - positive: ``py:test_interoperability.AddressTest.test_largest_addresses``; negative: ``cpp:C7: one negative reply per rejected ASDU``, ``py:test_interoperability.TableTest.test_common_address_range``
+     - one octet is not selectable in 104; a station has 1..65534, 65535 is the global address
    * - Information object address: three octets, unstructured
      - X
      - X

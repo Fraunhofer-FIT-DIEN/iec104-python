@@ -705,7 +705,12 @@ class Connection:
         Returns
         -------
         c104.Station, optional
-            station object, if station was added, else None
+            station object, if station was added, else None (a station with this common address exists)
+
+        Raises
+        ------
+        ValueError
+            common address 0 (not used) or 65535 (global address)
 
         Example
         -------
@@ -3683,7 +3688,12 @@ class Server:
         Returns
         -------
         c104.Station, optional
-            station object, if station was added, else None
+            station object, if station was added, else None (a station with this common address exists)
+
+        Raises
+        ------
+        ValueError
+            common address 0 (not used) or 65535 (global address)
 
         Example
         -------

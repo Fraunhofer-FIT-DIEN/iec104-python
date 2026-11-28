@@ -95,6 +95,19 @@ class TableTest(unittest.TestCase):
         self.assertEqual(c104.Server().port, table.PORT)
         self.assertEqual(connection.port, table.PORT)
 
+    def test_common_address_range(self):
+        server = c104.Server(ip="127.0.0.1", port=PORT + 8)
+        client = c104.Client()
+        connection = client.add_connection(ip="127.0.0.1", port=PORT + 8)
+        for owner in (server, connection):
+            for common_address in (0, 65535):
+                with self.subTest(owner=type(owner).__name__, common_address=common_address):
+                    with self.assertRaises(ValueError):
+                        owner.add_station(common_address=common_address)
+            self.assertIsNotNone(owner.add_station(common_address=1))
+            self.assertIsNotNone(owner.add_station(common_address=65534))
+            self.assertIsNone(owner.add_station(common_address=1))
+
     def test_ranges(self):
         params = c104.Server(ip="127.0.0.1", port=PORT + 8).protocol_parameters
         for name, value in (("connection_timeout", 0), ("connection_timeout", 256), ("message_timeout", 0),

@@ -51,6 +51,7 @@ Features
 Breaking changes
 ^^^^^^^^^^^^^^^^
 
+- **Server.add_station** and **Connection.add_station** raise ``ValueError`` for common address 0 (not used) and 65535 (global address), as documented; v2 accepted both, and a client without ``on_new_station`` callback no longer creates stations for these addresses
 - a client no longer stores the value of received monitoring and parameter frames with the test bit (T = 1): **Point.on_receive** still sees them (``message.is_test``), the point keeps its value; **Connection.accept_test_frames** = True restores the v2 behaviour, see :doc:`migrate_v3`
 - a **Batch** of type M_EP_TE_1 or M_EP_TF_1 refuses a second point with ValueError: these types carry a single information object (IEC 60870-5-101 7.3.1)
 - a server announces every start: each station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after **Server.start()** (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3); **Server.auto_end_of_initialization** = False restores the v2 behaviour, see :doc:`migrate_v3`
