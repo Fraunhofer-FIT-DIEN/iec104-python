@@ -1032,6 +1032,13 @@ void Connection::setCommandSuccess(
       } else {
         switch (expectedResponseMap[cmdId]) {
         case COMMAND_AWAIT_CON:
+          // an ACT_TERM never precedes the ACT_CON of its command: it
+          // terminates an earlier command of this address that completed on
+          // its ACT_CON (direct commands, DEC-11), keep waiting
+          if (message->getCauseOfTransmission() ==
+              CS101_COT_ACTIVATION_TERMINATION) {
+            break;
+          }
           expectedResponseMap[cmdId] =
               (message->getCauseOfTransmission() == CS101_COT_ACTIVATION_CON)
                   ? COMMAND_SUCCESS

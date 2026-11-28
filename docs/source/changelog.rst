@@ -7,6 +7,7 @@ v3.0.0
 Features
 ^^^^^^^^
 
+- interoperability list of IEC 60870-5-104 clause 9 for server and client (``docs/source/interoperability.rst``), generated from ``tests/interoperability.py``; every supported entry names a passing positive and negative test, and the assignment of causes of transmission to type identifications is checked against ``Point.transmit``
 - **Client.add_connection(..., local_ip=None, local_port=0)** binds a connection to a local IPv4 address and TCP port (**Connection.local_ip**, **Connection.local_port**); **Connection.is_transmit_buffer_full** tells whether k I frames wait for their acknowledgement; **Server.queued_message_count** counts the ASDUs in the event buffers of the redundancy groups; IPv6 literals are refused with ValueError, lib60870 speaks IPv4 only
 - client redundancy groups (IEC 60870-5-104 clause 10): **Client.add_redundancy_group(connections)** keeps exactly one connection of the group started and the others open and stopped; when the started connection closes (connection loss or t1) the next open one is started and runs its Init procedure, without automatic switch-back; **Connection.activate()** switches over manually (STOPDT, then STARTDT); **Client.redundancy_groups**, **Connection.redundancy_group** and **Connection.is_started**
 - redundancy groups (IEC 60870-5-104 clause 10): **Server(..., mode=c104.ServerMode...)** with **c104.ServerMode** ``CONNECTION_IS_REDUNDANCY_GROUP`` (default, as in v2), ``SINGLE_REDUNDANCY_GROUP`` and ``MULTIPLE_REDUNDANCY_GROUPS``; **Server.add_redundancy_group(name, allowed_clients)**, **Server.mode** and **Server.redundancy_groups**; in the group modes spontaneous events wait in the group event buffer while no connection is started, unacknowledged events are sent again on the next started connection, and STOPDT ends the selections, pending replies and file transfer of a connection
@@ -161,6 +162,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- a client command waiting for its ACT_CON no longer fails on the ACT_TERM of an earlier command to the same address: two direct commands to one point in a row failed against servers that terminate direct commands (c104 3.0 does, DEC-11)
 - fix the sequence flag: a batch is sent with SQ = 1 only for two or more objects with consecutive addresses of the types that define the sequence form (1, 3, 5, 7, 9, 11, 13, 15, 20, 21; IEC 60870-5-101 7.3.1), never for time-tagged types and never for a single object; **Batch.is_sequence** reports exactly that
 - fix interrogation and counter interrogation replies larger than the high-priority queue (100 ASDUs): the surplus and the activation termination were dropped silently; replies are now handed to the queue in portions, complete and in order, and a command confirmation overtakes a running interrogation response; a full high-priority queue now makes **Server.transmit()** of a reply return False
 - fix test commands (C_TS_TA_1) to an unknown common address: the server answered them with a positive ACT_CON, now with a negative mirror, cause UNKNOWN_CA (46, IEC 60870-5-104 8.8); the replies to all other types are unchanged
