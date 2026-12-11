@@ -163,6 +163,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- documentation: the migration guide covers every breaking change of 3.0.0, new pages for interrogation groups, integrated totals (modes A to D), parameters, **c104.Kpa**, **c104.Qrp**, **c104.InfoCategory** and the new C++ classes; ``docs/requirements.txt`` lists sphinx-autodoc-typehints, which the build needs
 - a client command waiting for its ACT_CON no longer fails on the ACT_TERM of an earlier command to the same address: two direct commands to one point in a row failed against servers that terminate direct commands (c104 3.0 does, DEC-11)
 - fix the sequence flag: a batch is sent with SQ = 1 only for two or more objects with consecutive addresses of the types that define the sequence form (1, 3, 5, 7, 9, 11, 13, 15, 20, 21; IEC 60870-5-101 7.3.1), never for time-tagged types and never for a single object; **Batch.is_sequence** reports exactly that
 - fix interrogation and counter interrogation replies larger than the high-priority queue (100 ASDUs): the surplus and the activation termination were dropped silently; replies are now handed to the queue in portions, complete and in order, and a command confirmation overtakes a running interrogation response; a full high-priority queue now makes **Server.transmit()** of a reply return False

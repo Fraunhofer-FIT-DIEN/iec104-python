@@ -11,4 +11,6 @@ C++ Core
    remote/index
    enums/index
    numbers/index
+   protocolparameters
+   transformer
    types

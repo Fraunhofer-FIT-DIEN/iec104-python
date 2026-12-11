@@ -239,6 +239,99 @@ connection state.
 
 >>> connection.reinit_on_end_of_initialization = False  # v2: the callback only
 
+Read commands
+-------------
+
+A server answers a read command (C_RD_NA_1) with the requested object and cause ``REQUEST`` only, a refused read with the
+mirrored request and COT 44..47 (IEC 60870-5-101 7.3.4.3). v2 also sent a mirrored read with ``ACTIVATION_CON``.
+``connection.read()`` of c104 completes on the object as before; other masters must not wait for a confirmation.
+
+Requests on a stopped connection
+--------------------------------
+
+Interrogation, counter interrogation, clock synchronization, test and read requests and commands return ``False``
+without sending while the data transfer is stopped (before STARTDT was confirmed, e.g. with ``c104.Init.MUTED``, or
+after ``connection.mute()``), as IEC 60870-5-104 5.3 requires:
+
+>>> connection.unmute()                # start the data transfer first
+>>> connection.interrogation(common_address=47)
+
+Protocol parameters
+-------------------
+
+* ``connection_timeout`` (t0) defaults to 30 s as in IEC 60870-5-104 9.6 (v2: 10 s). Set it if you relied on 10 s:
+
+>>> connection.protocol_parameters.connection_timeout = 10
+
+* ``confirm_interval`` (t2) must be smaller than ``message_timeout`` (t1), and every value must be in the range of
+  IEC 60870-5-104 (``ValueError``). When changing both, set t1 first when increasing and t2 first when decreasing.
+* Parameters can only be written while the server is stopped or the connection is closed (``RuntimeError``), and
+  ``send_window_size`` (k) of a connection only before its first connect. Configure them before ``start()`` or
+  ``connect()``.
+
+Test command
+------------
+
+The test command without time tag (C_TS_NA_1) is excluded by IEC 60870-5-104. ``connection.test(with_time=False)``
+raises ``ValueError``; ``with_time`` is deprecated:
+
+>>> connection.test(common_address=47)  # C_TS_TA_1, the default
+
+Counter quality flags
+---------------------
+
+``c104.BinaryCounterQuality.Carry`` and ``Adjusted`` had swapped bit values; they now follow IEC 60870-5-101 7.2.6.9
+(CY = 0x20, CA = 0x40). Received counters reported a carry as adjusted and vice versa. Code that compares the flags by
+name is unaffected; code that used the integer values must swap them.
+
+Callbacks
+---------
+
+A callback that raises or returns a value of the wrong type stays registered (v2: it was removed after the first error)
+and the request is refused: ``Server.on_connect`` rejects the connection, ``Server.on_clock_sync`` answers negatively,
+``Point.on_receive`` answers with ``c104.ResponseState.FAILURE``. The exception goes to ``sys.unraisablehook``:
+
+>>> import sys
+>>> sys.unraisablehook = lambda unraisable: alert(unraisable.exc_value)
+
+If ``Point.on_receive`` returns ``FAILURE``, raises or returns an invalid value, the point keeps ``previous_info``
+after the callback returned. ``Point.info = info`` stores a copy, so the assigned object is never changed and several
+points no longer share one object.
+
+``Server.stop()`` and ``Client.stop()`` raise ``RuntimeError`` inside a callback of the same server or client (v2:
+deadlock); call them from another thread.
+
+Select and execute
+------------------
+
+In ``c104.CommandMode.SELECT_AND_EXECUTE`` a server refuses an EXECUTE whose type, value or qualifier differs from the
+SELECT with a negative ACT_CON; the selection stays valid for the matching EXECUTE. Commands with the test bit or the
+P/N bit set are refused with COT 45 (``UNKNOWN_COT``) and reported to ``Server.on_unexpected_message``. A refused
+deactivation is answered with a negative DEACT_CON instead of a negative ACT_CON.
+
+Transport security
+------------------
+
+* ``set_certificate``, ``set_ca_certificate`` and ``add_allowed_remote_certificate`` raise ``ValueError`` for a file
+  that is not a regular file or cannot be parsed; ``set_certificate`` can be called once per instance.
+* ``set_version`` refuses SSL 3.0, TLS 1.0 and 1.1 and ``max`` below ``min``; ``set_ciphers`` refuses NULL ciphers and
+  values that are not a ``c104.TlsCipher``; ``set_hostname_verification`` refuses names over 255 bytes.
+* One ``c104.TransportSecurity`` serves either servers or clients (``ValueError`` otherwise); create one per role:
+
+>>> server_tls = c104.TransportSecurity(validate=True, only_known=True)
+>>> client_tls = c104.TransportSecurity(validate=True, only_known=True)
+
+* A ``c104.TransportSecurity`` is read-only as soon as it is passed to ``c104.Client``.
+
+Other changes
+-------------
+
+* ``recorded_at`` must be representable as CP56Time2a: from 2000-01-01 to 2099-12-31 (UTC), otherwise ``ValueError``.
+* ``c104.ProtectionCircuitInfo`` takes ``circuits`` and ``relay_operating_ms`` as documented (v2: ``events`` and
+  ``relay_duration_ms``).
+* A ``c104.Batch`` of type M_EP_TE_1 or M_EP_TF_1 holds one point; a second one raises ``ValueError``.
+* ``repr(point)`` contains ``timestamped``.
+
 Common address of a station
 ---------------------------
 

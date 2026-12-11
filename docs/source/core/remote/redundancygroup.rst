@@ -1,6 +1,6 @@
-PointCommand
+RedundancyGroup
 ======================================================================
 
-.. doxygenclass:: Remote::Message::PointCommand
+.. doxygenstruct:: Remote::RedundancyGroup
    :project: iec104-python
    :members:

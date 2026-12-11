@@ -37,6 +37,11 @@
 
 #include "object/Information.h"
 
+/**
+ * @brief codec between information objects and lib60870, and the type and
+ * cause of transmission rules of IEC 60870-5-101/104 (types, time tags,
+ * causes allowed per type)
+ */
 namespace Transformer {
 
 /**

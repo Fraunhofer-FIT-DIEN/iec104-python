@@ -15,6 +15,8 @@ c104 python module
    information/index
    transportsecurity
    batch
+   groups
+   integratedtotals
    filetransfer
    incomingmessage
    enumset/index

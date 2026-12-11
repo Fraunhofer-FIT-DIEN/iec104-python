@@ -1,6 +1,14 @@
 Information
 ======================================================================
 
+.. doxygenclass:: Object::Information
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::Command
+   :project: iec104-python
+   :members:
+
 .. doxygenclass:: Object::SingleInfo
    :project: iec104-python
    :members:
@@ -78,5 +86,25 @@ Information
    :members:
 
 .. doxygenclass:: Object::StatusWithChangeDetection
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::ClockSyncInfo
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::Parameter
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::NormalizedParameter
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::ScaledParameter
+   :project: iec104-python
+   :members:
+
+.. doxygenclass:: Object::ShortParameter
    :project: iec104-python
    :members:

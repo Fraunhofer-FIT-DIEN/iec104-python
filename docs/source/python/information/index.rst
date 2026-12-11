@@ -25,3 +25,6 @@ Information
    protectionstartinfo
    protectioncircuitinfo
    statusandchanged
+   normalizedparameter
+   scaledparameter
+   shortparameter

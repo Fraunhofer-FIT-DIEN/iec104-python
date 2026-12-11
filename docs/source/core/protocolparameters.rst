@@ -1,6 +1,6 @@
-PointMessage
+ProtocolParameters
 ======================================================================
 
-.. doxygenclass:: Remote::Message::PointMessage
+.. doxygenclass:: ProtocolParameters
    :project: iec104-python
    :members:
