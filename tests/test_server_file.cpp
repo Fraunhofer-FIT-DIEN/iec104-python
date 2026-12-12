@@ -602,3 +602,184 @@ TEST_CASE("F1: directory, supervision time, closed connection",
   }
   server->stop();
 }
+
+TEST_CASE("F1: file frames outside a transfer are refused",
+          "[server][file][conformance]") {
+  const uint_fast16_t port = 26330;
+  auto server = fileServer(port);
+  Peer peer;
+  peer.connect(port);
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  // one frame, one negative mirror with the expected cause
+  const auto refused = [&](const int type, const int cot) {
+    const auto f = peer.take(1);
+    REQUIRE(f.size() == 1);
+    REQUIRE(f[0].type == type);
+    REQUIRE(f[0].cot == cot);
+    REQUIRE(f[0].negative);
+  };
+  uint8_t octets[4] = {1, 2, 3, 4};
+
+  SECTION("no transfer is running") {
+    peer.send(CS101_COT_FILE_TRANSFER, 5, select(100, 1, 0, 2)); // call file
+    refused(F_SC_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5, ack(100, 1, 0, 1));
+    refused(F_AF_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  SectionReady_create(nullptr, 100, 1, 1, 4, false)));
+    refused(F_SR_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileSegment_create(nullptr, 100, 1, 1, octets, 4)));
+    refused(F_SG_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileLastSegmentOrSection_create(nullptr, 100, 1, 1, 3, 10)));
+    refused(F_LS_NA_1, CS101_COT_FILE_TRANSFER);
+    // a file announced as not ready
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileReady_create(nullptr, 100, 1, 4, false)));
+    refused(F_FR_NA_1, CS101_COT_FILE_TRANSFER);
+  }
+
+  SECTION("frames a master must not send") {
+    // negative frame
+    peer.send(CS101_COT_FILE_TRANSFER, 5, select(100, 1, 0, 1), true);
+    refused(F_SC_NA_1, CS101_COT_UNKNOWN_COT);
+    // cause of a command
+    peer.send(CS101_COT_ACTIVATION, 5, select(100, 1, 0, 1));
+    refused(F_SC_NA_1, CS101_COT_UNKNOWN_COT);
+    // station the server does not have
+    peer.send(CS101_COT_FILE_TRANSFER, 9, select(100, 1, 0, 1));
+    refused(F_SC_NA_1, CS101_COT_UNKNOWN_CA);
+    // a directory is monitor direction only
+    sCP56Time2a time{};
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileDirectory_create(nullptr, 100, 1, 4, 0, &time)));
+    refused(F_DR_TA_1, CS101_COT_UNKNOWN_TYPE_ID);
+    // log query without on_file_query
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  QueryLog_create(nullptr, 100, 1, &time, &time)));
+    refused(F_SC_NB_1, CS101_COT_UNKNOWN_TYPE_ID);
+    auto *params = CS104_Connection_getAppLayerParameters(peer.con);
+    // test frame
+    CS101_ASDU asdu = CS101_ASDU_create(params, false, CS101_COT_FILE_TRANSFER,
+                                        0, 5, true, false);
+    auto io = select(100, 1, 0, 1);
+    CS101_ASDU_addInformationObject(asdu, io);
+    InformationObject_destroy(io);
+    CS104_Connection_sendASDU(peer.con, asdu);
+    CS101_ASDU_destroy(asdu);
+    refused(F_SC_NA_1, CS101_COT_UNKNOWN_COT);
+  }
+
+  SECTION("upload out of order") {
+    const auto announce = [&]() {
+      peer.send(CS101_COT_FILE_TRANSFER, 5,
+                reinterpret_cast<InformationObject>(
+                    FileReady_create(nullptr, 100, 1, 4, true)));
+      const auto f = peer.take(1);
+      REQUIRE(f.size() == 1);
+      REQUIRE(f[0].type == F_SC_NA_1);
+      REQUIRE_FALSE(f[0].negative);
+    };
+    announce();
+    // a second announcement, a select and frames of another file
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileReady_create(nullptr, 100, 1, 4, true)));
+    refused(F_FR_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5, select(100, 2, 0, 1));
+    refused(F_SC_NA_1, CS101_COT_FILE_TRANSFER);
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileLastSegmentOrSection_create(nullptr, 100, 2, 1, 3, 10)));
+    refused(F_LS_NA_1, CS101_COT_FILE_TRANSFER);
+    // a segment before its section was called
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileSegment_create(nullptr, 100, 1, 1, octets, 4)));
+    refused(F_SG_NA_1, CS101_COT_FILE_TRANSFER);
+    // a section that is not ready yet: the server keeps waiting
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  SectionReady_create(nullptr, 100, 1, 1, 4, true)));
+    REQUIRE(peer.take(1, 300).empty());
+    // the master gives up, then the file can be announced again
+    peer.send(CS101_COT_FILE_TRANSFER, 5,
+              reinterpret_cast<InformationObject>(
+                  FileLastSegmentOrSection_create(nullptr, 100, 1, 0, 2, 0)));
+    REQUIRE(peer.take(1, 300).empty());
+    announce();
+  }
+  server->stop();
+}
+
+TEST_CASE("Commands with a cause or an address the server refuses",
+          "[server][conformance]") {
+  const uint_fast16_t port = 26334;
+  auto server = fileServer(port);
+  Peer peer;
+  peer.connect(port);
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  // one frame, one negative mirror with the expected cause
+  const auto refused = [&](const int type, const int cot) {
+    const auto f = peer.take(1);
+    REQUIRE(f.size() == 1);
+    REQUIRE(f[0].type == type);
+    REQUIRE(f[0].cot == cot);
+    REQUIRE(f[0].negative);
+  };
+  sCP56Time2a time{};
+  CP56Time2a_setFromMsTimestamp(&time, 1767225600000ULL);
+  const auto clock = [&]() {
+    return reinterpret_cast<InformationObject>(
+        ClockSynchronizationCommand_create(nullptr, 0, &time));
+  };
+  const auto parameter = [](const int ioa) {
+    return reinterpret_cast<InformationObject>(
+        ParameterNormalizedValue_create(nullptr, ioa, 0.5f, 1));
+  };
+  const auto activation = [](const int ioa) {
+    return reinterpret_cast<InformationObject>(
+        ParameterActivation_create(nullptr, ioa, 3));
+  };
+
+  // only an activation synchronizes the clock, resets a process, loads a
+  // parameter or switches the periodic transmission
+  peer.send(CS101_COT_DEACTIVATION, 5, clock());
+  refused(C_CS_NA_1, CS101_COT_UNKNOWN_COT);
+  peer.send(CS101_COT_DEACTIVATION, 5,
+            reinterpret_cast<InformationObject>(
+                ResetProcessCommand_create(nullptr, 0, 1)));
+  refused(C_RP_NA_1, CS101_COT_UNKNOWN_COT);
+  peer.send(CS101_COT_DEACTIVATION, 5, parameter(100));
+  refused(P_ME_NA_1, CS101_COT_UNKNOWN_COT);
+  peer.send(CS101_COT_SPONTANEOUS, 5, activation(100));
+  refused(P_AC_NA_1, CS101_COT_UNKNOWN_COT);
+  // objects and stations the server does not have
+  peer.send(CS101_COT_ACTIVATION, 5, parameter(100));
+  refused(P_ME_NA_1, CS101_COT_UNKNOWN_IOA);
+  peer.send(CS101_COT_ACTIVATION, 9, parameter(100));
+  refused(P_ME_NA_1, CS101_COT_UNKNOWN_CA);
+  peer.send(CS101_COT_ACTIVATION, 5, activation(100));
+  refused(P_AC_NA_1, CS101_COT_UNKNOWN_IOA);
+  peer.send(CS101_COT_ACTIVATION, 9, activation(100));
+  refused(P_AC_NA_1, CS101_COT_UNKNOWN_CA);
+  // a counter interrogation cannot be deactivated
+  peer.send(CS101_COT_DEACTIVATION, 5,
+            reinterpret_cast<InformationObject>(
+                CounterInterrogationCommand_create(nullptr, 0, 5)));
+  refused(C_CI_NA_1, CS101_COT_UNKNOWN_COT);
+  server->stop();
+}

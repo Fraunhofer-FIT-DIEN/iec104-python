@@ -44,6 +44,7 @@ versioned; its Progress section lists every ticket with its commit.
 - **C++ Tests**: `tests/test_*.cpp`, built as `c104_tests` (Catch2). Run `./c104_tests` from inside the build directory (some tests use relative paths) or via `ctest`. Loopback tests bind fixed ports (mostly 26xxx in C++, 25xxx in Python); give new tests unused ports.
 - **Python Tests**: `tests/test_pyi_*.py` (API and loopback per feature), `tests/test_interoperability.py` (clause 9 evidence), `tests/test_module_surface.py` (binding surface snapshot), plus the older `test.py`, `test_c104.py`, `test_variant_values.py`. Run all with `python -m unittest discover -s tests -p 'test*.py'`.
 - **Sanitizers**: `bin/sanitize-check-wsl.sh <repo> all` (ASan, UBSan, TSan). The full TSan run stops at known lib60870 races (`tls_mbedtls.c`, redundancy groups in `cs104_slave.c`).
+- **Coverage**: `bin/coverage-check.sh` (WSL) counts the C++ lines run by `c104_tests` and by the Python suite against the instrumented module together; gate 95 % (`C104_COVERAGE_THRESHOLD`).
 - **Integration**: `server.py` $\to$ `client.py` $\to$ `loop.py` smoke tests.
 
 ## Standards

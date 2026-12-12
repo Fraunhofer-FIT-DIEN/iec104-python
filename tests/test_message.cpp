@@ -1808,3 +1808,43 @@ TEST_CASE("E1: sequence flag only for the types that define it",
     REQUIRE_FALSE(Transformer::sequenceAllowed(type));
   }
 }
+
+TEST_CASE("IncomingMessage flags and types outside IEC 60870-5-104",
+          "[remote::message::incoming]") {
+  const auto single = []() {
+    return reinterpret_cast<InformationObject>(
+        SinglePointInformation_create(nullptr, 11, true, 0));
+  };
+  // sequence, test and negative end up in the raw frame
+  auto flagged = makeIncomingFlags(M_SP_NA_1, 11, CS101_COT_SPONTANEOUS, 7,
+                                   true, true, true, single);
+  REQUIRE(flagged->isSequence());
+  REQUIRE(flagged->isTest());
+  REQUIRE(flagged->isNegative());
+  const unsigned char *raw = flagged->getRawBytes();
+  REQUIRE(raw != nullptr);
+  const bool sq = (raw[7] & 0x80) != 0;
+  const bool flags = (raw[8] & 0xC0) == 0xC0; // T and P/N
+  delete[] raw;
+  REQUIRE(sq);
+  REQUIRE(flags);
+  // a command is never a sequence
+  REQUIRE_THROWS_AS(
+      makeIncomingFlags(
+          C_SC_NA_1, 11, CS101_COT_ACTIVATION, 7, false, false, true,
+          []() {
+            return reinterpret_cast<InformationObject>(
+                SingleCommand_create(nullptr, 11, true, false, 0));
+          }),
+      std::invalid_argument);
+  // CP24Time2a types exist in 101 only
+  sCP24Time2a time{};
+  REQUIRE_THROWS_AS(
+      makeIncomingFlags(
+          M_SP_TA_1, 11, CS101_COT_SPONTANEOUS, 7, false, false, false,
+          [&time]() {
+            return reinterpret_cast<InformationObject>(
+                SinglePointWithCP24Time2a_create(nullptr, 11, true, 0, &time));
+          }),
+      std::invalid_argument);
+}

@@ -305,3 +305,29 @@ TEST_CASE("DataPoint onReceive applies the value only on SUCCESS or NONE",
   REQUIRE(py::cast<bool>(rxGlobal("_rx_seen_new_value")) == true);
   REQUIRE(py::cast<bool>(rxGlobal("_rx_seen_prev_value")) == false);
 }
+
+TEST_CASE("Create point by type", "[object::point]") {
+  auto server = Server::create();
+  auto station = server->addStation(10);
+  // the type decides information and time tag
+  auto tagged =
+      Object::DataPoint::create(11, IEC60870_5_TypeID::M_ME_TF_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(tagged->getType() == IEC60870_5_TypeID::M_ME_TF_1);
+  REQUIRE(tagged->isTimestamped());
+  auto plain =
+      Object::DataPoint::create(12, IEC60870_5_TypeID::M_ME_NC_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(plain->getType() == IEC60870_5_TypeID::M_ME_NC_1);
+  REQUIRE_FALSE(plain->isTimestamped());
+  // system types define no point
+  REQUIRE_THROWS_AS(Object::DataPoint::create(13, IEC60870_5_TypeID::M_EI_NA_1,
+                                              station, 0, std::nullopt, false,
+                                              DIRECT_COMMAND, 100),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(
+      Object::DataPoint::create(14, std::shared_ptr<Object::Information>{},
+                                std::nullopt, station, 0, std::nullopt, false,
+                                DIRECT_COMMAND, 100),
+      std::invalid_argument);
+}

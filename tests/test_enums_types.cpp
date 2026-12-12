@@ -43,6 +43,7 @@
 
 #include "enums.h"
 #include "numbers.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 using Catch::Approx;
@@ -1142,4 +1143,61 @@ TEST_CASE("InfoQuality_toString all alternatives", "[types]") {
           "Quality set: { Invalid }, is_good: False");
   REQUIRE(InfoQuality_toString(BinaryCounterQuality::Carry) ==
           "BinaryCounterQuality set: { Carry }, is_good: False");
+}
+
+TEST_CASE("Flag sets with bits outside the defined flags", "[enums]") {
+  // a peer may set reserved bits, the text names them as unsupported
+  REQUIRE(Quality_toString(static_cast<Quality>(0x100)) ==
+          "Quality set: { UNSUPPORTED_BITS_DETECTED }, is_good: False");
+  REQUIRE(
+      BinaryCounterQuality_toString(static_cast<BinaryCounterQuality>(0x100)) ==
+      "BinaryCounterQuality set: { UNSUPPORTED_BITS_DETECTED }, is_good: "
+      "False");
+  REQUIRE(StartEvents_toString(static_cast<StartEvents>(0x100)) ==
+          "StartEvents set: { UNSUPPORTED_BITS_DETECTED }");
+  REQUIRE(OutputCircuits_toString(static_cast<OutputCircuits>(0x100)) ==
+          "OutputCircuit set: { UNSUPPORTED_BITS_DETECTED }");
+  REQUIRE(FieldSet16_toString(static_cast<FieldSet16>(0x10000)) ==
+          "PackedSingle set: { UNSUPPORTED_BITS_DETECTED }");
+}
+
+TEST_CASE("Kind of parameter and command process state as text", "[enums]") {
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::NOT_USED) ==
+          "NOT_USED");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::THRESHOLD) ==
+          "THRESHOLD");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::SMOOTHING_FACTOR) ==
+          "SMOOTHING_FACTOR");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::LOW_LIMIT) ==
+          "LOW_LIMIT");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::HIGH_LIMIT) ==
+          "HIGH_LIMIT");
+  // reserved kinds 5..63 keep their number
+  REQUIRE(KindOfParameter_toString(static_cast<CS101_KindOfParameter>(9)) ==
+          "9");
+  REQUIRE(CommandProcessState_toString(COMMAND_AWAIT_DEACT_CON) ==
+          "COMMAND_AWAIT_DEACT_CON");
+}
+
+TEST_CASE("Causes of transmission of the file transfer types", "[enums]") {
+  const auto allowed = [](const IEC60870_5_TypeID type, const int cot) {
+    return Transformer::causeAllowed(
+        type, static_cast<CS101_CauseOfTransmission>(cot));
+  };
+  for (const auto type :
+       {F_FR_NA_1, F_SR_NA_1, F_LS_NA_1, F_AF_NA_1, F_SG_NA_1}) {
+    INFO(TypeID_toString(type));
+    REQUIRE(allowed(type, CS101_COT_FILE_TRANSFER));
+    REQUIRE(allowed(type, CS101_COT_UNKNOWN_CA));
+    REQUIRE_FALSE(allowed(type, CS101_COT_REQUEST));
+    REQUIRE_FALSE(allowed(type, CS101_COT_SPONTANEOUS));
+  }
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_FILE_TRANSFER));
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_REQUEST));
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_UNKNOWN_IOA));
+  REQUIRE_FALSE(allowed(F_SC_NA_1, CS101_COT_SPONTANEOUS));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_SPONTANEOUS));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_REQUEST));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_FILE_TRANSFER));
+  REQUIRE_FALSE(allowed(F_SC_NB_1, CS101_COT_ACTIVATION));
 }
