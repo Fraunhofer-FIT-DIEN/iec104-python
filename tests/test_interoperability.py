@@ -10,6 +10,8 @@ The list itself lives in ``tests/interoperability.py``. This module
   unknown information object address (negative).
 """
 
+from __future__ import annotations  # callback signatures with "X | None" on python 3.9
+
 import os
 import pathlib
 import re

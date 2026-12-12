@@ -57,6 +57,9 @@ def _members(cls) -> dict:
             "__contains__",
         ):
             continue
+        if issubclass(cls, BaseException) and hasattr(BaseException, name):
+            # inherited from the interpreter, differs between python versions
+            continue
         try:
             member = inspect.getattr_static(cls, name)
         except AttributeError:

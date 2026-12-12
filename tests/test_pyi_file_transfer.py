@@ -1,5 +1,7 @@
 """File transfer between a c104 client and a c104 server (tickets F1 and F2 of the v3 plan)."""
 
+from __future__ import annotations  # callback signatures with "X | None" on python 3.9
+
 import threading
 import time
 import unittest

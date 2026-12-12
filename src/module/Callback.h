@@ -69,6 +69,89 @@ public:
   CallbackBase &operator=(const CallbackBase &) = delete;
 
   /**
+   * @brief bring the text of a callable's signature (without whitespace) to
+   * the form the expected signatures use
+   *
+   * The same annotation has several spellings: a string (``from __future__
+   * import annotations``, or written as one), ``typing.Optional[X]`` and
+   * ``typing.Union[X, None]`` for ``X | None`` (the only ones Python 3.9 can
+   * evaluate), ``typing.List`` / ``typing.Tuple`` for ``list`` / ``tuple``.
+   */
+  static std::string normalizeSignature(std::string s) {
+    // string annotations
+    s.erase(std::remove_if(s.begin(), s.end(),
+                           [](const char c) { return c == '\'' || c == '"'; }),
+            s.end());
+    const auto replaceAll = [&s](const std::string &from, const std::string &to,
+                                 const bool word) {
+      std::size_t at = 0;
+      while ((at = s.find(from, at)) != std::string::npos) {
+        const bool inside =
+            word && at > 0 &&
+            (std::isalnum(static_cast<unsigned char>(s[at - 1])) ||
+             s[at - 1] == '_' || s[at - 1] == '.');
+        if (inside) {
+          at += from.size();
+          continue;
+        }
+        s.replace(at, from.size(), to);
+        at += to.size();
+      }
+    };
+    replaceAll("typing.", "", true);
+    replaceAll("List[", "list[", true);
+    replaceAll("Tuple[", "tuple[", true);
+    // typing.Union[X, None] prints its last member as NoneType
+    replaceAll("NoneType", "None", true);
+    // Optional[X] -> X|None, Union[A,B] -> A|B, innermost last
+    for (const std::string &generic : {"Optional[", "Union["}) {
+      std::size_t at = 0;
+      while ((at = s.find(generic, at)) != std::string::npos) {
+        const bool inside =
+            at > 0 && (std::isalnum(static_cast<unsigned char>(s[at - 1])) ||
+                       s[at - 1] == '_' || s[at - 1] == '.');
+        if (inside) {
+          at += generic.size();
+          continue;
+        }
+        // matching bracket
+        const std::size_t open = at + generic.size() - 1;
+        std::size_t close = open;
+        int depth = 0;
+        for (; close < s.size(); ++close) {
+          if (s[close] == '[') {
+            ++depth;
+          } else if (s[close] == ']' && --depth == 0) {
+            break;
+          }
+        }
+        if (close >= s.size()) {
+          break; // unbalanced: leave it, the comparison fails
+        }
+        std::string inner = s.substr(open + 1, close - open - 1);
+        if (generic == "Optional[") {
+          inner += "|None";
+        } else {
+          // top-level commas separate the members
+          depth = 0;
+          for (auto &c : inner) {
+            if (c == '[') {
+              ++depth;
+            } else if (c == ']') {
+              --depth;
+            } else if (c == ',' && depth == 0) {
+              c = '|';
+            }
+          }
+        }
+        s.replace(at, close - at + 1, inner);
+        // rescan from here: the inner text may hold further generics
+      }
+    }
+    return s;
+  }
+
+  /**
    * @brief Releases the python reference with the GIL held.
    *
    * The owning object may be destroyed on a lib60870 or worker thread that
@@ -155,6 +238,7 @@ public:
     callable_signature.erase(remove_if(callable_signature.begin(),
                                        callable_signature.end(), isspace),
                              callable_signature.end());
+    callable_signature = normalizeSignature(std::move(callable_signature));
 
     if (signature != callable_signature) {
       unset();

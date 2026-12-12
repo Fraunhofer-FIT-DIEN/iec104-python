@@ -1,6 +1,8 @@
 """File transfer options and types of the server (ticket F1 of the v3 plan); the frame sequences are covered by
 tests/test_server_file.cpp."""
 
+from __future__ import annotations  # callback signatures with "X | None" on python 3.9
+
 import datetime
 import unittest
 

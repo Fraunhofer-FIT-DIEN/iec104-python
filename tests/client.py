@@ -55,9 +55,9 @@ if USE_TLS:
         c104.TlsCipher.TLS1_3_CHACHA20_POLY1305_SHA256
     ])
     tlsconf.add_allowed_remote_certificate(cert=str(ROOT / "certs/server1.crt"))
-    my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=100, transport_security=tlsconf)
+    my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=1000, transport_security=tlsconf)
 else:
-    my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=100)
+    my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=1000)
 
 my_client.originator_address = 123
 

@@ -27,6 +27,14 @@ user data; the others are opened as well, stay stopped and are supervised with t
 The server must keep one process image for the connections of a group, for c104 servers
 ``c104.ServerMode.SINGLE_REDUNDANCY_GROUP`` or ``MULTIPLE_REDUNDANCY_GROUPS``.
 
+Command timeout
+---------------
+
+``command_timeout_ms`` of **c104.Client** bounds every wait for a confirmation. Keep it well above 100 ms: a server
+built on lib60870 sends what its application queues outside of a request (activation termination, return
+information, spontaneous events) up to 100 ms late, so a select-and-execute command, which waits for the activation
+termination, takes about 100 ms even on a local connection.
+
 Network addresses
 -----------------
 

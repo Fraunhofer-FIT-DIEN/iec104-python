@@ -1,5 +1,7 @@
 """Reset process command C_RP_NA_1 (ticket D5 of the v3 plan)."""
 
+from __future__ import annotations  # callback signatures with "X | None" on python 3.9
+
 import sys
 import threading
 import time
