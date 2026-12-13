@@ -26,6 +26,8 @@ echo "repo: $REPO"
 # C++ coverage via gcovr (coverage-instrumented c104_tests and _c104 module)
 # --------------------------------------------------------------------------
 BUILD_DIR="${REPO}/build-coverage"
+# lambda header | .def...( | ["name",] &Class::member
+EXCLUDE_LINES='\s*(\[\]\(|\.def\w*\(|("\w+",\s*)?&[\w:]+\s*(,|\)|$))'
 pass_cpp=0
 if [ "${C104_SKIP_CPP_COVERAGE:-0}" = "1" ]; then
   echo "[skip] C++ coverage disabled (C104_SKIP_CPP_COVERAGE=1)"
@@ -73,8 +75,13 @@ else
     # negative_hits: non-atomic gcov counters race in multithreaded code
     # merge-lines: a line counts once, however many template instances or
     # lambdas the compiler made of it
+    # exclude-lines-by-pattern: gcov counts 0 for the header line of a
+    # lambda and for the argument lines of a pybind11 registration
+    # (.def_property("name", &Class::getter, ...)) although the code runs;
+    # these lines leave the measurement, covered or not. Lambda bodies stay.
     python3 -m gcovr "$BUILD_DIR" --root "$REPO" --gcov-ignore-errors=all \
       --gcov-ignore-parse-errors=negative_hits.warn_once_per_file --merge-lines \
+      --exclude-lines-by-pattern "$EXCLUDE_LINES" \
       --filter 'src/.*\.cpp' --txt /tmp/cov_gate.txt >/tmp/cov_gate_gcovr.log 2>&1 \
       || { echo ".. gcovr failed:"; tail -5 /tmp/cov_gate_gcovr.log; }
     if [ -f /tmp/cov_gate.txt ]; then
