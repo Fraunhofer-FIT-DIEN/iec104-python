@@ -227,10 +227,6 @@ Example
                 throw py::error_already_set();
               }
               const auto typeId = pointType.cast<IEC60870_5_TypeID>();
-              if (typeId >= M_EI_NA_1) {
-                throw std::invalid_argument(
-                    "Unsupported type " + std::string(TypeID_toString(typeId)));
-              }
               return self.addPoint(
                   io_address, Transformer::fromType(typeId),
                   timestamped.has_value()

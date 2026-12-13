@@ -43,6 +43,13 @@ class ParameterInformationTest(unittest.TestCase):
         self.assertEqual(point.related_io_address, 10)
         point.groups = [3]
         self.assertEqual(point.groups, (3,))
+        # the deprecated type argument defines the same point as its information
+        with self.assertWarns(DeprecationWarning):
+            by_type = station.add_point(io_address=21, type=c104.Type.P_ME_NC_1, related_io_address=10)
+        self.assertEqual(by_type.type, c104.Type.P_ME_NC_1)
+        self.assertIsInstance(by_type.info, c104.ShortParameter)
+        with self.assertWarns(DeprecationWarning), self.assertRaises(ValueError):
+            station.add_point(io_address=22, type=c104.Type.C_IC_NA_1)
         point.value = 0.75
         self.assertEqual(point.value, 0.75)
         with self.assertRaises(ValueError):

@@ -320,6 +320,16 @@ TEST_CASE("Create point by type", "[object::point]") {
                                 std::nullopt, false, DIRECT_COMMAND, 100);
   REQUIRE(plain->getType() == IEC60870_5_TypeID::M_ME_NC_1);
   REQUIRE_FALSE(plain->isTimestamped());
+  // a parameter of measured values, as with its information
+  auto parameter =
+      Object::DataPoint::create(15, IEC60870_5_TypeID::P_ME_NB_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(parameter->getType() == IEC60870_5_TypeID::P_ME_NB_1);
+  REQUIRE_FALSE(parameter->isTimestamped());
+  REQUIRE(station->addPoint(16, IEC60870_5_TypeID::P_ME_NA_1)->getType() ==
+          IEC60870_5_TypeID::P_ME_NA_1);
+  REQUIRE_THROWS_AS(station->addPoint(17, IEC60870_5_TypeID::C_IC_NA_1),
+                    std::invalid_argument);
   // system types define no point
   REQUIRE_THROWS_AS(Object::DataPoint::create(13, IEC60870_5_TypeID::M_EI_NA_1,
                                               station, 0, std::nullopt, false,

@@ -230,10 +230,7 @@ std::shared_ptr<DataPoint> Station::addPoint(
     const std::optional<std::uint_fast32_t> relatedInformationObjectAddress,
     const bool relatedInformationObjectAutoReturn,
     const CommandTransmissionMode commandMode) {
-  if (type >= M_EI_NA_1) {
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
-  }
+  // fromType refuses a type without information class
   // DEC-6: equals the information of that type, timestamped if the type
   // carries a time tag
   return addPoint(informationObjectAddress, Transformer::fromType(type),

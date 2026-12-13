@@ -85,10 +85,7 @@ std::shared_ptr<DataPoint> DataPoint::create(
     const bool dp_related_auto_return,
     const CommandTransmissionMode dp_cmd_mode,
     const std::uint_fast16_t tick_rate_ms) {
-  if (dp_type >= M_EI_NA_1) {
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(dp_type)));
-  }
+  // fromType refuses a type without information class
   return create(dp_ioa, Transformer::fromType(dp_type),
                 Transformer::hasTimeTag(dp_type), std::move(dp_station),
                 dp_report_ms, dp_related_ioa, dp_related_auto_return,
