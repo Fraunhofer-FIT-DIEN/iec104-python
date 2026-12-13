@@ -38,6 +38,7 @@
 #include "module/ScopedGilRelease.h"
 #include "module/ThreadOwner.h"
 #include "remote/Helper.h"
+#include "transformer/Type.h"
 
 using namespace Remote;
 using namespace std::chrono_literals;
@@ -545,7 +546,10 @@ void Client::onNewPoint(std::shared_ptr<Object::Station> station,
     DEBUG_PRINT(Debug::Client, "CALLBACK on_new_point (default: add point)");
     // default behaviour
     try {
-      station->addPoint(io_address, type, 0, std::nullopt);
+      // by information: the type variant of addPoint refuses the parameters
+      // of measured values, which an interrogation reports (101 7.4.9)
+      station->addPoint(io_address, Transformer::fromType(type),
+                        Transformer::hasTimeTag(type));
     } catch (const std::exception &e) {
       DEBUG_PRINT(Debug::Client, "on_new_point] Failed to add point: " +
                                      std::string(e.what()));

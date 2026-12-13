@@ -306,6 +306,11 @@ TEST_CASE("Monitor frames a client does not accept", "[client][connection]") {
                   nullptr, 11, true, IEC60870_QUALITY_GOOD)));
   REQUIRE(waitFor([&point]() { return std::get<bool>(point->getValue()); }));
   REQUIRE(station->getPoint(77) == nullptr);
+  // an interrogated parameter for an unknown object creates the point, as
+  // the default on_new_point does for monitored information
+  server.send(CS101_COT_INTERROGATED_BY_STATION, parameter(78));
+  REQUIRE(waitFor([&station]() { return station->getPoint(78) != nullptr; }));
+  REQUIRE(station->getPoint(78)->getType() == IEC60870_5_TypeID::P_ME_NA_1);
   REQUIRE(point->getType() == IEC60870_5_TypeID::M_SP_NA_1);
   REQUIRE(connection->isStarted());
   client->stop();
