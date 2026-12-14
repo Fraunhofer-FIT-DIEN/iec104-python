@@ -1433,3 +1433,28 @@ TEST_CASE("D8: end of initialization re-runs the initialization once",
   REQUIRE_FALSE(plain->requestReinitialization());
   plain->setClosed();
 }
+
+TEST_CASE("A failure in a lib60870 handler is reported, not thrown",
+          "[remote::helper]") {
+  std::string text;
+  try {
+    throw std::runtime_error("broken");
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "asdu_handler");
+  }
+  REQUIRE(text == "[c104.Server] asdu_handler] Contained failure: broken");
+  // a message of any length is cut, a peer must not flood the log
+  try {
+    throw std::runtime_error(std::string(1000, 'x'));
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "read_handler");
+  }
+  REQUIRE(text.size() < 300);
+  REQUIRE(text.ends_with("..."));
+  try {
+    throw 42;
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "raw_message_handler");
+  }
+  REQUIRE(text.ends_with("unknown exception"));
+}

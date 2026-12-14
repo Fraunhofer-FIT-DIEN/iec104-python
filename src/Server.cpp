@@ -1469,7 +1469,8 @@ void Server::setCounterFreezeEnabled(const bool enabled) {
 
 std::uint_fast16_t Server::getTickRate_ms() const { return tickRate_ms; }
 
-bool Server::connectionRequestHandler(void *parameter, const char *ipAddress) {
+bool Server::connectionRequestHandler(void *parameter,
+                                      const char *ipAddress) try {
   // ~Server() must not join this thread, see Module::ScopedThreadOwner.
   // Keyed by parameter and declared before instance, so the marker is
   // still active when the shared_ptr is released at the end of scope.
@@ -1499,11 +1500,15 @@ bool Server::connectionRequestHandler(void *parameter, const char *ipAddress) {
   }
 
   return true;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "connection_request_handler");
+  return false; // refuse the connection
 }
 
 void Server::connectionEventHandler(void *parameter,
                                     IMasterConnection connection,
-                                    CS104_PeerConnectionEvent event) {
+                                    CS104_PeerConnectionEvent event) try {
   bool const debug = DEBUG_TEST(Debug::Server);
   std::chrono::steady_clock::time_point begin;
   if (debug) {
@@ -1682,6 +1687,9 @@ void Server::connectionEventHandler(void *parameter,
                               std::string(ipAddrStr) + " | TOTAL " +
                               TICTOC(begin, end));
   }
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "connection_event_handler");
 }
 
 bool Server::transmit(std::shared_ptr<Object::DataPoint> point,
@@ -2401,7 +2409,7 @@ Server::getValidMessage(IMasterConnection connection, CS101_ASDU asdu) {
   return {nullptr};
 }
 
-bool Server::isCAAllowedHandler(void *parameter, const int ca) {
+bool Server::isCAAllowedHandler(void *parameter, const int ca) try {
   // lib60870 answers the test command itself and confirms it for any common
   // address: only C_TS_TA_1 is checked here, so an unknown station gets COT
   // 46 (104 8.8, V3 plan D10). Every other type reaches the handlers of this
@@ -2416,10 +2424,14 @@ bool Server::isCAAllowedHandler(void *parameter, const int ca) {
     return true; // shutdown: lib60870 answers as before
   }
   return instance->hasStation(static_cast<std::uint_fast16_t>(ca));
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "allowed_ca_handler");
+  return false;
 }
 
 void Server::rawMessageHandler(void *parameter, IMasterConnection connection,
-                               uint_fast8_t *msg, int msgSize, bool sent) {
+                               uint_fast8_t *msg, int msgSize, bool sent) try {
   if (!sent) {
     // APCI: start, length, 4 control octets (bit 0 of the first = 0 for I
     // frames), then the ASDU starting with its type identification
@@ -2446,11 +2458,14 @@ void Server::rawMessageHandler(void *parameter, IMasterConnection connection,
   } else {
     instance->onReceiveRaw(msg, msgSize);
   }
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "raw_message_handler");
 }
 
 bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
                                   CS101_ASDU asdu,
-                                  QualifierOfInterrogation qoi) {
+                                  QualifierOfInterrogation qoi) try {
   bool const debug = DEBUG_TEST(Debug::Server);
   std::chrono::steady_clock::time_point begin;
   if (debug) {
@@ -2560,11 +2575,16 @@ bool Server::interrogationHandler(void *parameter, IMasterConnection connection,
                               " | TOTAL " + TICTOCNOW(begin));
   }
   return true;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "interrogation_handler");
+  return true; // no further reply by lib60870
 }
 
 bool Server::counterInterrogationHandler(void *parameter,
                                          IMasterConnection connection,
-                                         CS101_ASDU asdu, QualifierOfCIC qcc) {
+                                         CS101_ASDU asdu,
+                                         QualifierOfCIC qcc) try {
   bool const debug = DEBUG_TEST(Debug::Server);
   std::chrono::steady_clock::time_point begin;
   if (debug) {
@@ -2708,10 +2728,14 @@ bool Server::counterInterrogationHandler(void *parameter,
                               " | TOTAL " + TICTOCNOW(begin));
   }
   return true;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "counter_interrogation_handler");
+  return true; // no further reply by lib60870
 }
 
 bool Server::readHandler(void *parameter, IMasterConnection connection,
-                         CS101_ASDU asdu, int ioAddress) {
+                         CS101_ASDU asdu, int ioAddress) try {
   bool const debug = DEBUG_TEST(Debug::Server);
   std::chrono::steady_clock::time_point begin;
   if (debug) {
@@ -2789,10 +2813,14 @@ bool Server::readHandler(void *parameter, IMasterConnection connection,
                               " | TOTAL " + TICTOCNOW(begin));
   }
   return true;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "read_handler");
+  return true; // no further reply by lib60870
 }
 
 bool Server::asduHandler(void *parameter, IMasterConnection connection,
-                         CS101_ASDU asdu) {
+                         CS101_ASDU asdu) try {
   bool const debug = DEBUG_TEST(Debug::Server);
   std::chrono::steady_clock::time_point begin;
   if (debug) {
@@ -3097,4 +3125,8 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
             TICTOCNOW(begin));
   }
   return true;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "asdu_handler");
+  return true; // no further reply by lib60870
 }

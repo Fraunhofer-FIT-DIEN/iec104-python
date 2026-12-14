@@ -396,3 +396,28 @@ bool Remote::file_exists(const std::string &name) {
   }
   return false;
 }
+
+std::string Remote::reportContainedFailure(const char *owner,
+                                           const char *site) noexcept {
+  try {
+    std::string message = "unknown exception";
+    try {
+      throw;
+    } catch (const std::exception &e) {
+      message = e.what();
+    } catch (...) {
+    }
+    constexpr std::size_t maxMessageLength = 200;
+    if (message.size() > maxMessageLength) {
+      message.resize(maxMessageLength);
+      message += "...";
+    }
+    std::string text = std::string("[c104.") + owner + "] " + site +
+                       "] Contained failure: " + message;
+    std::cerr << text << std::endl;
+    return text;
+  } catch (...) {
+    // a diagnostic must never throw out of the catch block of a C callback
+    return {};
+  }
+}

@@ -137,6 +137,19 @@ std::string connectionStringFormatter(const std::string &ip,
  */
 bool file_exists(const std::string &name);
 
+/**
+ * @brief report the exception that is being handled, without throwing
+ * @details lib60870 calls the handlers of Server and Connection from its own
+ * threads, which are C code: an exception that leaves a handler terminates
+ * the process. Call this inside the catch block of such a handler. The
+ * message is truncated, so a failure driven by a peer cannot flood the log.
+ * @param owner name of the class, e.g. "Server"
+ * @param site name of the handler
+ * @return the text written to stderr, empty if not even that was possible
+ */
+std::string reportContainedFailure(const char *owner,
+                                   const char *site) noexcept;
+
 } // namespace Remote
 
 #endif // C104_REMOTE_HELPER_H
