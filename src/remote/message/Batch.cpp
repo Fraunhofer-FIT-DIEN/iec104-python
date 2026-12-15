@@ -66,6 +66,11 @@ Batch::~Batch() {
 
 void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
 
+  // the type of a magic point may change while the batch is queued (DEC-I7)
+  if (point->isMagic()) {
+    throw std::invalid_argument("A magic point is not allowed in a batch");
+  }
+
   // only monitoring points
   const auto pointInfo = point->getInfo();
   const auto category = pointInfo->getCategory();

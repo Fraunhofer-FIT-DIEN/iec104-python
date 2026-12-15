@@ -45,10 +45,22 @@ void init_data_point(py::module_ &m) {
                              &Object::DataPoint::getInformationObjectAddress,
                              "int : information object address (read-only)")
       .def_property_readonly(
-          "type", &Object::DataPoint::getType,
-          "c104.Type : IEC60870 type identifier of the point's information "
-          "class, in the form with time tag if ``timestamped`` is True, else "
-          "without (read-only)")
+          "type",
+          [](const Object::DataPoint &self)
+              -> std::optional<IEC60870_5_TypeID> {
+            if (!self.hasInfo()) {
+              return std::nullopt;
+            }
+            return self.getType();
+          },
+          "c104.Type | None : IEC60870 type identifier of the point's "
+          "information class, in the form with time tag if ``timestamped`` is "
+          "True, else without; None for a magic point without information "
+          "(read-only)")
+      .def_property_readonly(
+          "is_magic", &Object::DataPoint::isMagic,
+          "bool : the information class of this point is not fixed, see "
+          "``c104.Station.add_magic_point`` (read-only)")
       .def_property(
           "groups",
           [](Object::DataPoint &self) {
@@ -150,10 +162,20 @@ void init_data_point(py::module_ &m) {
                              &Object::DataPoint::getTimerInterval_ms,
                              "int : interval in milliseconds between timer "
                              "callbacks, 0 = no periodic transmission")
-      .def_property("info", &Object::DataPoint::getInfo,
-                    &Object::DataPoint::setInfo,
-                    "c104.Information : current information",
-                    py::return_value_policy::automatic)
+      .def_property(
+          "info",
+          [](const Object::DataPoint &self)
+              -> std::shared_ptr<Object::Information> {
+            if (!self.hasInfo()) {
+              return nullptr;
+            }
+            return self.getInfo();
+          },
+          &Object::DataPoint::setInfo,
+          "c104.Information | None : current information; assigning "
+          "requires the information class of the point, a magic point "
+          "accepts every class and is None before the first assignment",
+          py::return_value_policy::automatic)
       .def_property(
           "value", &Object::DataPoint::getValue, &Object::DataPoint::setValue,
           "typing.Union[None, bool, c104.Double, c104.Step, c104.Int7, "

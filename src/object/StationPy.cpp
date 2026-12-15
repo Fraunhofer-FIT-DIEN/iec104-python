@@ -301,6 +301,47 @@ Example
           "related_io_autoreturn"_a = false, "command_mode"_a = DIRECT_COMMAND,
           "type"_a = py::none(), "timestamped"_a = std::nullopt)
       .def(
+          "add_magic_point", &Object::Station::addMagicPoint,
+          R"def(add_magic_point(self: c104.Station, io_address: int) -> c104.Point | None
+
+add a magic point to this station and return the point object
+
+A magic point has a fixed information object address, but no fixed information class: ``point.info``
+accepts every class that can define a point, and ``point.type`` follows it. Before the first assignment
+``point.info`` and ``point.type`` are None. A magic point takes no part in interrogation, counter
+interrogation, periodic transmission, background scan and batches; ``report_ms``, ``groups``,
+``related_io_address``, ``command_mode`` SELECT_AND_EXECUTE and the transmission options are refused.
+It is a tool for conformance and security tests, not for regular operation.
+
+Parameters
+----------
+io_address: int
+    point information object address (value between 0 and 16777215)
+
+Returns
+-------
+c104.Point, optional
+    point object, if point was added, otherwise None
+
+Raises
+------
+ValueError
+    io_address is invalid
+RuntimeError
+    the station's server or client no longer exists
+
+Example
+-------
+>>> magic = sv_station_1.add_magic_point(io_address=99)
+>>> magic.info = c104.SingleInfo(True)
+>>> magic.type
+<Type.M_SP_NA_1: 1>
+>>> magic.info = c104.ShortInfo(1.5, recorded_at=c104.DateTime.now())
+>>> magic.type
+<Type.M_ME_TF_1: 36>
+)def",
+          "io_address"_a)
+      .def(
           "get_group",
           [](const Object::Station &self, const int group, const bool counter) {
             return Module::vector_to_tuple(self.getGroup(group, counter));

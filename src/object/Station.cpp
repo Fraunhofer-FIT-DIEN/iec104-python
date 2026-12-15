@@ -249,6 +249,29 @@ std::shared_ptr<DataPoint> Station::addPoint(
   if (!info) {
     throw std::invalid_argument("Information must not be None");
   }
+  const auto tickRate_ms = ownerTickRate_ms();
+
+  // dedup and insert under the same lock, so two threads adding the same IOA
+  // concurrently cannot both succeed
+  std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
+  if (pointIoaMap.count(informationObjectAddress) > 0) {
+    return {nullptr};
+  }
+
+  DEBUG_PRINT(Debug::Station, "add_point] " + info->name() + " | IOA " +
+                                  std::to_string(informationObjectAddress));
+
+  auto point = DataPoint::create(
+      informationObjectAddress, std::move(info), timestamped,
+      shared_from_this(), reportInterval_ms, relatedInformationObjectAddress,
+      relatedInformationObjectAutoReturn, commandMode, tickRate_ms);
+
+  points.push_back(point);
+  pointIoaMap.emplace(informationObjectAddress, point);
+  return point;
+}
+
+std::uint_fast16_t Station::ownerTickRate_ms() {
   // forward tickRate_ms
   uint_fast16_t tickRate_ms = 0;
   if (auto sv = getServer()) {
@@ -265,21 +288,23 @@ std::shared_ptr<DataPoint> Station::addPoint(
     throw std::runtime_error("Cannot add a point to a station whose server or "
                              "client no longer exists");
   }
+  return tickRate_ms;
+}
 
-  // dedup and insert under the same lock, so two threads adding the same IOA
-  // concurrently cannot both succeed
+std::shared_ptr<DataPoint>
+Station::addMagicPoint(const std::uint_fast32_t informationObjectAddress) {
+  const auto tickRate_ms = ownerTickRate_ms();
+
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
   if (pointIoaMap.count(informationObjectAddress) > 0) {
     return {nullptr};
   }
 
-  DEBUG_PRINT(Debug::Station, "add_point] " + info->name() + " | IOA " +
+  DEBUG_PRINT(Debug::Station, "add_magic_point] IOA " +
                                   std::to_string(informationObjectAddress));
 
-  auto point = DataPoint::create(
-      informationObjectAddress, std::move(info), timestamped,
-      shared_from_this(), reportInterval_ms, relatedInformationObjectAddress,
-      relatedInformationObjectAutoReturn, commandMode, tickRate_ms);
+  auto point = DataPoint::createMagic(informationObjectAddress,
+                                      shared_from_this(), tickRate_ms);
 
   points.push_back(point);
   pointIoaMap.emplace(informationObjectAddress, point);

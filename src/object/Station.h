@@ -81,6 +81,10 @@ public:
   // @todo import/export station with DataPoints to string
 
 private:
+  /// @brief tick rate of the owning server or client
+  /// @throws std::runtime_error if the owner no longer exists
+  std::uint_fast16_t ownerTickRate_ms();
+
   explicit Station(std::uint_fast16_t st_commonAddress,
                    std::shared_ptr<Server> st_server,
                    std::shared_ptr<Remote::Connection> st_connection);
@@ -293,6 +297,17 @@ public:
                std::nullopt,
            bool relatedInformationObjectAutoReturn = false,
            CommandTransmissionMode commandMode = DIRECT_COMMAND);
+
+  /**
+   * @brief add a magic point: a point whose information class, and with it
+   * its type, is not fixed (V3 plan phase I), see DataPoint::createMagic()
+   * @return the new point, nullptr if the address is already in use
+   * @throws std::invalid_argument if the address is invalid
+   * @throws std::runtime_error if the station's server or client no longer
+   * exists
+   */
+  std::shared_ptr<DataPoint>
+  addMagicPoint(std::uint_fast32_t informationObjectAddress);
 
   /**
    * @brief Removes an existing DataPoint from this Station.

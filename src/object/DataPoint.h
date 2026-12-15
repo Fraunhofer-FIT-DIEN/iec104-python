@@ -96,6 +96,23 @@ public:
          std::uint_fast16_t tick_rate_ms);
 
   /**
+   * @brief create a magic point: a point at a fixed address whose information
+   * class, and with it its type, is not fixed (V3 plan phase I)
+   * @details the point starts without information; setInfo() accepts every
+   * class that can define a point. It takes no part in interrogation,
+   * periodic transmission, background scan and batches.
+   * @throws std::invalid_argument if the address is invalid
+   */
+  [[nodiscard]] static std::shared_ptr<DataPoint>
+  createMagic(std::uint_fast32_t dp_ioa, std::shared_ptr<Station> dp_station,
+              std::uint_fast16_t tick_rate_ms) {
+    Module::ScopedGilAcquire scoped("DataPoint.createMagic");
+
+    return std::shared_ptr<DataPoint>(
+        new DataPoint(dp_ioa, std::move(dp_station), tick_rate_ms));
+  }
+
+  /**
    * @brief Remove DataPoint and owned references
    */
   ~DataPoint();
@@ -122,7 +139,17 @@ private:
             bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
             std::uint_fast16_t tick_rate_ms);
 
+  /// @brief create a magic point, see createMagic()
+  DataPoint(std::uint_fast32_t dp_ioa, std::shared_ptr<Station> dp_station,
+            std::uint_fast16_t tick_rate_ms);
+
+  /// @throws std::invalid_argument naming the option, if this is a magic point
+  void refuseMagic(const char *option) const;
+
   bool is_server{false};
+
+  /// @brief the information class is not fixed (V3 plan phase I)
+  const bool magic{false};
 
   /// @brief IEC60870-5 remote address of this DataPoint
   const std::uint_fast32_t informationObjectAddress;
@@ -294,8 +321,28 @@ public:
    * isTimestamped() (V3 plan DEC-7, same result as v2 for points created by
    * type)
    * @return The IEC60870_5_TypeID associated with this DataPoint
+   * @throws std::invalid_argument for a magic point without information
    */
   IEC60870_5_TypeID getType() const;
+
+  /**
+   * @brief test if the information class of this point can change
+   */
+  bool isMagic() const { return magic; }
+
+  /**
+   * @brief test if the point has an information: false for a magic point
+   * that was never assigned one, true for every other point
+   */
+  bool hasInfo() const;
+
+  /**
+   * @brief test if a received type belongs to this point
+   * @param type received type identification
+   * @param ignoreTimeTag compare the forms without time tag
+   * @return false for a magic point without information, never throws
+   */
+  bool matchesType(IEC60870_5_TypeID type, bool ignoreTimeTag) const;
 
   /**
    * @brief test if the point is transmitted with time tag by default
@@ -618,9 +665,10 @@ public:
   std::string toString() const {
     std::ostringstream oss;
     oss << "<c104.Point io_address=" << std::to_string(informationObjectAddress)
-        << ", type=" << TypeID_toString(getType())
+        << ", type=" << (hasInfo() ? TypeID_toString(getType()) : "None")
+        << ", magic=" << bool_toString(magic)
         << ", timestamped=" << bool_toString(timestamped.load())
-        << ", info=" << getInfo()->name()
+        << ", info=" << (hasInfo() ? getInfo()->name() : "None")
         << ", report_ms=" << std::to_string(reportInterval_ms.load())
         << ", related_io_address=";
 

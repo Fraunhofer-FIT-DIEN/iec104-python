@@ -2879,9 +2879,9 @@ class Point:
         None
         """
     @property
-    def info(self) -> Information:
+    def info(self) -> Information | None:
         """
-        current information
+        current information; None for a magic point without information
         """
     @info.setter
     def info(self, value: Information) -> None:
@@ -2900,12 +2900,17 @@ class Point:
         Raises
         ------
         ValueError
-            new information type does not match current information type
+            new information type does not match current information type (a magic point accepts every class that can define a point)
         """
     @property
     def io_address(self) -> int:
         """
         information object address
+        """
+    @property
+    def is_magic(self) -> bool:
+        """
+        the information class of this point is not fixed, see ``c104.Station.add_magic_point``
         """
     @property
     def processed_at(self) -> DateTime:
@@ -3085,9 +3090,9 @@ class Point:
     def timestamped(self, value: bool) -> None:
         ...
     @property
-    def type(self) -> Type:
+    def type(self) -> Type | None:
         """
-        IEC60870 type identifier of the point's information class, in the form with time tag if ``timestamped`` is True, else without
+        IEC60870 type identifier of the point's information class, in the form with time tag if ``timestamped`` is True, else without; None for a magic point without information
         """
     @property
     def value(self) -> None | bool | Double | Step | Int7 | Int16 | int | Byte32 | NormalizedFloat | float | EventState | StartEvents | OutputCircuits | PackedSingle:
@@ -4890,6 +4895,44 @@ class Station:
     """
     This class represents local or remote stations and provides access to meta information and containing points
     """
+    def add_magic_point(self, io_address: int) -> Point | None:
+        """
+        add a magic point to this station and return the point object
+
+        A magic point has a fixed information object address, but no fixed information class: ``point.info``
+        accepts every class that can define a point, and ``point.type`` follows it. Before the first assignment
+        ``point.info`` and ``point.type`` are None. A magic point takes no part in interrogation, counter
+        interrogation, periodic transmission, background scan and batches; ``report_ms``, ``groups``,
+        ``related_io_address``, ``command_mode`` SELECT_AND_EXECUTE and the transmission options are refused.
+        It is a tool for conformance and security tests, not for regular operation.
+
+        Parameters
+        ----------
+        io_address: int
+            point information object address (value between 0 and 16777215)
+
+        Returns
+        -------
+        c104.Point, optional
+            point object, if point was added, otherwise None
+
+        Raises
+        ------
+        ValueError
+            io_address is invalid
+        RuntimeError
+            the station's server or client no longer exists
+
+        Example
+        -------
+        >>> magic = sv_station_1.add_magic_point(io_address=99)
+        >>> magic.info = c104.SingleInfo(True)
+        >>> magic.type
+        <Type.M_SP_NA_1: 1>
+        >>> magic.info = c104.ShortInfo(1.5, recorded_at=c104.DateTime.now())
+        >>> magic.type
+        <Type.M_ME_TF_1: 36>
+        """
     def add_point(self, io_address: int, info: Information | None = None, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: CommandMode = CommandMode.DIRECT, type: Type | None = None, timestamped: bool | None = None) -> Point | None:
         """
         add a point to this station and return the point object

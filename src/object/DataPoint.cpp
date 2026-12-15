@@ -163,7 +163,54 @@ DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
   DEBUG_PRINT(Debug::Point, "Created");
 }
 
+DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
+                     std::shared_ptr<Station> dp_station,
+                     const std::uint_fast16_t tick_rate_ms)
+    : magic(true), informationObjectAddress(dp_ioa), station(dp_station),
+      timerNext(std::chrono::steady_clock::now()), tickRate_ms(tick_rate_ms) {
+  // no information yet: a plain Information (category GENERIC) stands in,
+  // so getInfo() never returns null; hasInfo() tells the difference
+  info = std::make_shared<Information>();
+  is_server = dp_station && dp_station->isLocal();
+
+  if (MAX_INFORMATION_OBJECT_ADDRESS < dp_ioa) {
+    throw std::invalid_argument("Invalid information object address " +
+                                std::to_string(dp_ioa));
+  }
+
+  // DEC-I7: no interrogation, no periodic transmission
+  interrogationEnabled.store(false);
+  lastSentAt = std::chrono::steady_clock::now();
+  reportInterval_ms.store(0);
+
+  DEBUG_PRINT(Debug::Point, "Created magic");
+}
+
 DataPoint::~DataPoint() { DEBUG_PRINT(Debug::Point, "Removed"); }
+
+void DataPoint::refuseMagic(const char *option) const {
+  if (magic) {
+    throw std::invalid_argument(std::string(option) +
+                                " is not available for a magic point");
+  }
+}
+
+bool DataPoint::hasInfo() const {
+  return !magic || getInfo()->getCategory() != InfoCategory::GENERIC;
+}
+
+bool DataPoint::matchesType(const IEC60870_5_TypeID type,
+                            const bool ignoreTimeTag) const {
+  IEC60870_5_TypeID own;
+  try {
+    own = getType();
+  } catch (const std::invalid_argument &) {
+    return false;
+  }
+  return ignoreTimeTag ? Transformer::withoutTimeTag(own) ==
+                             Transformer::withoutTimeTag(type)
+                       : own == type;
+}
 
 std::shared_ptr<Station> DataPoint::getStation() {
   std::lock_guard<std::mutex> const lock(station_mutex);
@@ -186,6 +233,7 @@ DataPoint::getRelatedInformationObjectAddress() const {
 void DataPoint::setRelatedInformationObjectAddress(
     const std::optional<std::uint_fast32_t> related_io_address) {
   if (related_io_address.has_value()) {
+    refuseMagic("related_io_address");
     if (MAX_INFORMATION_OBJECT_ADDRESS < related_io_address) {
       throw std::invalid_argument(
           "Invalid related information object address " +
@@ -227,6 +275,9 @@ CommandTransmissionMode DataPoint::getCommandMode() const {
 }
 
 void DataPoint::setCommandMode(const CommandTransmissionMode mode) {
+  if (SELECT_AND_EXECUTE_COMMAND == mode) {
+    refuseMagic("command_mode SELECT_AND_EXECUTE");
+  }
   if (SELECT_AND_EXECUTE_COMMAND == mode && !isSelectable(*getInfo())) {
     throw std::invalid_argument("Only control points, except for C_BO_* "
                                 "support select and execute mode");
@@ -245,7 +296,9 @@ std::optional<std::uint_fast8_t> DataPoint::getSelectedByOriginatorAddress() {
 }
 
 IEC60870_5_TypeID DataPoint::getType() const {
-  return Transformer::asType(*getInfo(), timestamped.load());
+  // one lock for class and form: a magic point changes both in setInfo()
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  return Transformer::asType(*info, timestamped.load());
 }
 
 bool DataPoint::isTimestamped() const { return timestamped.load(); }
@@ -255,6 +308,9 @@ bool DataPoint::isInterrogationEnabled() const {
 }
 
 void DataPoint::setInterrogationEnabled(const bool value) {
+  if (value) {
+    refuseMagic("interrogation_enabled");
+  }
   interrogationEnabled.store(value);
 }
 
@@ -313,6 +369,7 @@ bool DataPoint::isPeriodicTransmission() const {
 
 bool DataPoint::setPeriodicTransmission(const bool enabled,
                                         const bool wait_for_response) {
+  refuseMagic("periodic_transmission");
   if (!isReportable(*getInfo())) {
     throw std::invalid_argument(
         "Periodic transmission exists for states, measured values and "
@@ -338,6 +395,9 @@ bool DataPoint::setPeriodicTransmission(const bool enabled,
 bool DataPoint::isTransmitOnFreeze() const { return transmitOnFreeze.load(); }
 
 void DataPoint::setTransmitOnFreeze(const bool value) {
+  if (value) {
+    refuseMagic("transmit_on_freeze");
+  }
   if (!is_server ||
       getInfo()->getCategory() != InfoCategory::MONITORING_COUNTER) {
     throw std::invalid_argument(
@@ -356,6 +416,9 @@ void DataPoint::resetCounter() {
 }
 
 void DataPoint::setGroups(const std::vector<int> &groups) {
+  if (!groups.empty()) {
+    refuseMagic("groups");
+  }
   auto st = getStation();
   if (!st) {
     throw std::invalid_argument("Station reference deleted");
@@ -406,6 +469,23 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   // timestamp normalisation below, and assigning the same object to several
   // points does not make them share mutable state
   new_info = new_info->clone();
+
+  if (magic) {
+    // every class that can define a point; the form follows the information
+    if (new_info->getCategory() == InfoCategory::GENERIC) {
+      throw std::invalid_argument("Information " + new_info->name() +
+                                  " cannot define a point");
+    }
+    const bool ts = new_info->getRecordedAt().has_value() ||
+                    !Transformer::hasForm(*new_info, false);
+    // throws for a class without type
+    (void)Transformer::asType(*new_info, ts);
+    normalizeTimeTag(*new_info, ts);
+    std::lock_guard<std::mutex> const lock(info_mutex);
+    timestamped.store(ts);
+    info = std::move(new_info);
+    return;
+  }
 
   InfoValue before;
   InfoQuality qualityBefore;
@@ -556,6 +636,9 @@ bool DataPoint::isSpontaneousOnChange() const {
 }
 
 void DataPoint::setSpontaneousOnChange(const bool value) {
+  if (value) {
+    refuseMagic("spontaneous_on_change");
+  }
   if (!is_server ||
       getInfo()->getCategory() != InfoCategory::MONITORING_STATUS) {
     throw std::invalid_argument(
@@ -574,6 +657,9 @@ bool DataPoint::isDoubleTransmission() const {
 }
 
 void DataPoint::setDoubleTransmission(const bool value) {
+  if (value) {
+    refuseMagic("double_transmission");
+  }
   const auto pointInfo = getInfo();
   if (!is_server ||
       pointInfo->getCategory() != InfoCategory::MONITORING_STATUS ||
@@ -609,6 +695,7 @@ std::uint_fast16_t DataPoint::getReportInterval_ms() const {
 
 void DataPoint::setReportInterval_ms(const std::uint_fast16_t interval_ms) {
   if (interval_ms > 0) {
+    refuseMagic("report_ms");
     if (interval_ms < tickRate_ms || interval_ms % tickRate_ms != 0) {
       throw std::range_error("interval_ms (=" + std::to_string(interval_ms) +
                              ") must be a positive integer multiple "

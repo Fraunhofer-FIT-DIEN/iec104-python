@@ -929,9 +929,10 @@
     "double_transmission": "property:cd242309203bf4a6",
     "freeze": "callable:aee421dacdf84b7d",
     "groups": "property:834649fa7fd0e052",
-    "info": "property:d7171e62551341ec",
+    "info": "property:7a53d8521e613cdc",
     "interrogation_enabled": "property:123041728879f6ff",
     "io_address": "property:345126fbfc4bcb33",
+    "is_magic": "property:e434e8bf1b017664",
     "on_before_auto_transmit": "callable:8bd4486e56a078b9",
     "on_before_read": "callable:701e4bbd48cc50a0",
     "on_receive": "callable:95c1cc9c8851e177",
@@ -952,7 +953,7 @@
     "timestamped": "property:60342b0bee15e70c",
     "transmit": "callable:d6df8fa1817b54f0",
     "transmit_on_freeze": "property:81e8b32ae993ec10",
-    "type": "property:dbd32e882a34fb8e",
+    "type": "property:70f19ae7a98db8ed",
     "value": "property:114205d2f74959f1"
   },
   "ProtectionCircuitInfo": {
@@ -1511,6 +1512,7 @@
     "__repr__": "callable:e3b0c44298fc1c14",
     "__str__": "callable:4b7758c20338cd49",
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
+    "add_magic_point": "callable:400d3cc1ff6e6c87",
     "add_point": "callable:bc1b14418f3b61eb",
     "auto_time_substituted": "property:dd162a1c4499d37c",
     "background_scan_ms": "property:39a66884697773c3",

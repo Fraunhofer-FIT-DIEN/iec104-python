@@ -2637,8 +2637,10 @@ bool Server::counterInterrogationHandler(void *parameter,
         for (const auto &point :
              general ? station->getPoints()
                      : station->getGroup(static_cast<int>(rqt), true)) {
-          if (point->getInfo()->getCategory() ==
-              Object::InfoCategory::MONITORING_COUNTER) {
+          // a magic point takes no part in counter interrogation (DEC-I7)
+          if (!point->isMagic() &&
+              point->getInfo()->getCategory() ==
+                  Object::InfoCategory::MONITORING_COUNTER) {
             members.push_back(point);
           }
         }
@@ -2959,8 +2961,7 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
                        instance->getStation(message->getCommonAddress())) {
           if (auto point = station->getPoint(message->getIOA())) {
             // same information class, with or without time tag
-            if (Transformer::withoutTimeTag(point->getType()) ==
-                Transformer::withoutTimeTag(message->getType())) {
+            if (point->matchesType(message->getType(), true)) {
 
               if (cot == CS101_COT_DEACTIVATION) {
                 // cancel only the requester's own matching selection
@@ -3065,7 +3066,7 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         } else if (auto station =
                        instance->getStation(message->getCommonAddress())) {
           if (auto point = station->getPoint(message->getIOA())) {
-            if (point->getType() != type) {
+            if (!point->matchesType(type, false)) {
               cause = MISMATCHED_TYPE_ID;
             } else {
               instance->handleParameter(connection, message, point);
