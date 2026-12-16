@@ -217,6 +217,8 @@ class MagicPointMirrorTest(unittest.TestCase):
                     # confirmation in the type of the request, state in the monitoring type
                     self.assertTrue(self.seen((command, C.ACTIVATION_CON, 99)))
                     self.assertTrue(self.seen((returned, cause, 99)))
+                    # the sending magic point takes the return information (I3)
+                    self.assertTrue(wait_for(lambda: sender.type == returned))
         with self.lock:
             self.assertEqual(len(self.calls), 14)
             # no information before the first command, then the previous command
@@ -266,6 +268,145 @@ class MagicPointMirrorTest(unittest.TestCase):
         # a command cannot be read
         self.magic.info = c104.SingleCmd(True)
         self.assertFalse(reader.read())
+
+
+class MagicPointClientTest(unittest.TestCase):
+    """Ticket I3: a magic point of a client takes every monitoring type."""
+
+    def setUp(self):
+        self.server = c104.Server(ip="127.0.0.1", port=25393)
+        self.station = self.server.add_station(common_address=1)
+        self.source = self.station.add_magic_point(io_address=99)
+        self.lock = threading.Lock()
+        self.calls = []
+        self.unexpected = []
+        self.answer = c104.ResponseState.SUCCESS
+
+        def on_receive(
+            point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage
+        ) -> c104.ResponseState:
+            with self.lock:
+                self.calls.append((previous_info, message.type))
+            return self.answer
+
+        def on_unexpected(connection: c104.Connection, message: c104.IncomingMessage, cause: c104.Umc) -> None:
+            with self.lock:
+                self.unexpected.append(cause)
+
+        self.callbacks = (on_receive, on_unexpected)
+        self.server.start()
+        self.client = c104.Client()
+        self.connection = self.client.add_connection(ip="127.0.0.1", port=25393, init=c104.Init.NONE)
+        self.connection.on_unexpected_message(callable=on_unexpected)
+        self.cl_station = self.connection.add_station(common_address=1)
+        self.magic = self.cl_station.add_magic_point(io_address=99)
+        self.magic.on_receive(callable=on_receive)
+        self.client.start()
+        self.assertTrue(wait_for(lambda: self.connection.is_connected))
+
+    def tearDown(self):
+        self.client.stop()
+        self.server.stop()
+
+    def count(self):
+        with self.lock:
+            return len(self.calls)
+
+    def test_every_monitoring_type_is_taken(self):
+        T = c104.Type
+        now = c104.DateTime.now
+        cases = [
+            (c104.SingleInfo(True), T.M_SP_NA_1),
+            (c104.SingleInfo(False, recorded_at=now()), T.M_SP_TB_1),
+            (c104.DoubleInfo(c104.Double.ON), T.M_DP_NA_1),
+            (c104.DoubleInfo(c104.Double.OFF, recorded_at=now()), T.M_DP_TB_1),
+            (c104.StepInfo(3, False), T.M_ST_NA_1),
+            (c104.StepInfo(-3, True, recorded_at=now()), T.M_ST_TB_1),
+            (c104.BinaryInfo(0x12345678), T.M_BO_NA_1),
+            (c104.BinaryInfo(0x1, recorded_at=now()), T.M_BO_TB_1),
+            (c104.NormalizedInfo(0.5), T.M_ME_NA_1),
+            (c104.NormalizedInfo(-0.5, recorded_at=now()), T.M_ME_TD_1),
+            (c104.ScaledInfo(100), T.M_ME_NB_1),
+            (c104.ScaledInfo(-100, recorded_at=now()), T.M_ME_TE_1),
+            (c104.ShortInfo(1.5), T.M_ME_NC_1),
+            (c104.ShortInfo(-1.5, recorded_at=now()), T.M_ME_TF_1),
+            (c104.BinaryCounterInfo(7), T.M_IT_NA_1),
+            (c104.BinaryCounterInfo(8, recorded_at=now()), T.M_IT_TB_1),
+            (c104.ProtectionEventInfo(c104.EventState.ON, c104.UInt16(1)), T.M_EP_TD_1),
+            (c104.ProtectionStartInfo(c104.StartEvents.PhaseL1, c104.UInt16(2)), T.M_EP_TE_1),
+            (c104.ProtectionCircuitInfo(c104.OutputCircuits.PhaseL1, c104.UInt16(3)), T.M_EP_TF_1),
+            (c104.StatusAndChanged(c104.PackedSingle.I0, c104.PackedSingle.I1), T.M_PS_NA_1),
+        ]
+        self.assertIsNone(self.magic.info)
+        for number, (info, expected) in enumerate(cases, start=1):
+            with self.subTest(type=expected):
+                self.source.info = info
+                self.assertEqual(self.source.type, expected)
+                self.assertTrue(self.source.transmit(cause=c104.Cot.SPONTANEOUS))
+                self.assertTrue(wait_for(lambda: self.count() == number))
+                self.assertEqual(self.magic.type, expected)
+                self.assertIsInstance(self.magic.info, type(info))
+                self.assertEqual(repr(self.magic.value), repr(info.value))
+                self.assertEqual(self.magic.timestamped, self.source.timestamped)
+        with self.lock:
+            # no information before the first message, then the previous one
+            self.assertIsNone(self.calls[0][0])
+            self.assertIsInstance(self.calls[1][0], c104.SingleInfo)
+            self.assertEqual([call[1] for call in self.calls], [case[1] for case in cases])
+            self.assertEqual(self.unexpected, [])
+        self.assertEqual(self.cl_station.points, (self.magic,))
+
+    def test_rejected_message_leaves_the_point_untouched(self):
+        self.answer = c104.ResponseState.FAILURE
+        self.source.info = c104.ShortInfo(1.5, recorded_at=c104.DateTime.now())
+        self.assertTrue(self.source.transmit(cause=c104.Cot.SPONTANEOUS))
+        self.assertTrue(wait_for(lambda: self.count() == 1))
+        self.assertIsNone(self.magic.info)
+        self.assertFalse(self.magic.timestamped)
+        self.magic.info = c104.SingleInfo(True)
+        self.assertTrue(self.source.transmit(cause=c104.Cot.SPONTANEOUS))
+        self.assertTrue(wait_for(lambda: self.count() == 2))
+        self.assertEqual(self.magic.type, c104.Type.M_SP_NA_1)
+        self.assertIs(self.magic.value, True)
+
+    def test_test_frame_is_shown_but_not_stored(self):
+        self.source.info = c104.ShortInfo(1.5)
+        self.assertTrue(self.source.transmit(cause=c104.Cot.SPONTANEOUS, test=True))
+        self.assertTrue(wait_for(lambda: self.count() == 1))
+        self.assertIsNone(self.magic.info)
+        with self.lock:
+            self.assertEqual(self.calls[0], (None, c104.Type.M_ME_NC_1))
+
+    def test_read_takes_whatever_is_there(self):
+        self.source.info = c104.DoubleInfo(c104.Double.ON)
+        self.assertTrue(self.magic.read())
+        self.assertEqual(self.magic.type, c104.Type.M_DP_NA_1)
+        self.source.info = c104.ScaledInfo(42)
+        self.assertTrue(self.magic.read())
+        self.assertEqual(self.magic.type, c104.Type.M_ME_NB_1)
+        self.assertEqual(int(self.magic.value), 42)
+
+    def test_confirmed_parameter_is_taken(self):
+        self.magic.info = c104.ShortParameter(0.5, c104.Kpa.THRESHOLD)
+        self.assertTrue(self.magic.transmit(cause=c104.Cot.ACTIVATION))
+        self.assertEqual(self.source.type, c104.Type.P_ME_NC_1)
+        self.assertEqual(self.magic.type, c104.Type.P_ME_NC_1)
+        self.assertEqual(self.magic.value, 0.5)
+        with self.lock:
+            self.assertEqual(self.unexpected, [])
+
+    def test_regular_point_still_refuses_another_class(self):
+        regular = self.cl_station.add_point(io_address=98, info=c104.SingleInfo(False))
+        other = self.station.add_magic_point(io_address=98)
+        other.info = c104.ShortInfo(1.5)
+        self.assertTrue(other.transmit(cause=c104.Cot.SPONTANEOUS))
+
+        def mismatch():
+            with self.lock:
+                return c104.Umc.MISMATCHED_TYPE_ID in self.unexpected
+
+        self.assertTrue(wait_for(mismatch))
+        self.assertIs(regular.value, False)
 
 
 if __name__ == "__main__":

@@ -2012,8 +2012,9 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           throw std::domain_error("Unknown point");
         }
         // same information class, with or without time tag: the same
-        // object may arrive in both forms (101 7.2.1.1 table 15)
-        if (!point->matchesType(type, true)) {
+        // object may arrive in both forms (101 7.2.1.1 table 15); a magic
+        // point takes every class (V3 plan I3)
+        if (!point->isMagic() && !point->matchesType(type, true)) {
           instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
           throw std::domain_error("Mismatched TypeID");
         }
@@ -2073,7 +2074,7 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           instance->onUnexpectedMessage(message, UNKNOWN_IOA);
           throw std::domain_error("Unknown point");
         }
-        if (!point->matchesType(type, false)) {
+        if (!point->isMagic() && !point->matchesType(type, false)) {
           instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
           throw std::domain_error("Mismatched TypeID");
         }

@@ -737,7 +737,11 @@ DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
     }
     std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
     Module::ScopedGilAcquire const scoped("Point.on_receive");
-    return py_onReceive.call(shared_from_this(), getInfo(), message->snapshot())
+    // a magic point without information has none to show: None
+    return py_onReceive
+        .call(shared_from_this(),
+              hasInfo() ? getInfo() : std::shared_ptr<Information>{},
+              message->snapshot())
         .value_or(RESPONSE_STATE_FAILURE);
   }
   // swap under lock: concurrent readers must never observe a null info

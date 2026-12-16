@@ -935,7 +935,7 @@
     "is_magic": "property:e434e8bf1b017664",
     "on_before_auto_transmit": "callable:8bd4486e56a078b9",
     "on_before_read": "callable:701e4bbd48cc50a0",
-    "on_receive": "callable:a5a55920fd523ab4",
+    "on_receive": "callable:09e5e249b04d5d5a",
     "on_timer": "callable:ae61e8a5be7048ba",
     "periodic_transmission": "property:53e0cf414e6deac7",
     "processed_at": "property:bcc545e35392df02",
