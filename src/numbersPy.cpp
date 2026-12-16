@@ -33,6 +33,33 @@
 
 using namespace pybind11::literals;
 
+// value of an operand of a comparison: a wrapped number or a plain one
+template <typename V> auto operandValue(const V &v) -> decltype(v.get()) {
+  return v.get();
+}
+inline long long operandValue(const long long &v) { return v; }
+inline double operandValue(const double &v) { return v; }
+
+// named functions instead of lambdas: gcov counts these lines
+template <typename A, typename B> bool cmpEq(const A &a, const B &b) {
+  return operandValue(a) == operandValue(b);
+}
+template <typename A, typename B> bool cmpNe(const A &a, const B &b) {
+  return operandValue(a) != operandValue(b);
+}
+template <typename A, typename B> bool cmpLt(const A &a, const B &b) {
+  return operandValue(a) < operandValue(b);
+}
+template <typename A, typename B> bool cmpLe(const A &a, const B &b) {
+  return operandValue(a) <= operandValue(b);
+}
+template <typename A, typename B> bool cmpGt(const A &a, const B &b) {
+  return operandValue(a) > operandValue(b);
+}
+template <typename A, typename B> bool cmpGe(const A &a, const B &b) {
+  return operandValue(a) >= operandValue(b);
+}
+
 // Bind Number with Template
 template <typename T, bool WITH_FLOAT = false>
 void bind_Number(py::module &m, const std::string &name) {
@@ -73,48 +100,18 @@ OverflowError
           // comparison by value: with the own class and with a Python number;
           // is_operator: any other operand yields NotImplemented, so Python
           // answers == with False instead of raising TypeError
-          .def(
-              "__eq__",
-              [](const T &a, const T &b) { return a.get() == b.get(); },
-              py::is_operator())
-          .def(
-              "__eq__", [](const T &a, const Other b) { return a.get() == b; },
-              py::is_operator())
-          .def(
-              "__ne__",
-              [](const T &a, const T &b) { return a.get() != b.get(); },
-              py::is_operator())
-          .def(
-              "__ne__", [](const T &a, const Other b) { return a.get() != b; },
-              py::is_operator())
-          .def(
-              "__lt__",
-              [](const T &a, const T &b) { return a.get() < b.get(); },
-              py::is_operator())
-          .def(
-              "__lt__", [](const T &a, const Other b) { return a.get() < b; },
-              py::is_operator())
-          .def(
-              "__le__",
-              [](const T &a, const T &b) { return a.get() <= b.get(); },
-              py::is_operator())
-          .def(
-              "__le__", [](const T &a, const Other b) { return a.get() <= b; },
-              py::is_operator())
-          .def(
-              "__gt__",
-              [](const T &a, const T &b) { return a.get() > b.get(); },
-              py::is_operator())
-          .def(
-              "__gt__", [](const T &a, const Other b) { return a.get() > b; },
-              py::is_operator())
-          .def(
-              "__ge__",
-              [](const T &a, const T &b) { return a.get() >= b.get(); },
-              py::is_operator())
-          .def(
-              "__ge__", [](const T &a, const Other b) { return a.get() >= b; },
-              py::is_operator())
+          .def("__eq__", &cmpEq<T, T>, py::is_operator())
+          .def("__eq__", &cmpEq<T, Other>, py::is_operator())
+          .def("__ne__", &cmpNe<T, T>, py::is_operator())
+          .def("__ne__", &cmpNe<T, Other>, py::is_operator())
+          .def("__lt__", &cmpLt<T, T>, py::is_operator())
+          .def("__lt__", &cmpLt<T, Other>, py::is_operator())
+          .def("__le__", &cmpLe<T, T>, py::is_operator())
+          .def("__le__", &cmpLe<T, Other>, py::is_operator())
+          .def("__gt__", &cmpGt<T, T>, py::is_operator())
+          .def("__gt__", &cmpGt<T, Other>, py::is_operator())
+          .def("__ge__", &cmpGe<T, T>, py::is_operator())
+          .def("__ge__", &cmpGe<T, Other>, py::is_operator())
           // the hash of the equal Python number: equal objects hash equal
           .def("__hash__",
                [](const T &a) {
@@ -257,22 +254,10 @@ convert to native bytes (little-endian, least significant byte first) matching t
              return "<c104.Byte32 value=" + Byte32_toString(b) + ">";
            })
       // comparison by value, with the own class and with a Python int
-      .def(
-          "__eq__",
-          [](const Byte32 &a, const Byte32 &b) { return a.get() == b.get(); },
-          py::is_operator())
-      .def(
-          "__eq__",
-          [](const Byte32 &a, const long long b) { return a.get() == b; },
-          py::is_operator())
-      .def(
-          "__ne__",
-          [](const Byte32 &a, const Byte32 &b) { return a.get() != b.get(); },
-          py::is_operator())
-      .def(
-          "__ne__",
-          [](const Byte32 &a, const long long b) { return a.get() != b; },
-          py::is_operator())
+      .def("__eq__", &cmpEq<Byte32, Byte32>, py::is_operator())
+      .def("__eq__", &cmpEq<Byte32, long long>, py::is_operator())
+      .def("__ne__", &cmpNe<Byte32, Byte32>, py::is_operator())
+      .def("__ne__", &cmpNe<Byte32, long long>, py::is_operator())
       .def("__int__",
            [](const Byte32 &b) { return static_cast<long long>(b.get()); })
       .def("__hash__",
