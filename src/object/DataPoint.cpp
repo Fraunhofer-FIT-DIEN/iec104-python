@@ -752,9 +752,16 @@ DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
   // from separate lib60870 connection threads); waits without the GIL
   std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
   auto const incoming = prev;
+  // a magic point takes the form of what it receives (V3 plan I2/I3)
+  const bool incomingTimed = magic && (incoming->getRecordedAt().has_value() ||
+                                       !Transformer::hasForm(*incoming, false));
+  bool previousTimed = false;
   {
     std::lock_guard<std::mutex> const lock(info_mutex);
     info.swap(prev);
+    if (magic) {
+      previousTimed = timestamped.exchange(incomingTimed);
+    }
   }
 
   if (!py_onReceive.is_set()) {
@@ -771,7 +778,12 @@ DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
     // message, the handler itself stays registered
     // a snapshot: moving its cursor from Python must not affect the caller's
     // iteration over the message
-    res = py_onReceive.call(shared_from_this(), prev, message->snapshot())
+    // a magic point without information had none before: None
+    const bool hadInfo = !magic || prev->getCategory() != InfoCategory::GENERIC;
+    res = py_onReceive
+              .call(shared_from_this(),
+                    hadInfo ? prev : std::shared_ptr<Information>{},
+                    message->snapshot())
               .value_or(RESPONSE_STATE_FAILURE);
   }
 
@@ -787,6 +799,9 @@ DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
     // assigned meanwhile (e.g. by the handler) is kept
     if (info == incoming) {
       info.swap(prev);
+      if (magic) {
+        timestamped.store(previousTimed);
+      }
     }
   }
 

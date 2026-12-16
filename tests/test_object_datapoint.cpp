@@ -35,6 +35,7 @@
 #include "object/Station.h"
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 TEST_CASE("Create point", "[object::point]") {
@@ -441,4 +442,46 @@ TEST_CASE("Magic point takes no part in regular operation", "[object::point]") {
   REQUIRE_NOTHROW(point->setReportInterval_ms(0));
   REQUIRE_NOTHROW(point->setRelatedInformationObjectAddress(std::nullopt));
   REQUIRE_NOTHROW(point->setCommandMode(DIRECT_COMMAND));
+}
+
+TEST_CASE("Return information of a command", "[object::point]") {
+  const auto at = Object::DateTime::now();
+  auto single = Transformer::returnInformation(
+      *Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, at));
+  REQUIRE(std::dynamic_pointer_cast<Object::SingleInfo>(single)->isOn());
+  REQUIRE(single->getRecordedAt().has_value());
+  REQUIRE_FALSE(single->isReadonly());
+
+  auto dbl = Transformer::returnInformation(
+      *Object::DoubleCmd::create(IEC60870_DOUBLE_POINT_OFF));
+  REQUIRE(std::dynamic_pointer_cast<Object::DoubleInfo>(dbl)->getState() ==
+          IEC60870_DOUBLE_POINT_OFF);
+  REQUIRE_FALSE(dbl->getRecordedAt().has_value());
+
+  // a regulating step has no position: one step from 0
+  auto lower = Transformer::returnInformation(
+      *Object::StepCmd::create(IEC60870_STEP_LOWER));
+  REQUIRE(
+      std::dynamic_pointer_cast<Object::StepInfo>(lower)->getPosition().get() ==
+      -1);
+  auto higher = Transformer::returnInformation(
+      *Object::StepCmd::create(IEC60870_STEP_HIGHER));
+  REQUIRE(std::dynamic_pointer_cast<Object::StepInfo>(higher)
+              ->getPosition()
+              .get() == 1);
+
+  REQUIRE(std::dynamic_pointer_cast<Object::BinaryInfo>(
+      Transformer::returnInformation(*Object::BinaryCmd::create(Byte32(7)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::NormalizedInfo>(
+      Transformer::returnInformation(
+          *Object::NormalizedCmd::create(NormalizedFloat(0.5f)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::ScaledInfo>(
+      Transformer::returnInformation(
+          *Object::ScaledCmd::create(LimitedInt16(5)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::ShortInfo>(
+      Transformer::returnInformation(*Object::ShortCmd::create(1.5f))));
+
+  // no command: nothing to return
+  REQUIRE_FALSE(
+      Transformer::returnInformation(*Object::SingleInfo::create(true)));
 }

@@ -253,6 +253,36 @@ const std::unordered_map<std::type_index, TypeForms> &typeForms() {
 
 } // namespace
 
+std::shared_ptr<Information>
+Transformer::returnInformation(const Information &command) {
+  const auto at = command.getRecordedAt();
+  if (const auto *c = dynamic_cast<const SingleCmd *>(&command)) {
+    return SingleInfo::create(c->isOn(), Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const DoubleCmd *>(&command)) {
+    return DoubleInfo::create(c->getState(), Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const StepCmd *>(&command)) {
+    // a regulating step has no position: one step down or up from 0
+    return StepInfo::create(
+        LimitedInt7(c->getStep() == IEC60870_STEP_LOWER ? -1 : 1), false,
+        Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const BinaryCmd *>(&command)) {
+    return BinaryInfo::create(c->getBlob(), Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const NormalizedCmd *>(&command)) {
+    return NormalizedInfo::create(c->getTarget(), Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const ScaledCmd *>(&command)) {
+    return ScaledInfo::create(c->getTarget(), Quality::None, at);
+  }
+  if (const auto *c = dynamic_cast<const ShortCmd *>(&command)) {
+    return ShortInfo::create(c->getTarget(), Quality::None, at);
+  }
+  return nullptr;
+}
+
 IEC60870_5_TypeID Transformer::asType(const Information &info,
                                       const bool timestamp) {
   const auto &forms = typeForms();

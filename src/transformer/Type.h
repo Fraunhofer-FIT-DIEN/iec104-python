@@ -53,6 +53,17 @@ namespace Transformer {
 fromType(IEC60870_5_TypeID type);
 
 /**
+ * @brief return information of a command: the monitoring information that
+ * reports the commanded state (V3 plan DEC-I2)
+ * @details C_SC -> M_SP, C_DC -> M_DP, C_RC -> M_ST (LOWER = -1, HIGHER = 1),
+ * C_BO -> M_BO, C_SE_NA/NB/NC -> M_ME_NA/NB/NC; quality good, recorded_at of
+ * the command
+ * @return writable information, nullptr if the class is no such command
+ */
+[[nodiscard]] std::shared_ptr<Object::Information>
+returnInformation(const Object::Information &command);
+
+/**
  * @brief type identification of an information with or without time tag
  * @throws std::invalid_argument if the class has no such form
  */

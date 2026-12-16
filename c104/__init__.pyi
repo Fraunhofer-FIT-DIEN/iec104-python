@@ -2724,6 +2724,8 @@ class Point:
         If the callable returns FAILURE, raises an exception or returns an invalid value, the previous information is restored in the point afterwards and the callable stays registered.
         SUCCESS and NONE keep the received value. Exceptions are passed to **sys.unraisablehook** with the callable as object.
 
+        A magic point (**Station.add_magic_point**) takes the information of every command it receives. On a server it confirms in the type of the request and, after a positive execute, sends the commanded state in the matching monitoring type at the same address: with cause RETURN_INFO_REMOTE for single, double and step position, else SPONTANEOUS. A select is confirmed without keeping a selection. **previous_info** is None while the point had no information.
+
         The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
         raise a **RuntimeError** when called from within the callable; call them from another thread instead.
         **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and

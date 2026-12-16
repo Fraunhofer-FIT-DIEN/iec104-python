@@ -1401,7 +1401,8 @@ void Server::scheduleCommandFollowUp(IMasterConnection connection,
                                      CS101_ASDU asdu,
                                      const std::uint_fast8_t originator,
                                      std::shared_ptr<Object::DataPoint> related,
-                                     const bool terminate) {
+                                     const bool terminate,
+                                     const bool keepRelated) {
   // to the commanding client only; the id detects a connection object
   // recycled in the meantime
   const auto connectionId = getConnectionId(connection);
@@ -1420,17 +1421,20 @@ void Server::scheduleCommandFollowUp(IMasterConnection connection,
   std::weak_ptr<Server> weakSelf = shared_from_this();
   std::weak_ptr<Object::DataPoint> weakRelated = related;
   const bool hasRelated = static_cast<bool>(related);
+  const std::shared_ptr<Object::DataPoint> owned =
+      keepRelated ? related : nullptr;
   const std::uint64_t id = connectionId.value();
 
   // scheduled after the ACT_CON was queued: ACT_CON, return information,
   // ACT_TERM (DEC-11)
   scheduleTask(
-      [weakSelf, weakRelated, hasRelated, termination, originator, connection,
-       id]() {
+      [weakSelf, weakRelated, hasRelated, owned, termination, originator,
+       connection, id]() {
         auto self = weakSelf.lock();
         if (!self)
           return; // Prevent running if `this` was destroyed
 
+        (void)owned; // keeps the return information of a magic point alive
         if (hasRelated) {
           if (auto point = weakRelated.lock()) {
             try {
@@ -1457,6 +1461,25 @@ void Server::scheduleCommandFollowUp(IMasterConnection connection,
         }
       },
       0);
+}
+
+std::shared_ptr<Object::DataPoint>
+Server::mirrorReturnPoint(const std::shared_ptr<Object::Station> &station,
+                          const std::shared_ptr<Object::DataPoint> &point) {
+  try {
+    auto info = Transformer::returnInformation(*point->getInfo());
+    if (!info) {
+      return nullptr;
+    }
+    // not added to the station: only the encoder needs a point
+    return Object::DataPoint::create(
+        point->getInformationObjectAddress(), std::move(info), std::nullopt,
+        station, 0, std::nullopt, false, DIRECT_COMMAND, tickRate_ms);
+  } catch (const std::exception &e) {
+    DEBUG_PRINT(Debug::Server,
+                "mirror] No return information: " + std::string(e.what()));
+    return nullptr;
+  }
 }
 
 bool Server::isCounterFreezeEnabled() const {
@@ -2208,7 +2231,9 @@ void Server::handleParameter(
   const auto current =
       std::dynamic_pointer_cast<Object::Parameter>(point->getInfo());
   CommandResponseState state = RESPONSE_STATE_FAILURE;
-  if (requested && current && requested->getKind() == current->getKind()) {
+  // a magic point takes every parameter (mirror, V3 plan I2)
+  if (requested && (point->isMagic() ||
+                    (current && requested->getKind() == current->getKind()))) {
     // without on_receive the parameter is accepted, as commands are
     state = point->onReceive(message);
     if (state != RESPONSE_STATE_FAILURE) {
@@ -2857,6 +2882,8 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
     // and activation termination (DEC-11)
     std::shared_ptr<Object::DataPoint> followUpRelated;
     bool followUpTerminate = false;
+    // the related point belongs to no station (mirror of a magic point)
+    bool followUpOwned = false;
 
     // clock synchronization (IEC 60870-5-104 7.6)
     if (message->getType() == C_CS_NA_1) {
@@ -2960,8 +2987,10 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         } else if (auto station =
                        instance->getStation(message->getCommonAddress())) {
           if (auto point = station->getPoint(message->getIOA())) {
-            // same information class, with or without time tag
-            if (point->matchesType(message->getType(), true)) {
+            // same information class, with or without time tag; a magic
+            // point takes every command (mirror, V3 plan I2)
+            if (point->isMagic() ||
+                point->matchesType(message->getType(), true)) {
 
               if (cot == CS101_COT_DEACTIVATION) {
                 // cancel only the requester's own matching selection
@@ -2982,7 +3011,11 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
                 // on_receive callback never see it
                 responseState = RESPONSE_STATE_FAILURE;
               } else if (message->isSelectCommand()) {
-                if (SELECT_AND_EXECUTE_COMMAND == point->getCommandMode()) {
+                if (point->isMagic()) {
+                  // confirmed, no selection is kept (DEC-I2)
+                  responseState = RESPONSE_STATE_SUCCESS;
+                } else if (SELECT_AND_EXECUTE_COMMAND ==
+                           point->getCommandMode()) {
                   responseState = instance->select(connection, message)
                                       ? RESPONSE_STATE_SUCCESS
                                       : RESPONSE_STATE_FAILURE;
@@ -2999,7 +3032,13 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
                   followUpTerminate = instance->terminatesCommand(
                       message->getType(),
                       SELECT_AND_EXECUTE_COMMAND == point->getCommandMode());
-                  if (point->getRelatedInformationObjectAutoReturn()) {
+                  if (point->isMagic()) {
+                    // the commanded state in the monitoring type, at the
+                    // same address (DEC-I2)
+                    followUpRelated =
+                        instance->mirrorReturnPoint(station, point);
+                    followUpOwned = static_cast<bool>(followUpRelated);
+                  } else if (point->getRelatedInformationObjectAutoReturn()) {
                     // send related point info in case of auto return
                     if (const auto related_ioa =
                             point->getRelatedInformationObjectAddress()) {
@@ -3066,7 +3105,7 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         } else if (auto station =
                        instance->getStation(message->getCommonAddress())) {
           if (auto point = station->getPoint(message->getIOA())) {
-            if (!point->matchesType(type, false)) {
+            if (!point->isMagic() && !point->matchesType(type, false)) {
               cause = MISMATCHED_TYPE_ID;
             } else {
               instance->handleParameter(connection, message, point);
@@ -3099,7 +3138,7 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         if (!negative && (followUpRelated || followUpTerminate)) {
           instance->scheduleCommandFollowUp(
               connection, asdu, message->getOriginatorAddress(),
-              std::move(followUpRelated), followUpTerminate);
+              std::move(followUpRelated), followUpTerminate, followUpOwned);
         }
       } else if (message->getCauseOfTransmission() == CS101_COT_DEACTIVATION) {
         instance->sendDeactivationConfirmation(connection, asdu, negative);

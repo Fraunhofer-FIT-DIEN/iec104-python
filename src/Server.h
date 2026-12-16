@@ -628,11 +628,23 @@ public:
    * @param originator originator address of the command
    * @param related related point for auto return, or nullptr
    * @param terminate send the activation termination
+   * @param keepRelated keep the related point alive until it was sent: the
+   * return information of a magic point belongs to no station
    */
   void scheduleCommandFollowUp(IMasterConnection connection, CS101_ASDU asdu,
                                std::uint_fast8_t originator,
                                std::shared_ptr<Object::DataPoint> related,
-                               bool terminate);
+                               bool terminate, bool keepRelated = false);
+
+  /**
+   * @brief return information of a command mirrored by a magic point: a
+   * point of the matching monitoring class at the same address that belongs
+   * to no station (V3 plan DEC-I2)
+   * @return nullptr if the command has no monitoring counterpart
+   */
+  std::shared_ptr<Object::DataPoint>
+  mirrorReturnPoint(const std::shared_ptr<Object::Station> &station,
+                    const std::shared_ptr<Object::DataPoint> &point);
 
   /**
    * @brief allow counter interrogation commands with FRZ 1..3 (freeze,
