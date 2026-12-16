@@ -261,6 +261,14 @@ class Byte32:
         """
         convert to native bytes (little-endian, least significant byte first) matching the IEC 60870-5-4 wire format
         """
+    def __eq__(self, other: object) -> bool:
+        ...
+    def __ne__(self, other: object) -> bool:
+        ...
+    def __hash__(self) -> int:
+        ...
+    def __int__(self) -> int:
+        ...
     def __init__(self, value: bytes | int) -> None:
         """
         create a fixed-length bytes representation

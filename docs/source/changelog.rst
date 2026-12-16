@@ -164,6 +164,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
+- the fixed-size numbers (**UInt5**, **UInt7**, **UInt16**, **Int7**, **Int16**, **NormalizedFloat**) and **Byte32** compare by value, also with a Python number: ``c104.Int16(42) == 42`` raised TypeError before, two equal **Byte32** were unequal. An unrelated operand is unequal instead of an error. The hash is the hash of the equal Python number, so **Byte32** hashes by value instead of by identity; **Byte32** converts with ``int()``
 - fix **Server**: an exception that left one of the handlers lib60870 calls (connection request, connection event, raw message, interrogation, counter interrogation, read, ASDU including file transfer) terminated the process; it is now reported on stderr and the message is dropped, as the client already did
 - callback signatures accept equivalent spellings of an annotation: string annotations (``from __future__ import annotations``, which made every callback registration fail), ``typing.Optional[X]`` and ``typing.Union[X, None]`` for ``X | None``, ``typing.List`` and ``typing.Tuple``; on Python 3.9, which cannot evaluate ``X | None``, **Server.on_reset_process**, **Server.on_file_request** and **Server.on_file_query** could not be registered at all
 - documentation: the migration guide covers every breaking change of 3.0.0, new pages for interrogation groups, integrated totals (modes A to D), parameters, **c104.Kpa**, **c104.Qrp**, **c104.InfoCategory** and the new C++ classes; ``docs/requirements.txt`` lists sphinx-autodoc-typehints, which the build needs
