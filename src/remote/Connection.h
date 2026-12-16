@@ -512,6 +512,21 @@ public:
   void setOnReceiveRawCallback(py::object &callable);
 
   /**
+   * @brief set python callback that sees every received ASDU before the
+   * connection handles it and may claim it (V3 plan I5)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnReceiveAsduCallback(py::object &callable);
+
+  /**
+   * @brief send the octets of an ASDU without checking their content
+   * @param data octets from the type identification on
+   * @return if the ASDU was sent
+   * @throws std::invalid_argument if the length is not that of an ASDU
+   */
+  bool sendAsdu(const std::string &data);
+
+  /**
    * @brief Execute configured callback handlers on receiving raw messages.
    *
    * @param msg Pointer to the raw message data.
@@ -1028,6 +1043,11 @@ private:
   Module::Callback<void> py_onReceiveRaw{
       "Connection.on_receive_raw",
       "(connection: c104.Connection, data: bytes) -> None"};
+
+  /// @brief python callback function pointer
+  Module::Callback<bool> py_onReceiveAsdu{
+      "Connection.on_receive_asdu",
+      "(connection: c104.Connection, asdu: bytes) -> bool"};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onSendRaw{

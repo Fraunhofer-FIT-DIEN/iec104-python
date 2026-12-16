@@ -803,6 +803,94 @@ Example
 )def",
           "callable"_a)
       .def(
+          "on_receive_asdu", &Remote::Connection::setOnReceiveAsduCallback,
+          R"def(on_receive_asdu(self: c104.Connection, callable: collections.abc.Callable[[c104.Connection, bytes], bool]) -> None
+
+set python callback that sees every received ASDU before the connection handles it
+
+The callable gets the octets of the ASDU, from the type identification to the last information object. If it returns
+True it claims the ASDU: no point is updated, no point callback and no **on_unexpected_message** is called, and a
+command that waits for this ASDU as its confirmation runs into its timeout. If it returns False, raises or returns
+anything else, the connection handles the ASDU as without callback.
+
+Frames without ASDU (S and U format) are not shown, see **on_receive_raw**.
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Connection, bytes], bool]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+connection: c104.Connection
+    connection instance
+asdu: bytes
+    octets of the ASDU
+
+Callable Returns
+----------------
+bool
+    True claims the ASDU, False leaves it to the connection
+
+The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+thread and raise a **RuntimeError** when called from within the callable.
+
+Example
+-------
+>>> def con_on_receive_asdu(connection: c104.Connection, asdu: bytes) -> bool:
+>>>     print("-->| {0} | CON {1}:{2}".format(asdu.hex(), connection.ip, connection.port))
+>>>     return False
+>>>
+>>> my_connection.on_receive_asdu(callable=con_on_receive_asdu)
+)def",
+          "callable"_a)
+      .def(
+          "send_asdu",
+          [](Remote::Connection &self, const py::bytes &asdu) {
+            return self.sendAsdu(static_cast<std::string>(asdu));
+          },
+          R"def(send_asdu(self: c104.Connection, asdu: bytes) -> bool
+
+send the octets of an ASDU as they are
+
+Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
+
+Parameters
+----------
+asdu: bytes
+    octets of the ASDU, from the type identification on
+
+Returns
+-------
+bool
+    True if the ASDU was sent; False if the connection is not open or not started or the transmit window is full
+
+Raises
+------
+ValueError
+    the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+Example
+-------
+>>> # station interrogation for common address 47
+>>> my_connection.send_asdu(asdu=bytes.fromhex("64 01 06 00 2f 00 00 00 00 14"))
+)def",
+          "asdu"_a)
+      .def(
           "on_send_raw", &Remote::Connection::setOnSendRawCallback,
           R"def(on_send_raw(self: c104.Connection, callable: collections.abc.Callable[[c104.Connection, bytes], None]) -> None
 

@@ -191,6 +191,12 @@ Server::Server(const std::string &bind_ip, const std::uint_fast16_t tcp_port,
   CS104_Slave_setASDUHandler(slave, &Server::asduHandler, key);
   CS104_Slave_setAllowedCAHandler(slave, &Server::isCAAllowedHandler, key);
 
+  // every received ASDU passes the plugin first (on_receive_asdu, I5); the
+  // other entries stay null, lib60870 checks each before it calls
+  asduPlugin->handleAsdu = &Server::pluginAsduHandler;
+  asduPlugin->parameter = key;
+  CS104_Slave_addPlugin(slave, asduPlugin.get());
+
   DEBUG_PRINT(Debug::Server, "Created");
 }
 
@@ -233,7 +239,7 @@ Server::~Server() {
 
   {
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
-    connectionMap.clear();
+    clearConnections();
     // no further OPENED/CLOSED event is handled after this point (the
     // instance is already unregistered), so the counters must not keep the
     // last session's values
@@ -252,8 +258,10 @@ Server::~Server() {
 
   if (onCallbackThread) {
     // stop joins the current thread as soon as the handler returned; the tls
-    // configuration must outlive the slave, which holds a raw pointer to it
-    std::thread([slave = this->slave, security = this->security]() {
+    // configuration and the plugin must outlive the slave, which holds raw
+    // pointers to them
+    std::thread([slave = this->slave, security = this->security,
+                 plugin = this->asduPlugin]() {
       CS104_Slave_stop(slave);
       CS104_Slave_destroy(slave);
     }).detach();
@@ -645,7 +653,7 @@ void Server::stop() {
 
   {
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
-    connectionMap.clear();
+    clearConnections();
     // CS104_Slave_stop() above terminated every connection thread, so the
     // counters are reset together with the state they describe
     activeConnections.store(0);
@@ -1020,6 +1028,108 @@ void Server::onReceiveRaw(unsigned char *msg, int msgSize) {
       self->py_onReceiveRaw.call(self, py::bytes(cp.get(), size));
     });
   }
+}
+
+void Server::setOnReceiveAsduCallback(py::object &callable) {
+  py_onReceiveAsdu.reset(callable);
+}
+
+PeerConnectionState Server::newPeerState(IMasterConnection connection,
+                                         const char *address,
+                                         const bool active) {
+  const auto id = ++lastConnectionId;
+  return PeerConnectionState{
+      .id = id,
+      .active = active,
+      .peer = std::make_shared<Remote::Peer>(connection, id, address)};
+}
+
+void Server::clearConnections() {
+  for (auto &entry : connectionMap) {
+    if (entry.second.peer) {
+      entry.second.peer->markClosed();
+    }
+  }
+  connectionMap.clear();
+}
+
+std::vector<std::shared_ptr<Remote::Peer>> Server::getPeers() const {
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  std::vector<std::shared_ptr<Remote::Peer>> peers;
+  peers.reserve(connectionMap.size());
+  for (const auto &entry : connectionMap) {
+    if (entry.second.peer) {
+      peers.push_back(entry.second.peer);
+    }
+  }
+  return peers;
+}
+
+bool Server::sendAsdu(const std::string &data,
+                      const std::shared_ptr<Remote::Peer> &peer) {
+  sCS101_StaticASDU buffer;
+  // only the length is checked: the content is the caller's business
+  const auto asdu = Remote::asduFromBytes(buffer, appLayerParameters, data);
+
+  if (!enabled.load()) {
+    return false;
+  }
+  Module::ScopedGilRelease const scoped("Server.send_asdu");
+
+  if (peer) {
+    // high priority queue of this connection; verified under
+    // connection_mutex, a closed or reused connection is skipped
+    return peer->isOpen() &&
+           sendToConnection(peer->getConnection(), peer->getId(), asdu, false);
+  }
+  // low priority queue of every master, buffered like an event
+  if (!canTransmitEvent()) {
+    return false;
+  }
+  CS104_Slave_enqueueASDU(slave, asdu);
+  return true;
+}
+
+CS101_SlavePlugin_Result Server::pluginAsduHandler(void *parameter,
+                                                   IMasterConnection connection,
+                                                   CS101_ASDU asdu) try {
+  // ~Server() must not join this thread, see Module::ScopedThreadOwner.
+  Module::ScopedThreadOwner const owner(parameter);
+  const auto instance = getInstance(parameter);
+  if (!instance || !instance->py_onReceiveAsdu.is_set()) {
+    return CS101_PLUGIN_RESULT_NOT_HANDLED;
+  }
+
+  std::shared_ptr<Remote::Peer> peer;
+  {
+    std::lock_guard<Module::GilAwareMutex> const lock(
+        instance->connection_mutex);
+    if (const auto it = instance->connectionMap.find(connection);
+        it != instance->connectionMap.end()) {
+      peer = it->second.peer;
+    }
+  }
+  if (!peer) {
+    // no OPENED event seen for this connection: handle as without callback
+    return CS101_PLUGIN_RESULT_NOT_HANDLED;
+  }
+
+  const auto data = Remote::asduBytes(asdu, instance->appLayerParameters);
+  bool claimed = false;
+  {
+    DEBUG_PRINT(Debug::Server, "CALLBACK on_receive_asdu");
+    Module::ScopedGilAcquire const scoped("Server.on_receive_asdu");
+    // a raising handler or an invalid return value claims nothing: the
+    // server handles the ASDU as without callback
+    claimed = instance->py_onReceiveAsdu.call(instance, peer, py::bytes(data))
+                  .value_or(false);
+  }
+  return claimed ? CS101_PLUGIN_RESULT_HANDLED
+                 : CS101_PLUGIN_RESULT_NOT_HANDLED;
+} catch (...) {
+  // lib60870 calls this from C code: nothing may leave it
+  reportContainedFailure("Server", "plugin_asdu_handler");
+  return CS101_PLUGIN_RESULT_NOT_HANDLED;
 }
 
 void Server::setOnSendRawCallback(py::object &callable) {
@@ -1567,8 +1677,7 @@ void Server::connectionEventHandler(void *parameter,
       auto it = instance->connectionMap.find(connection);
       if (it == instance->connectionMap.end()) {
         instance->connectionMap.emplace(
-            connection, PeerConnectionState{.id = ++instance->lastConnectionId,
-                                            .active = false});
+            connection, instance->newPeerState(connection, ipAddrStr, false));
         ++instance->openConnections;
       } else {
         // lib60870 reused the connection object for a new peer without a
@@ -1579,8 +1688,10 @@ void Server::connectionEventHandler(void *parameter,
           --instance->activeConnections;
         }
         closedId = it->second.id;
-        it->second = PeerConnectionState{.id = ++instance->lastConnectionId,
-                                         .active = false};
+        if (it->second.peer) {
+          it->second.peer->markClosed();
+        }
+        it->second = instance->newPeerState(connection, ipAddrStr, false);
       }
 
     } else if (event == CS104_CON_EVENT_CONNECTION_CLOSED) {
@@ -1591,6 +1702,9 @@ void Server::connectionEventHandler(void *parameter,
           --instance->activeConnections;
         }
         closedId = it->second.id;
+        if (it->second.peer) {
+          it->second.peer->markClosed();
+        }
         instance->connectionMap.erase(it);
         // guarded: a CLOSED event without a matching OPENED entry must not
         // wrap the unsigned counter. All mutation happens under
@@ -1605,8 +1719,7 @@ void Server::connectionEventHandler(void *parameter,
       if (auto it = instance->connectionMap.find(connection);
           it == instance->connectionMap.end()) {
         instance->connectionMap.emplace(
-            connection, PeerConnectionState{.id = ++instance->lastConnectionId,
-                                            .active = true});
+            connection, instance->newPeerState(connection, ipAddrStr, true));
         ++instance->activeConnections;
       } else {
         if (!it->second.active) {
@@ -1620,8 +1733,7 @@ void Server::connectionEventHandler(void *parameter,
       auto it = instance->connectionMap.find(connection);
       if (it == instance->connectionMap.end()) {
         instance->connectionMap.emplace(
-            connection, PeerConnectionState{.id = ++instance->lastConnectionId,
-                                            .active = false});
+            connection, instance->newPeerState(connection, ipAddrStr, false));
       } else {
         if (it->second.active) {
           --instance->activeConnections;

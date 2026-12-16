@@ -93,6 +93,21 @@ Example
                              "int: status of file, 0..31 (read-only)")
       .def("__repr__", &Object::FileInfo::toString);
 
+  py::class_<Remote::Peer, std::shared_ptr<Remote::Peer>>(
+      m, "Peer",
+      "This class represents one open connection of a client to a server. The "
+      "server creates it; it is passed to **Server.on_receive_asdu**, listed "
+      "in **Server.peers** and accepted by **Server.send_asdu**. After the "
+      "connection ended it stays readable, but nothing is sent through it "
+      "anymore.")
+      .def_property_readonly("ip", &Remote::Peer::getIp,
+                             "str: ip address of the client (read-only)")
+      .def_property_readonly("port", &Remote::Peer::getPort,
+                             "int: tcp port of the client (read-only)")
+      .def_property_readonly("is_open", &Remote::Peer::isOpen,
+                             "bool: the connection is still open (read-only)")
+      .def("__repr__", &Remote::Peer::toString);
+
   py::class_<Server, std::shared_ptr<Server>>(
       m, "Server",
       "This class represents a local server and provides access to meta "
@@ -480,6 +495,113 @@ Example
 >>> my_server.on_receive_raw(callable=sv_on_receive_raw)
 )def",
           "callable"_a)
+      .def(
+          "on_receive_asdu", &Server::setOnReceiveAsduCallback,
+          R"def(on_receive_asdu(self: c104.Server, callable: collections.abc.Callable[[c104.Server, c104.Peer, bytes], bool]) -> None
+
+set python callback that sees every received ASDU before the server handles it
+
+The callable gets the octets of the ASDU, from the type identification to the last information object, and the
+connection they arrived on. If it returns True it claims the ASDU: the server does nothing with it, sends no
+confirmation and no negative reply, calls no point callback and no **on_unexpected_message**. The answer, if any, is the
+caller's business (**Server.send_asdu**). If it returns False, raises or returns anything else, the server handles the
+ASDU as without callback.
+
+This covers every type identification, also those without information class (interrogation, clock synchronization,
+test command, file transfer, the private range). Two answers are given before the callable is asked: a test command
+C_TS_TA_1 to an unknown common address or with another cause than activation is answered negative. Frames without
+ASDU (S and U format) are not shown, see **on_receive_raw**. The sequence numbers are counted and acknowledged as
+for every I frame.
+
+Parameters
+----------
+callable: collections.abc.Callable[[c104.Server, c104.Peer, bytes], bool]
+    callback function reference
+
+Returns
+-------
+None
+
+Raises
+------
+ValueError
+    callable signature does not match exactly
+
+**Callable signature**
+
+Callable Parameters
+-------------------
+server: c104.Server
+    server instance
+peer: c104.Peer
+    connection the ASDU arrived on
+asdu: bytes
+    octets of the ASDU
+
+Callable Returns
+----------------
+bool
+    True claims the ASDU, False leaves it to the server
+
+The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+thread and raise a **RuntimeError** when called from within the callable.
+
+Example
+-------
+>>> def sv_on_receive_asdu(server: c104.Server, peer: c104.Peer, asdu: bytes) -> bool:
+>>>     if asdu[0] == c104.Type.C_IC_NA_1.value:
+>>>         # answer the interrogation with an ASDU of our own
+>>>         server.send_asdu(asdu=my_reply, peer=peer)
+>>>         return True
+>>>     return False
+>>>
+>>> my_server.on_receive_asdu(callable=sv_on_receive_asdu)
+)def",
+          "callable"_a)
+      .def(
+          "send_asdu",
+          [](Server &self, const py::bytes &asdu,
+             const std::shared_ptr<Remote::Peer> &peer) {
+            return self.sendAsdu(static_cast<std::string>(asdu), peer);
+          },
+          R"def(send_asdu(self: c104.Server, asdu: bytes, peer: c104.Peer | None = None) -> bool
+
+send the octets of an ASDU as they are
+
+Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+gateways. The server wraps the ASDU into an I frame and counts the sequence numbers.
+
+Parameters
+----------
+asdu: bytes
+    octets of the ASDU, from the type identification on
+peer: c104.Peer, optional
+    send to this connection only (high priority queue). Without peer the ASDU is queued for every master like a spontaneous message (low priority queue)
+
+Returns
+-------
+bool
+    True if the ASDU was queued; False if the server is not running, the peer is closed or not started, no master is connected or the queue is full
+
+Raises
+------
+ValueError
+    the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+Example
+-------
+>>> # single point information ON at IOA 11, common address 47, spontaneous
+>>> my_server.send_asdu(asdu=bytes.fromhex("01 01 03 00 2f 00 0b 00 00 01"))
+)def",
+          "asdu"_a, "peer"_a = nullptr)
+      .def_property_readonly(
+          "peers",
+          [](const Server &self) {
+            return py::tuple(py::cast(self.getPeers()));
+          },
+          "tuple[c104.Peer, ...]: the open connections of clients (read-only)")
       .def(
           "on_send_raw", &Server::setOnSendRawCallback,
           R"def(on_send_raw(self: c104.Server, callable: collections.abc.Callable[[c104.Server, bytes], None]) -> None

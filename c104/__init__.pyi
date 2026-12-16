@@ -2,7 +2,7 @@ from __future__ import annotations
 import collections.abc
 import datetime
 import typing
-__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'InfoCategory', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
+__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'InfoCategory', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Peer', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
 class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
@@ -910,6 +910,85 @@ class Connection:
         >>>     print("-->| {1} [{0}] | CON {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), connection.ip, connection.port))
         >>>
         >>> my_connection.on_receive_raw(callable=con_on_receive_raw)
+        """
+    def on_receive_asdu(self, callable: collections.abc.Callable[[Connection, bytes], bool]) -> None:
+        """
+        set python callback that sees every received ASDU before the connection handles it
+
+        The callable gets the octets of the ASDU, from the type identification to the last information object. If it returns
+        True it claims the ASDU: no point is updated, no point callback and no **on_unexpected_message** is called, and a
+        command that waits for this ASDU as its confirmation runs into its timeout. If it returns False, raises or returns
+        anything else, the connection handles the ASDU as without callback.
+
+        Frames without ASDU (S and U format) are not shown, see **on_receive_raw**.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Connection, bytes], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        connection: c104.Connection
+            connection instance
+        asdu: bytes
+            octets of the ASDU
+
+        Callable Returns
+        ----------------
+        bool
+            True claims the ASDU, False leaves it to the connection
+
+        The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+        of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+        thread and raise a **RuntimeError** when called from within the callable.
+
+        Example
+        -------
+        >>> def con_on_receive_asdu(connection: c104.Connection, asdu: bytes) -> bool:
+        >>>     print("-->| {0} | CON {1}:{2}".format(asdu.hex(), connection.ip, connection.port))
+        >>>     return False
+        >>>
+        >>> my_connection.on_receive_asdu(callable=con_on_receive_asdu)
+        """
+    def send_asdu(self, asdu: bytes) -> bool:
+        """
+        send the octets of an ASDU as they are
+
+        Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+        information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+        gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
+
+        Parameters
+        ----------
+        asdu: bytes
+            octets of the ASDU, from the type identification on
+
+        Returns
+        -------
+        bool
+            True if the ASDU was sent; False if the connection is not open or not started or the transmit window is full
+
+        Raises
+        ------
+        ValueError
+            the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+        Example
+        -------
+        >>> # station interrogation for common address 47
+        >>> my_connection.send_asdu(asdu=bytes.fromhex("64 01 06 00 2f 00 00 00 00 14"))
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Connection, bytes], None]) -> None:
         """
@@ -2527,6 +2606,27 @@ class PackedSingle:
     def value(self) -> int:
         """
         combined bits in integer representation
+        """
+class Peer:
+    """
+    This class represents one open connection of a client to a server. The server creates it; it is passed to **Server.on_receive_asdu**, listed in **Server.peers** and accepted by **Server.send_asdu**. After the connection ended it stays readable, but nothing is sent through it anymore.
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def ip(self) -> str:
+        """
+        ip address of the client (read-only)
+        """
+    @property
+    def is_open(self) -> bool:
+        """
+        the connection is still open (read-only)
+        """
+    @property
+    def port(self) -> int:
+        """
+        tcp port of the client (read-only)
         """
 class Point:
     """
@@ -4299,6 +4399,97 @@ class Server:
         >>>
         >>> my_server.on_reset_process(callable=sv_on_reset_process)
         """
+    def on_receive_asdu(self, callable: collections.abc.Callable[[Server, Peer, bytes], bool]) -> None:
+        """
+        set python callback that sees every received ASDU before the server handles it
+
+        The callable gets the octets of the ASDU, from the type identification to the last information object, and the
+        connection they arrived on. If it returns True it claims the ASDU: the server does nothing with it, sends no
+        confirmation and no negative reply, calls no point callback and no **on_unexpected_message**. The answer, if any, is the
+        caller's business (**Server.send_asdu**). If it returns False, raises or returns anything else, the server handles the
+        ASDU as without callback.
+
+        This covers every type identification, also those without information class (interrogation, clock synchronization,
+        test command, file transfer, the private range). Two answers are given before the callable is asked: a test command
+        C_TS_TA_1 to an unknown common address or with another cause than activation is answered negative. Frames without
+        ASDU (S and U format) are not shown, see **on_receive_raw**. The sequence numbers are counted and acknowledged as
+        for every I frame.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Peer, bytes], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        peer: c104.Peer
+            connection the ASDU arrived on
+        asdu: bytes
+            octets of the ASDU
+
+        Callable Returns
+        ----------------
+        bool
+            True claims the ASDU, False leaves it to the server
+
+        The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+        of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+        thread and raise a **RuntimeError** when called from within the callable.
+
+        Example
+        -------
+        >>> def sv_on_receive_asdu(server: c104.Server, peer: c104.Peer, asdu: bytes) -> bool:
+        >>>     if asdu[0] == c104.Type.C_IC_NA_1.value:
+        >>>         # answer the interrogation with an ASDU of our own
+        >>>         server.send_asdu(asdu=my_reply, peer=peer)
+        >>>         return True
+        >>>     return False
+        >>>
+        >>> my_server.on_receive_asdu(callable=sv_on_receive_asdu)
+        """
+    def send_asdu(self, asdu: bytes, peer: Peer | None = None) -> bool:
+        """
+        send the octets of an ASDU as they are
+
+        Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+        information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+        gateways. The server wraps the ASDU into an I frame and counts the sequence numbers.
+
+        Parameters
+        ----------
+        asdu: bytes
+            octets of the ASDU, from the type identification on
+        peer: c104.Peer, optional
+            send to this connection only (high priority queue). Without peer the ASDU is queued for every master like a spontaneous message (low priority queue)
+
+        Returns
+        -------
+        bool
+            True if the ASDU was queued; False if the server is not running, the peer is closed or not started, no master is connected or the queue is full
+
+        Raises
+        ------
+        ValueError
+            the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+        Example
+        -------
+        >>> # single point information ON at IOA 11, common address 47, spontaneous
+        >>> my_server.send_asdu(asdu=bytes.fromhex("01 01 03 00 2f 00 0b 00 00 01"))
+        """
     def on_send_raw(self, callable: collections.abc.Callable[[Server, bytes], None]) -> None:
         """
         set python callback that will be executed on outgoing messages
@@ -4512,6 +4703,11 @@ class Server:
     def active_connection_count(self) -> int:
         """
         get number of active (open and not muted) connections to clients
+        """
+    @property
+    def peers(self) -> tuple[Peer, ...]:
+        """
+        the open connections of clients (read-only)
         """
     @property
     def has_active_connections(self) -> bool:

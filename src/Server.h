@@ -40,6 +40,7 @@
 #include "object/DateTime.h"
 #include "object/FileInfo.h"
 #include "remote/Helper.h"
+#include "remote/Peer.h"
 #include "types.h"
 
 #include "module/Callback.h"
@@ -85,6 +86,8 @@ struct Selection {
 struct PeerConnectionState {
   std::uint64_t id;
   bool active;
+  /// @brief handle of this connection for python
+  std::shared_ptr<Remote::Peer> peer{};
 };
 
 /**
@@ -389,6 +392,29 @@ public:
    * @throws std::invalid_argument if callable signature does not match
    */
   void setOnReceiveRawCallback(py::object &callable);
+
+  /**
+   * @brief set python callback that sees every received ASDU before the
+   * server handles it and may claim it (V3 plan I5)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnReceiveAsduCallback(py::object &callable);
+
+  /**
+   * @brief send the octets of an ASDU without checking their content
+   * @param data octets from the type identification on
+   * @param peer one connection (high priority queue), or none: queued for
+   * every master like a spontaneous message
+   * @return if the ASDU was queued
+   * @throws std::invalid_argument if the length is not that of an ASDU
+   */
+  bool sendAsdu(const std::string &data,
+                const std::shared_ptr<Remote::Peer> &peer);
+
+  /**
+   * @brief the open connections of masters
+   */
+  std::vector<std::shared_ptr<Remote::Peer>> getPeers() const;
 
   /**
    * @brief Execute configured callback handlers on receiving raw messages.
@@ -1365,6 +1391,17 @@ private:
       "Server.on_receive_raw", "(server: c104.Server, data: bytes) -> None"};
 
   /// @brief python callback function pointer
+  Module::Callback<bool> py_onReceiveAsdu{
+      "Server.on_receive_asdu",
+      "(server: c104.Server, peer: c104.Peer, asdu: bytes) -> bool"};
+
+  /// @brief lib60870 plugin that feeds on_receive_asdu; lib60870 keeps the
+  /// pointer until the slave is destroyed, which may happen on a detached
+  /// thread after this object is gone (see ~Server): shared ownership
+  std::shared_ptr<sCS101_SlavePlugin> asduPlugin{
+      std::make_shared<sCS101_SlavePlugin>()};
+
+  /// @brief python callback function pointer
   Module::Callback<void> py_onSendRaw{
       "Server.on_send_raw", "(server: c104.Server, data: bytes) -> None"};
 
@@ -1549,6 +1586,26 @@ public:
 
   static void rawMessageHandler(void *parameter, IMasterConnection connection,
                                 uint_fast8_t *msg, int msgSize, bool sent);
+
+  /**
+   * @brief lib60870 slave plugin: called for every received ASDU before the
+   * built-in handling of lib60870 and before the handlers of this class
+   * @return HANDLED if on_receive_asdu claimed the ASDU
+   */
+  static CS101_SlavePlugin_Result
+  pluginAsduHandler(void *parameter, IMasterConnection connection,
+                    CS101_ASDU asdu);
+
+  /**
+   * @brief state of a connection that just opened, with its handle; call
+   * with connection_mutex held
+   */
+  PeerConnectionState newPeerState(IMasterConnection connection,
+                                   const char *address, bool active);
+
+  /// @brief mark every handle closed and forget the connections; call with
+  /// connection_mutex held
+  void clearConnections();
 
   // /**
   //  * @brief Callback for reacting on incoming clock sync command and sending

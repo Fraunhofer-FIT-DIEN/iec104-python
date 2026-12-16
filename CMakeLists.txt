@@ -206,6 +206,7 @@ set(c104_SOURCES
     src/object/DataPoint.h
     src/object/Station.h
     src/remote/Helper.h
+    src/remote/Peer.h
     src/remote/Helper.cpp
     src/remote/TransportSecurity.cpp
     src/remote/TransportSecurity.h

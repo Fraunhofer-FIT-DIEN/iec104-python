@@ -1906,6 +1906,23 @@ void Connection::connectionHandler(void *parameter, CS104_Connection connection,
   }
 }
 
+void Connection::setOnReceiveAsduCallback(py::object &callable) {
+  py_onReceiveAsdu.reset(callable);
+}
+
+bool Connection::sendAsdu(const std::string &data) {
+  Module::ScopedGilRelease const scoped("Connection.send_asdu");
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  sCS101_StaticASDU buffer;
+  // only the length is checked: the content is the caller's business
+  const auto asdu = asduFromBytes(
+      buffer, CS104_Connection_getAppLayerParameters(connection), data);
+  if (!isOpen()) {
+    return false;
+  }
+  return CS104_Connection_sendASDU(connection, asdu);
+}
+
 bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
   std::chrono::steady_clock::time_point begin;
   bool const debug = DEBUG_TEST(Debug::Connection);
@@ -1943,6 +1960,19 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
 
     const auto parameters =
         CS104_Connection_getAppLayerParameters(instance->connection);
+
+    // on_receive_asdu sees every ASDU first and may claim it (V3 plan I5)
+    if (instance->py_onReceiveAsdu.is_set()) {
+      const auto data = asduBytes(asdu, parameters);
+      DEBUG_PRINT_CONDITION(debug, Debug::Connection,
+                            "CALLBACK on_receive_asdu");
+      Module::ScopedGilAcquire const scoped("Connection.on_receive_asdu");
+      // a raising handler or an invalid return value claims nothing
+      if (instance->py_onReceiveAsdu.call(instance, py::bytes(data))
+              .value_or(false)) {
+        return true;
+      }
+    }
 
     // file transfer (types 120..127) has its own state machine (V3 plan F2);
     // the raw octet: a peer may send any value, an enum load would be UB

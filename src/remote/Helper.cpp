@@ -57,6 +57,43 @@ unsigned Remote::rawTypeId(CS101_ASDU asdu,
   return CS101_ASDU_getPayload(asdu)[-headerLength];
 }
 
+std::string Remote::asduBytes(CS101_ASDU asdu,
+                              CS101_AppLayerParameters parameters) {
+  const int headerLength = 2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  const int payloadSize = CS101_ASDU_getPayloadSize(asdu);
+  // the header precedes the payload in the same buffer, see rawTypeId
+  return {reinterpret_cast<const char *>(CS101_ASDU_getPayload(asdu)) -
+              headerLength,
+          static_cast<std::size_t>(headerLength +
+                                   (payloadSize > 0 ? payloadSize : 0))};
+}
+
+CS101_ASDU Remote::asduFromBytes(sCS101_StaticASDU &target,
+                                 CS101_AppLayerParameters parameters,
+                                 const std::string &data) {
+  const std::size_t headerLength =
+      2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  // IEC 60870-5-104: APDU of 253 octets, 4 of them control field
+  const std::size_t maxLength =
+      (parameters->maxSizeOfASDU > 0 && parameters->maxSizeOfASDU < 249)
+          ? static_cast<std::size_t>(parameters->maxSizeOfASDU)
+          : 249;
+  if (data.size() < headerLength || data.size() > maxLength) {
+    throw std::invalid_argument("An ASDU has " + std::to_string(headerLength) +
+                                " to " + std::to_string(maxLength) +
+                                " octets, got " + std::to_string(data.size()));
+  }
+  target.parameters = parameters;
+  target.asdu = target.encodedData;
+  target.asduHeaderLength = static_cast<int>(headerLength);
+  target.payload = target.encodedData + headerLength;
+  target.payloadSize = static_cast<int>(data.size() - headerLength);
+  std::memcpy(target.encodedData, data.data(), data.size());
+  // same layout as the private struct sCS101_ASDU, lib60870 casts alike
+  // (CS101_ASDU_initializeStatic)
+  return reinterpret_cast<CS101_ASDU>(&target);
+}
+
 IEC60870_5_TypeID Remote::typeIdOf(CS101_ASDU asdu,
                                    CS101_AppLayerParameters parameters) {
   const unsigned raw = rawTypeId(asdu, parameters);

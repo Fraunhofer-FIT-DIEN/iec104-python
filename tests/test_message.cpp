@@ -1848,3 +1848,78 @@ TEST_CASE("IncomingMessage flags and types outside IEC 60870-5-104",
           }),
       std::invalid_argument);
 }
+
+TEST_CASE("ASDU octets pass unchanged in both directions", "[remote::helper]") {
+  sCS101_AppLayerParameters params{.sizeOfTypeId = 1,
+                                   .sizeOfVSQ = 1,
+                                   .sizeOfCOT = 2,
+                                   .originatorAddress = 0,
+                                   .sizeOfCA = 2,
+                                   .sizeOfIOA = 3,
+                                   .maxSizeOfASDU = 249};
+  // type 200 (private range), one object, spontaneous, CA 1, four octets
+  const std::string octets{"\xC8\x01\x03\x00\x01\x00\xAA\xBB\xCC\xDD", 10};
+
+  sCS101_StaticASDU storage;
+  CS101_ASDU asdu = Remote::asduFromBytes(storage, &params, octets);
+  REQUIRE(asdu != nullptr);
+  REQUIRE(Remote::rawTypeId(asdu, &params) == 200);
+  REQUIRE(CS101_ASDU_getCA(asdu) == 1);
+  REQUIRE(CS101_ASDU_getCOT(asdu) == CS101_COT_SPONTANEOUS);
+  REQUIRE(CS101_ASDU_getPayloadSize(asdu) == 4);
+  REQUIRE(Remote::asduBytes(asdu, &params) == octets);
+
+  // a payload that is too short for its type is not refused here
+  const std::string truncated{"\x0D\x02\x03\x00\x01\x00\x0B\x00\x00", 9};
+  REQUIRE(CS101_ASDU_createFromBuffer(
+              &params,
+              reinterpret_cast<uint8_t *>(const_cast<char *>(truncated.data())),
+              static_cast<int>(truncated.size())) == nullptr);
+  asdu = Remote::asduFromBytes(storage, &params, truncated);
+  REQUIRE(Remote::asduBytes(asdu, &params) == truncated);
+
+  // header only, and the largest ASDU
+  REQUIRE(Remote::asduBytes(
+              Remote::asduFromBytes(storage, &params, octets.substr(0, 6)),
+              &params) == octets.substr(0, 6));
+  const std::string largest = octets.substr(0, 6) + std::string(243, '\x55');
+  REQUIRE(Remote::asduBytes(Remote::asduFromBytes(storage, &params, largest),
+                            &params) == largest);
+
+  REQUIRE_THROWS_AS(Remote::asduFromBytes(storage, &params, ""),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(
+      Remote::asduFromBytes(storage, &params, octets.substr(0, 5)),
+      std::invalid_argument);
+  REQUIRE_THROWS_AS(Remote::asduFromBytes(storage, &params, largest + "x"),
+                    std::invalid_argument);
+  // a smaller limit of the application layer applies
+  params.maxSizeOfASDU = 100;
+  REQUIRE_THROWS_AS(
+      Remote::asduFromBytes(storage, &params,
+                            octets.substr(0, 6) + std::string(95, '\x55')),
+      std::invalid_argument);
+  REQUIRE_NOTHROW(Remote::asduFromBytes(
+      storage, &params, octets.substr(0, 6) + std::string(94, '\x55')));
+}
+
+TEST_CASE("Peer splits the address of a connection", "[remote::peer]") {
+  Remote::Peer const v4(nullptr, 7, "192.168.1.5:2404");
+  REQUIRE(v4.getIp() == "192.168.1.5");
+  REQUIRE(v4.getPort() == 2404);
+  REQUIRE(v4.getId() == 7);
+  REQUIRE(v4.isOpen());
+  REQUIRE(v4.toString() ==
+          "<104.Peer ip=192.168.1.5, port=2404, is_open=True>");
+
+  Remote::Peer v6(nullptr, 8, "[::1]:50000");
+  REQUIRE(v6.getIp() == "::1");
+  REQUIRE(v6.getPort() == 50000);
+  v6.markClosed();
+  REQUIRE_FALSE(v6.isOpen());
+
+  REQUIRE(Remote::Peer(nullptr, 9, "localhost").getIp() == "localhost");
+  REQUIRE(Remote::Peer(nullptr, 9, "localhost").getPort() == 0);
+  REQUIRE(Remote::Peer(nullptr, 9, "10.0.0.1:x").getPort() == 0);
+  REQUIRE(Remote::Peer(nullptr, 9, "10.0.0.1:70000").getPort() == 0);
+}
