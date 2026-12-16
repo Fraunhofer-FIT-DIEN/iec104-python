@@ -951,7 +951,7 @@
     "station": "property:673f7afbc972ba16",
     "timer_ms": "property:e5de340596d08bd7",
     "timestamped": "property:60342b0bee15e70c",
-    "transmit": "callable:d6df8fa1817b54f0",
+    "transmit": "callable:9550cbb9d4b5c7dd",
     "transmit_on_freeze": "property:81e8b32ae993ec10",
     "type": "property:70f19ae7a98db8ed",
     "value": "property:114205d2f74959f1"

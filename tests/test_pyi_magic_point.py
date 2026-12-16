@@ -395,6 +395,45 @@ class MagicPointClientTest(unittest.TestCase):
         with self.lock:
             self.assertEqual(self.unexpected, [])
 
+    def test_transmit_keeps_the_checks_of_direction_and_cause(self):
+        """Ticket I4: the information set last is sent, with the checks of every point."""
+        C = c104.Cot
+        with self.assertRaisesRegex(ValueError, "without information"):
+            self.source.transmit(cause=C.SPONTANEOUS)
+        with self.assertRaisesRegex(ValueError, "without information"):
+            self.magic.transmit(cause=C.ACTIVATION)
+        # server: a monitoring type with a cause of the control direction
+        self.source.info = c104.ShortInfo(1.5)
+        with self.assertRaises(ValueError):
+            self.source.transmit(cause=C.ACTIVATION)
+        # the time tag of one transmission, the point keeps its form
+        self.assertTrue(self.source.transmit(cause=C.SPONTANEOUS, timestamp=True))
+        self.assertTrue(wait_for(lambda: self.magic.type == c104.Type.M_ME_TF_1))
+        self.assertEqual(self.source.type, c104.Type.M_ME_NC_1)
+        # a class with time tag only
+        self.source.info = c104.ProtectionEventInfo(c104.EventState.ON, c104.UInt16(1))
+        with self.assertRaises(ValueError):
+            self.source.transmit(cause=C.SPONTANEOUS, timestamp=False)
+        # server: a command is a reply only
+        self.source.info = c104.SingleCmd(True)
+        with self.assertRaises(ValueError):
+            self.source.transmit(cause=C.SPONTANEOUS)
+        # client: no monitoring type in control direction, not even without strict
+        self.magic.info = c104.SingleInfo(True)
+        for strict in (True, False):
+            with self.assertRaises(ValueError):
+                self.magic.transmit(cause=C.SPONTANEOUS, strict=strict)
+        with self.assertRaises(ValueError):
+            self.magic.transmit(cause=C.ACTIVATION)
+        # client: one command class after the other at one address
+        self.magic.info = c104.SingleCmd(True)
+        self.assertTrue(self.magic.transmit(cause=C.ACTIVATION))
+        self.assertEqual(self.source.type, c104.Type.C_SC_NA_1)
+        self.magic.info = c104.ShortCmd(2.5)
+        self.assertTrue(self.magic.transmit(cause=C.ACTIVATION, timestamp=True))
+        self.assertEqual(self.source.type, c104.Type.C_SE_TC_1)
+        self.assertEqual(self.source.value, 2.5)
+
     def test_regular_point_still_refuses_another_class(self):
         regular = self.cl_station.add_point(io_address=98, info=c104.SingleInfo(False))
         other = self.station.add_magic_point(io_address=98)

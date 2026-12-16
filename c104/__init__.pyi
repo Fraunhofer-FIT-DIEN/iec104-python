@@ -2849,6 +2849,8 @@ class Point:
             strict is True and the cause is not allowed for the type
         ValueError
             test is True for a client-sided point (a server refuses commands with the test bit)
+        ValueError
+            the point is a magic point without information
 
         Returns
         -------

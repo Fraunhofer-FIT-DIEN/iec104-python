@@ -905,6 +905,11 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
                          const uint_fast8_t originator,
                          const std::optional<bool> timestamp, const bool strict,
                          const bool test) {
+  if (!hasInfo()) {
+    throw std::invalid_argument(
+        "A magic point without information cannot be transmitted, assign "
+        "Point.info first");
+  }
   DEBUG_PRINT(Debug::Point,
               "transmit_ex] " + std::string(TypeID_toString(getType())) +
                   " at IOA " + std::to_string(informationObjectAddress));
