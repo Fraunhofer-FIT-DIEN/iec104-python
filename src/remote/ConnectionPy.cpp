@@ -869,6 +869,9 @@ Only the length is checked. Type identification, number of objects, cause of tra
 information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
 gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
 
+Called from a callback of this connection, the ASDU is sent after the callback returned and the return value only
+says that it is queued.
+
 Parameters
 ----------
 asdu: bytes
@@ -890,6 +893,50 @@ Example
 >>> my_connection.send_asdu(asdu=bytes.fromhex("64 01 06 00 2f 00 00 00 00 14"))
 )def",
           "asdu"_a)
+      .def(
+          "send_raw",
+          [](Remote::Connection &self, const py::bytes &frame) {
+            return self.sendRaw(static_cast<std::string>(frame));
+          },
+          R"def(send_raw(self: c104.Connection, frame: bytes) -> bool
+
+write octets to the socket of the connection as they are
+
+Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+shown by **on_send_raw**. The connection only has to be open, also before the data transfer is started. This is a
+tool for conformance and security tests.
+
+Warning
+-------
+The connection does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+server then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the
+connection never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+Called from a callback of this connection, the octets are written after the callback returned and the return value
+only says that they are queued.
+
+Parameters
+----------
+frame: bytes
+    octets to write, 1 to 65535
+
+Returns
+-------
+bool
+    True if all octets were written; False if the connection is not open
+
+Raises
+------
+ValueError
+    the frame is empty or longer than 65535 octets
+
+Example
+-------
+>>> # test frame activation (U format, TESTFR act)
+>>> my_connection.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"))
+)def",
+          "frame"_a)
       .def(
           "on_send_raw", &Remote::Connection::setOnSendRawCallback,
           R"def(on_send_raw(self: c104.Connection, callable: collections.abc.Callable[[c104.Connection, bytes], None]) -> None

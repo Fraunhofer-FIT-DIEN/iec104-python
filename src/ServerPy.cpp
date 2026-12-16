@@ -97,9 +97,9 @@ Example
       m, "Peer",
       "This class represents one open connection of a client to a server. The "
       "server creates it; it is passed to **Server.on_receive_asdu**, listed "
-      "in **Server.peers** and accepted by **Server.send_asdu**. After the "
-      "connection ended it stays readable, but nothing is sent through it "
-      "anymore.")
+      "in **Server.peers** and accepted by **Server.send_asdu** and "
+      "**Server.send_raw**. After the connection ended it stays readable, but "
+      "nothing is sent through it anymore.")
       .def_property_readonly("ip", &Remote::Peer::getIp,
                              "str: ip address of the client (read-only)")
       .def_property_readonly("port", &Remote::Peer::getPort,
@@ -596,6 +596,49 @@ Example
 >>> my_server.send_asdu(asdu=bytes.fromhex("01 01 03 00 2f 00 0b 00 00 01"))
 )def",
           "asdu"_a, "peer"_a = nullptr)
+      .def(
+          "send_raw",
+          [](Server &self, const py::bytes &frame,
+             const std::shared_ptr<Remote::Peer> &peer) {
+            return self.sendRaw(static_cast<std::string>(frame), peer);
+          },
+          R"def(send_raw(self: c104.Server, frame: bytes, peer: c104.Peer) -> bool
+
+write octets to the socket of one connection as they are
+
+Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+shown by **on_send_raw**. This is a tool for conformance and security tests.
+
+Warning
+-------
+The server does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+client then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the server
+never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+Parameters
+----------
+frame: bytes
+    octets to write, 1 to 65535
+peer: c104.Peer
+    the connection to write to
+
+Returns
+-------
+bool
+    True if all octets were written; False if the server is not running or the peer is closed
+
+Raises
+------
+ValueError
+    the frame is empty or longer than 65535 octets
+
+Example
+-------
+>>> # test frame activation (U format, TESTFR act)
+>>> my_server.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"), peer=my_server.peers[0])
+)def",
+          "frame"_a, py::arg("peer").none(false))
       .def_property_readonly(
           "peers",
           [](const Server &self) {

@@ -1910,9 +1910,24 @@ void Connection::setOnReceiveAsduCallback(py::object &callable) {
   py_onReceiveAsdu.reset(callable);
 }
 
+bool Connection::sendLater(std::function<void(Connection &)> work) {
+  const auto owner = getClient();
+  if (!owner) {
+    return false;
+  }
+  std::weak_ptr<Connection> weakSelf = shared_from_this();
+  owner->scheduleTask([weakSelf, work = std::move(work)]() {
+    if (const auto self = weakSelf.lock()) {
+      work(*self);
+    }
+  });
+  return true;
+}
+
 bool Connection::sendAsdu(const std::string &data) {
   Module::ScopedGilRelease const scoped("Connection.send_asdu");
-  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  const bool ownThread = isOwnThread();
+  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
   sCS101_StaticASDU buffer;
   // only the length is checked: the content is the caller's business
   const auto asdu = asduFromBytes(
@@ -1920,7 +1935,36 @@ bool Connection::sendAsdu(const std::string &data) {
   if (!isOpen()) {
     return false;
   }
+  if (ownThread) {
+    // called from a callback of this connection: see sendLater
+    lock.unlock();
+    return sendLater([data](Connection &self) { self.sendAsdu(data); });
+  }
   return CS104_Connection_sendASDU(connection, asdu);
+}
+
+bool Connection::sendRaw(const std::string &frame) {
+  if (frame.empty() || frame.size() > MAX_RAW_FRAME_SIZE) {
+    throw std::invalid_argument("A raw frame has 1 to " +
+                                std::to_string(MAX_RAW_FRAME_SIZE) +
+                                " octets, got " + std::to_string(frame.size()));
+  }
+  Module::ScopedGilRelease const scoped("Connection.send_raw");
+  if (isOwnThread()) {
+    // called from a callback of this connection: see sendLater
+    return isOpen() &&
+           sendLater([frame](Connection &self) { self.sendRaw(frame); });
+  }
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  if (!isOpen()) {
+    return false;
+  }
+  // lib60870 takes a mutable buffer and does not change it
+  std::string buffer(frame);
+  const auto size = static_cast<int>(buffer.size());
+  return CS104_Connection_sendMessage(
+             connection, reinterpret_cast<uint8_t *>(buffer.data()), size) ==
+         size;
 }
 
 bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {

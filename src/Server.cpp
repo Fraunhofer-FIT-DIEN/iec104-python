@@ -1090,6 +1090,40 @@ bool Server::sendAsdu(const std::string &data,
   return true;
 }
 
+bool Server::sendRaw(const std::string &frame,
+                     const std::shared_ptr<Remote::Peer> &peer) {
+  if (!peer) {
+    throw std::invalid_argument("A raw frame needs the peer to send it to");
+  }
+  if (frame.empty() || frame.size() > MAX_RAW_FRAME_SIZE) {
+    throw std::invalid_argument("A raw frame has 1 to " +
+                                std::to_string(MAX_RAW_FRAME_SIZE) +
+                                " octets, got " + std::to_string(frame.size()));
+  }
+  if (!enabled.load()) {
+    return false;
+  }
+  Module::ScopedGilRelease const scoped("Server.send_raw");
+  {
+    // the peer must still be the user of its connection object
+    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+    const auto it = connectionMap.find(peer->getConnection());
+    if (it == connectionMap.end() || it->second.id != peer->getId()) {
+      return false;
+    }
+  }
+  // Not under connection_mutex: lib60870 writes under the state lock of the
+  // connection and reports ACTIVATED / DEACTIVATED while it holds that lock,
+  // and the event handler takes connection_mutex. A closed connection is
+  // refused by lib60870 itself (it checks under the state lock).
+  // lib60870 takes a mutable buffer and does not change it
+  std::string buffer(frame);
+  const auto size = static_cast<int>(buffer.size());
+  return CS104_Slave_sendMessage(slave, peer->getConnection(),
+                                 reinterpret_cast<uint8_t *>(buffer.data()),
+                                 size) == size;
+}
+
 CS101_SlavePlugin_Result Server::pluginAsduHandler(void *parameter,
                                                    IMasterConnection connection,
                                                    CS101_ASDU asdu) try {

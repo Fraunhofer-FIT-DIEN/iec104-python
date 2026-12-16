@@ -970,6 +970,9 @@ class Connection:
         information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
         gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
 
+        Called from a callback of this connection, the ASDU is sent after the callback returned and the return value only
+        says that it is queued.
+
         Parameters
         ----------
         asdu: bytes
@@ -989,6 +992,44 @@ class Connection:
         -------
         >>> # station interrogation for common address 47
         >>> my_connection.send_asdu(asdu=bytes.fromhex("64 01 06 00 2f 00 00 00 00 14"))
+        """
+    def send_raw(self, frame: bytes) -> bool:
+        """
+        write octets to the socket of the connection as they are
+
+        Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+        the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+        shown by **on_send_raw**. The connection only has to be open, also before the data transfer is started. This is a
+        tool for conformance and security tests.
+
+        Warning
+        -------
+        The connection does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+        server then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the
+        connection never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+        Called from a callback of this connection, the octets are written after the callback returned and the return value
+        only says that they are queued.
+
+        Parameters
+        ----------
+        frame: bytes
+            octets to write, 1 to 65535
+
+        Returns
+        -------
+        bool
+            True if all octets were written; False if the connection is not open
+
+        Raises
+        ------
+        ValueError
+            the frame is empty or longer than 65535 octets
+
+        Example
+        -------
+        >>> # test frame activation (U format, TESTFR act)
+        >>> my_connection.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"))
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Connection, bytes], None]) -> None:
         """
@@ -2609,7 +2650,7 @@ class PackedSingle:
         """
 class Peer:
     """
-    This class represents one open connection of a client to a server. The server creates it; it is passed to **Server.on_receive_asdu**, listed in **Server.peers** and accepted by **Server.send_asdu**. After the connection ended it stays readable, but nothing is sent through it anymore.
+    This class represents one open connection of a client to a server. The server creates it; it is passed to **Server.on_receive_asdu**, listed in **Server.peers** and accepted by **Server.send_asdu** and **Server.send_raw**. After the connection ended it stays readable, but nothing is sent through it anymore.
     """
     def __repr__(self) -> str:
         ...
@@ -4489,6 +4530,42 @@ class Server:
         -------
         >>> # single point information ON at IOA 11, common address 47, spontaneous
         >>> my_server.send_asdu(asdu=bytes.fromhex("01 01 03 00 2f 00 0b 00 00 01"))
+        """
+    def send_raw(self, frame: bytes, peer: Peer) -> bool:
+        """
+        write octets to the socket of one connection as they are
+
+        Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+        the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+        shown by **on_send_raw**. This is a tool for conformance and security tests.
+
+        Warning
+        -------
+        The server does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+        client then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the server
+        never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+        Parameters
+        ----------
+        frame: bytes
+            octets to write, 1 to 65535
+        peer: c104.Peer
+            the connection to write to
+
+        Returns
+        -------
+        bool
+            True if all octets were written; False if the server is not running or the peer is closed
+
+        Raises
+        ------
+        ValueError
+            the frame is empty or longer than 65535 octets
+
+        Example
+        -------
+        >>> # test frame activation (U format, TESTFR act)
+        >>> my_server.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"), peer=my_server.peers[0])
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Server, bytes], None]) -> None:
         """

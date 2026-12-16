@@ -412,6 +412,19 @@ public:
                 const std::shared_ptr<Remote::Peer> &peer);
 
   /**
+   * @brief write the octets of a frame to the socket of one connection as
+   * they are (through TLS if the connection uses it), nothing is checked or
+   * counted
+   * @param frame octets of one or more APDUs
+   * @param peer the connection
+   * @return if all octets were written
+   * @throws std::invalid_argument if the frame is empty or too long or the
+   * peer is missing
+   */
+  bool sendRaw(const std::string &frame,
+               const std::shared_ptr<Remote::Peer> &peer);
+
+  /**
    * @brief the open connections of masters
    */
   std::vector<std::shared_ptr<Remote::Peer>> getPeers() const;

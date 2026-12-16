@@ -35,5 +35,7 @@
 // information object address range of IEC 60870-5-104 (3 octets)
 #define MAX_INFORMATION_OBJECT_ADDRESS 16777215
 #define UNDEFINED_INFORMATION_OBJECT_ADDRESS 16777216
+// upper bound of octets written by one send_raw call (an APDU has up to 255)
+#define MAX_RAW_FRAME_SIZE 65535
 
 #endif // C104_CONSTANTS_H

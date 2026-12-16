@@ -281,7 +281,8 @@
     "reinit_on_end_of_initialization": "property:286e6efe8d4504bb",
     "remove_station": "callable:0cb65a11407d22c8",
     "reset_process": "callable:bc9939034c0b5692",
-    "send_asdu": "callable:b44583e91168a108",
+    "send_asdu": "callable:57af5237ffd95242",
+    "send_raw": "callable:2af4dc919e983b48",
     "state": "property:1a44c9a7fae2bfe4",
     "stations": "property:f1b7538c814ae57a",
     "test": "callable:80e7b75c679bde5d",
@@ -915,7 +916,7 @@
     "value": "property:e3b0c44298fc1c14"
   },
   "Peer": {
-    "__doc__": "cbc264f296495e6c",
+    "__doc__": "cc19993a152e5612",
     "__eq__": "callable:909a9aa8b6734ed4",
     "__ge__": "callable:8642b84df31e73ac",
     "__gt__": "callable:827d97d55c7fb782",
@@ -1347,6 +1348,7 @@
     "require_command_time_tag": "property:3446d4a4e3c601f9",
     "send_activation_termination": "property:30ebcb07cb49c5dd",
     "send_asdu": "callable:08d66ab3ac8bdd48",
+    "send_raw": "callable:4fb748f871a67ab6",
     "setpoint_activation_termination": "property:bc3c270ad0167a74",
     "start": "callable:4bd2c6e94aae5946",
     "stations": "property:d5df3b3512737439",

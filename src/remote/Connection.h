@@ -527,6 +527,15 @@ public:
   bool sendAsdu(const std::string &data);
 
   /**
+   * @brief write the octets of a frame to the socket as they are (through
+   * TLS if the connection uses it), nothing is checked or counted
+   * @param frame octets of one or more APDUs
+   * @return if all octets were written (or queued, see sendLater)
+   * @throws std::invalid_argument if the frame is empty or too long
+   */
+  bool sendRaw(const std::string &frame);
+
+  /**
    * @brief Execute configured callback handlers on receiving raw messages.
    *
    * @param msg Pointer to the raw message data.
@@ -970,6 +979,14 @@ private:
    * lib60870 connection there would join the calling thread (SECURITY.md M2)
    */
   bool isOwnThread() const noexcept;
+
+  /**
+   * @brief run a send once the current callback returned: lib60870 holds the
+   * state lock of the connection while it calls the ASDU handler, a send from
+   * that thread would wait for it forever
+   * @return if the work was queued (the client still exists)
+   */
+  bool sendLater(std::function<void(Connection &)> work);
 
   /**
    * @brief run work on a detached neutral thread holding a strong reference
