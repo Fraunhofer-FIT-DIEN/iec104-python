@@ -1949,6 +1949,62 @@ class IncomingMessage:
     """
     This class represents incoming messages and provides access to structured properties interpreted from incoming messages
     """
+    def confirm(self, negative: bool = False) -> bool:
+        """
+        answer a command with its confirmation, sent to the sender of the command only
+
+        For a command whose **Point.on_receive** returned ``c104.ResponseState.NONE``: the server sent no confirmation, the
+        application sends it now or later, from any thread. The confirmation mirrors the command (type, addresses,
+        originator address, test flag, information) with cause ACTIVATION_CON, or DEACTIVATION_CON for a deactivation.
+
+        Parameters
+        ----------
+        negative: bool
+            confirm negatively (P/N bit): the command is refused
+
+        Returns
+        -------
+        bool
+            True if the confirmation was queued; False if the server is not running or the sender is no longer connected
+
+        Raises
+        ------
+        ValueError
+            the message was not received by a server, or its cause is neither ACTIVATION nor DEACTIVATION
+
+        Example
+        -------
+        >>> def on_command(point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage) -> c104.ResponseState:
+        >>>     pending.put(message)  # answered by a worker thread: message.confirm(), then message.terminate()
+        >>>     return c104.ResponseState.NONE
+        """
+    def terminate(self) -> bool:
+        """
+        end a command with its activation termination (ACT_TERM), sent to the sender of the command only
+
+        Sent by the application after a positive **confirm()** and after the return information, if the command procedure
+        of the type ends with a termination.
+
+        Returns
+        -------
+        bool
+            True if the termination was queued; False if the server is not running or the sender is no longer connected
+
+        Raises
+        ------
+        ValueError
+            the message was not received by a server, or its cause is not ACTIVATION
+
+        Example
+        -------
+        >>> if message.confirm():
+        >>>     message.terminate()
+        """
+    @property
+    def peer(self) -> Peer | None:
+        """
+        the connection a server received the message from, None on a client (read-only)
+        """
     def first(self) -> None:
         """
         reset message information element pointer to first position
@@ -2984,7 +3040,7 @@ class Point:
         cause: c104.Cot
             cause of the transmission
         originator: int, optional
-            set originator address other than 0 to specify a recipient in server context, not available in client context
+            server context: an originator address other than 0 selects the recipient; client context: an originator address other than 0 replaces that of the connection for this command
         timestamp: bool, optional
             send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
         strict: bool

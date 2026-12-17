@@ -577,6 +577,7 @@
     "__str__": "callable:4b7758c20338cd49",
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
     "common_address": "property:a74b2ac731b03b41",
+    "confirm": "callable:d4ad46aeef2f9112",
     "cot": "property:2b588096ba15ceb5",
     "first": "callable:e7ace60aa7d60946",
     "info": "property:0d649206f7e9478c",
@@ -589,8 +590,10 @@
     "number_of_object": "property:910b998a5397de04",
     "number_of_objects": "property:d7793a62557b28a4",
     "originator_address": "property:ab232fcc34b25ae1",
+    "peer": "property:7ec298c370d1a782",
     "raw": "property:7251c6caa32186ac",
     "raw_explain": "property:7222cf364f378e71",
+    "terminate": "callable:b3a45e9fc894510c",
     "type": "property:4605b3c6a88f936c"
   },
   "InfoCategory": {
@@ -972,7 +975,7 @@
     "station": "property:673f7afbc972ba16",
     "timer_ms": "property:e5de340596d08bd7",
     "timestamped": "property:60342b0bee15e70c",
-    "transmit": "callable:af3d5afb0af76894",
+    "transmit": "callable:fba7ca50715d02c3",
     "transmit_on_freeze": "property:81e8b32ae993ec10",
     "type": "property:70f19ae7a98db8ed",
     "value": "property:114205d2f74959f1"

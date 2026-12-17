@@ -287,7 +287,39 @@ std::shared_ptr<IncomingMessage> IncomingMessage::snapshot() const {
   if (!reset) {
     copy->seek(pos);
   }
+  copy->peer = peer;
+  copy->responder = responder;
   return copy;
+}
+
+void IncomingMessage::setSender(std::shared_ptr<Remote::Peer> sender,
+                                Responder respond) {
+  peer = std::move(sender);
+  responder = std::move(respond);
+}
+
+std::shared_ptr<Remote::Peer> IncomingMessage::getPeer() const { return peer; }
+
+bool IncomingMessage::confirm(const bool negative) const {
+  const auto cause = getCauseOfTransmission();
+  if (!responder ||
+      (cause != CS101_COT_ACTIVATION && cause != CS101_COT_DEACTIVATION)) {
+    throw std::invalid_argument(
+        "Only a message received by a server with cause ACTIVATION or "
+        "DEACTIVATION can be confirmed");
+  }
+  return responder(*this,
+                   cause == CS101_COT_ACTIVATION ? CS101_COT_ACTIVATION_CON
+                                                 : CS101_COT_DEACTIVATION_CON,
+                   negative);
+}
+
+bool IncomingMessage::terminate() const {
+  if (!responder || getCauseOfTransmission() != CS101_COT_ACTIVATION) {
+    throw std::invalid_argument("Only a message received by a server with "
+                                "cause ACTIVATION can be terminated");
+  }
+  return responder(*this, CS101_COT_ACTIVATION_TERMINATION, false);
 }
 
 void IncomingMessage::seek(const std::uint_fast8_t pos) {

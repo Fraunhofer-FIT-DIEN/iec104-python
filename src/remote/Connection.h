@@ -694,13 +694,16 @@ public:
    * @param point control point
    * @param cause reason for transmission
    * @param timestamp with or without time tag, std::nullopt follows the point
+   * @param originator originator address of this command, 0: that of the
+   * connection
    * @returns if operation was successful
    * @throws std::invalid_argument if point type is not supported for this
    * operation
    */
   bool transmit(std::shared_ptr<Object::DataPoint> point,
                 CS101_CauseOfTransmission cause,
-                std::optional<bool> timestamp = std::nullopt);
+                std::optional<bool> timestamp = std::nullopt,
+                std::uint_fast8_t originator = 0);
 
   /**
    * @brief add command id to awaiting command result map

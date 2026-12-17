@@ -120,6 +120,65 @@ void init_incoming_message(py::module_ &m) {
           "bool: test if the message is a point command and has "
           "the select flag set (read-only)",
           py::return_value_policy::copy)
+      .def_property_readonly(
+          "peer", &Remote::Message::IncomingMessage::getPeer,
+          "c104.Peer | None: the connection a server received the message "
+          "from, None on a client (read-only)")
+      .def(
+          "confirm", &Remote::Message::IncomingMessage::confirm,
+          R"def(confirm(self: c104.IncomingMessage, negative: bool = False) -> bool
+
+answer a command with its confirmation, sent to the sender of the command only
+
+For a command whose **Point.on_receive** returned ``c104.ResponseState.NONE``: the server sent no confirmation, the
+application sends it now or later, from any thread. The confirmation mirrors the command (type, addresses,
+originator address, test flag, information) with cause ACTIVATION_CON, or DEACTIVATION_CON for a deactivation.
+
+Parameters
+----------
+negative: bool
+    confirm negatively (P/N bit): the command is refused
+
+Returns
+-------
+bool
+    True if the confirmation was queued; False if the server is not running or the sender is no longer connected
+
+Raises
+------
+ValueError
+    the message was not received by a server, or its cause is neither ACTIVATION nor DEACTIVATION
+
+Example
+-------
+>>> def on_command(point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage) -> c104.ResponseState:
+>>>     pending.put(message)  # answered by a worker thread: message.confirm(), then message.terminate()
+>>>     return c104.ResponseState.NONE
+)def",
+          "negative"_a = false)
+      .def("terminate", &Remote::Message::IncomingMessage::terminate,
+           R"def(terminate(self: c104.IncomingMessage) -> bool
+
+end a command with its activation termination (ACT_TERM), sent to the sender of the command only
+
+Sent by the application after a positive **confirm()** and after the return information, if the command procedure
+of the type ends with a termination.
+
+Returns
+-------
+bool
+    True if the termination was queued; False if the server is not running or the sender is no longer connected
+
+Raises
+------
+ValueError
+    the message was not received by a server, or its cause is not ACTIVATION
+
+Example
+-------
+>>> if message.confirm():
+>>>     message.terminate()
+)def")
       .def("first", &Remote::Message::IncomingMessage::first,
            R"def(first(self: c104.IncomingMessage) -> None
 

@@ -1090,6 +1090,24 @@ bool Server::sendAsdu(const std::string &data,
   return true;
 }
 
+bool Server::replyTo(const Remote::Message::IncomingMessage &message,
+                     const CS101_CauseOfTransmission cause,
+                     const bool negative) {
+  const auto peer = message.getPeer();
+  if (!peer || !enabled.load()) {
+    return false;
+  }
+  Module::ScopedGilRelease const scoped("Server.reply_to");
+  CS101_ASDU cp = CS101_ASDU_clone(message.getAsdu(), nullptr);
+  CS101_ASDU_setCOT(cp, cause);
+  CS101_ASDU_setNegative(cp, negative);
+  // verified under connection_mutex: a closed or reused connection is skipped
+  const bool queued =
+      sendToConnection(peer->getConnection(), peer->getId(), cp, false);
+  CS101_ASDU_destroy(cp);
+  return queued;
+}
+
 bool Server::sendRaw(const std::string &frame,
                      const std::shared_ptr<Remote::Peer> &peer) {
   if (!peer) {
@@ -2554,6 +2572,26 @@ Server::getValidMessage(IMasterConnection connection, CS101_ASDU asdu) {
     auto message = Remote::Message::IncomingMessage::create(
         asdu, appLayerParameters,
         station ? station->getTimeSettings() : Object::StationTime{});
+    {
+      // the message knows its sender: the application may answer later
+      std::shared_ptr<Remote::Peer> peer;
+      {
+        std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+        if (const auto it = connectionMap.find(connection);
+            it != connectionMap.end()) {
+          peer = it->second.peer;
+        }
+      }
+      std::weak_ptr<Server> weakSelf = shared_from_this();
+      message->setSender(
+          std::move(peer),
+          [weakSelf](const Remote::Message::IncomingMessage &received,
+                     const CS101_CauseOfTransmission cause,
+                     const bool negative) {
+            const auto self = weakSelf.lock();
+            return self && self->replyTo(received, cause, negative);
+          });
+    }
 
     // test COT: exactly one reply, the negative mirror (101 7.2.3, DEC-18)
     if (!message->isValidCauseOfTransmission()) {

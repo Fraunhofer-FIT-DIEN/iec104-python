@@ -964,17 +964,14 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
   if (!connection) {
     throw std::invalid_argument("Client connection reference deleted");
   }
-  if (originator != 0) {
-    throw std::invalid_argument(
-        "Cannot use originator argument in client context. Set "
-        "originator_address at connection instance instead.");
-  }
   if (test) {
     // a server refuses commands with the test bit (V3 plan section 5)
     throw std::invalid_argument("The test bit is available for server-sided "
                                 "points only");
   }
-  return connection->transmit(shared_from_this(), cause, resolved);
+  // an originator other than 0 replaces that of the connection for this
+  // command (V3 plan I8)
+  return connection->transmit(shared_from_this(), cause, resolved, originator);
 }
 
 void DataPoint::detach() {

@@ -478,7 +478,7 @@ Parameters
 cause: c104.Cot
     cause of the transmission
 originator: int
-    set originator address other than 0 to specify a recipient in server context, not available in client context
+    server context: an originator address other than 0 selects the recipient; client context: an originator address other than 0 replaces that of the connection for this command
 timestamp: bool, optional
     send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
 strict: bool

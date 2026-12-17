@@ -425,6 +425,14 @@ public:
                const std::shared_ptr<Remote::Peer> &peer);
 
   /**
+   * @brief send a mirror of a received message with another cause to its
+   * sender only (confirmation or termination issued by the application)
+   * @return if the mirror was queued
+   */
+  bool replyTo(const Remote::Message::IncomingMessage &message,
+               CS101_CauseOfTransmission cause, bool negative);
+
+  /**
    * @brief the open connections of masters
    */
   std::vector<std::shared_ptr<Remote::Peer>> getPeers() const;

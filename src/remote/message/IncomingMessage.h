@@ -35,6 +35,8 @@
 #include "IMessageInterface.h"
 #include "module/GilAwareMutex.h"
 #include "object/DateTime.h"
+#include "remote/Peer.h"
+#include <functional>
 
 namespace Remote {
 
@@ -156,6 +158,40 @@ public:
 
   std::string toString() const;
 
+  /// @brief sends a mirror of the message with another cause to its sender
+  using Responder = std::function<bool(const IncomingMessage &,
+                                       CS101_CauseOfTransmission, bool)>;
+
+  /**
+   * @brief remember who sent the message and how to answer (V3 plan I8); set
+   * by the server before the message is shared
+   */
+  void setSender(std::shared_ptr<Remote::Peer> sender, Responder respond);
+
+  /**
+   * @brief the connection the message was received from
+   * @return peer, null on a client
+   */
+  std::shared_ptr<Remote::Peer> getPeer() const;
+
+  /**
+   * @brief answer a received command with its confirmation: ACT_CON for an
+   * activation, DEACT_CON for a deactivation
+   * @param negative P/N bit of the confirmation
+   * @return if the confirmation was queued for the sender
+   * @throws std::invalid_argument if the message was not received by a server
+   * or its cause is neither activation nor deactivation
+   */
+  bool confirm(bool negative) const;
+
+  /**
+   * @brief end a received activation with its termination (ACT_TERM)
+   * @return if the termination was queued for the sender
+   * @throws std::invalid_argument if the message was not received by a server
+   * or its cause is not activation
+   */
+  bool terminate() const;
+
 private:
   /**
    * @brief Create an IncomingMessage as facade pattern to access an incoming
@@ -178,6 +214,12 @@ private:
 
   /// @brief IEC60870-5-104 asdu struct
   CS101_ASDU asdu;
+
+  /// @brief the connection the message came from (server side only)
+  std::shared_ptr<Remote::Peer> peer{};
+
+  /// @brief how to answer the sender (server side only)
+  Responder responder{};
 
   /// @brief private copy of the application layer parameters, referenced by
   /// the cloned asdu (must not point into the owner)

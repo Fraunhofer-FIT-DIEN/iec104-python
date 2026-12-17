@@ -1656,7 +1656,8 @@ void Connection::setAwaitBitstringTermination(const bool value) {
 
 bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
                           const CS101_CauseOfTransmission cause,
-                          const std::optional<bool> timestamp) {
+                          const std::optional<bool> timestamp,
+                          const std::uint_fast8_t originator) {
   // parameter of measured values: loaded with an activation, completed by
   // the ACT_CON, which carries the value in operation (101 7.4.9, E2)
   if (point->getInfo()->getCategory() == Object::InfoCategory::PARAMETER) {
@@ -1666,6 +1667,7 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
     }
     auto message = Message::OutgoingMessage::create(point, false, timestamp);
     message->setCauseOfTransmission(cause);
+    message->setOriginatorAddress(originator);
     return command(std::move(message), true, COMMAND_AWAIT_CON);
   }
 
@@ -1679,6 +1681,7 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
   if (selectAndExecute) {
     auto message = Message::OutgoingMessage::create(point, true, timestamp);
     message->setCauseOfTransmission(cause);
+    message->setOriginatorAddress(originator);
     // Select success ?
     if (!command(std::move(message), true)) {
       return false;
@@ -1688,6 +1691,7 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
 
   auto message = Message::OutgoingMessage::create(point, false, timestamp);
   message->setCauseOfTransmission(cause);
+  message->setOriginatorAddress(originator);
 
   // wait for ACT_TERM after ACT_CON (DEC-11): select-and-execute as in v2,
   // direct commands only if configured; set-points and bitstrings optional
@@ -1803,9 +1807,24 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
   }
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-  bool const result = CS104_Connection_sendProcessCommandEx(
-      connection, message->getCauseOfTransmission(),
-      message->getCommonAddress(), message->getInformationObject());
+  bool result = false;
+  if (const auto originator = message->getOriginatorAddress();
+      originator != 0) {
+    // an originator address of its own for this command (V3 plan I8):
+    // lib60870 only knows the one of the connection
+    if (CS101_ASDU asdu = CS101_ASDU_create(
+            CS104_Connection_getAppLayerParameters(connection), false,
+            message->getCauseOfTransmission(), originator,
+            message->getCommonAddress(), false, false)) {
+      CS101_ASDU_addInformationObject(asdu, message->getInformationObject());
+      result = CS104_Connection_sendASDU(connection, asdu);
+      CS101_ASDU_destroy(asdu);
+    }
+  } else {
+    result = CS104_Connection_sendProcessCommandEx(
+        connection, message->getCauseOfTransmission(),
+        message->getCommonAddress(), message->getInformationObject());
+  }
   lock.unlock();
 
   DEBUG_PRINT(Debug::Connection, "command SEND " + std::to_string(result));
