@@ -485,6 +485,11 @@ bool Connection::mute() const {
 
   // no user data after STOPDT act (IEC 60870-5-104 5.3)
   transferStarted.store(false);
+  if (isOwnThread()) {
+    // lib60870 holds the state lock in a callback, see sendLater
+    return const_cast<Connection *>(this)->sendLater(
+        [](Connection &self) { self.mute(); });
+  }
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   CS104_Connection_sendStopDT(connection);
   return true;
@@ -500,6 +505,11 @@ bool Connection::unmute() const {
   DEBUG_PRINT(Debug::Connection,
               "unmute] Unmute connection to " + getConnectionString());
 
+  if (isOwnThread()) {
+    // lib60870 holds the state lock in a callback, see sendLater
+    return const_cast<Connection *>(this)->sendLater(
+        [](Connection &self) { self.unmute(); });
+  }
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   CS104_Connection_sendStartDT(connection);
   return true;
@@ -1390,6 +1400,13 @@ bool Connection::interrogation(std::uint_fast16_t commonAddress,
     throw std::invalid_argument("Invalid qualifier " +
                                 std::to_string(qualifier));
 
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "interrogation", wait_for_response, [=](Connection &self) {
+          self.interrogation(commonAddress, cause, qualifier, false);
+        });
+  }
+
   std::string const cmdId = std::to_string(commonAddress) + "-C_IC_NA_1-0";
   if (wait_for_response) {
     // with the global common address every station answers with its own
@@ -1432,6 +1449,14 @@ bool Connection::counterInterrogation(
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
   if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "counter_interrogation", wait_for_response, [=](Connection &self) {
+          self.counterInterrogation(commonAddress, cause, qualifier, freeze,
+                                    false);
+        });
+  }
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CI_NA_1-0";
   if (wait_for_response) {
@@ -1479,6 +1504,13 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
   if (!isStarted())
     return false;
 
+  if (isOwnThread()) {
+    return sendFromOwnThread("clock_sync", wait_for_response,
+                             [=](Connection &self) {
+                               self.clockSync(commonAddress, false, dateTime);
+                             });
+  }
+
   // encode before anything is prepared: an out-of-range time raises; the
   // station is resolved now, UTC for the global address or an unknown station
   const auto station = getStation(commonAddress);
@@ -1515,6 +1547,13 @@ bool Connection::resetProcess(const std::uint_fast16_t commonAddress,
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
   if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "reset_process", wait_for_response, [=](Connection &self) {
+          self.resetProcess(commonAddress, qualifier, false);
+        });
+  }
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_RP_NA_1-0";
   if (wait_for_response) {
@@ -1561,6 +1600,12 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
   if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread("test", wait_for_response, [=](Connection &self) {
+      self.test(commonAddress, with_time, false);
+    });
+  }
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_TS_TA_1-0";
   if (wait_for_response) {
@@ -1683,6 +1728,13 @@ bool Connection::setPeriodicTransmission(
   if (!isStarted())
     return false;
 
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "set_periodic_transmission", wait_for_response, [=](Connection &self) {
+          self.setPeriodicTransmission(point, enabled, false);
+        });
+  }
+
   std::string const cmdId =
       std::to_string(commonAddress) + "-P_AC_NA_1-" + std::to_string(ioa);
   if (wait_for_response) {
@@ -1737,6 +1789,12 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
   if (!isStarted())
     return false;
 
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "A command", wait_for_response,
+        [=](Connection &self) { self.command(message, false, state); });
+  }
+
   std::string const cmdId = std::to_string(message->getCommonAddress()) + "-" +
                             TypeID_toString(message->getType()) + "-" +
                             std::to_string(message->getIOA());
@@ -1768,6 +1826,12 @@ bool Connection::read(std::shared_ptr<Object::DataPoint> point,
   // no user data on a stopped connection (IEC 60870-5-104 5.3)
   if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread("read", wait_for_response, [=](Connection &self) {
+      self.read(point, false);
+    });
+  }
 
   auto _station = point->getStation();
   if (!_station) {
@@ -1922,6 +1986,19 @@ bool Connection::sendLater(std::function<void(Connection &)> work) {
     }
   });
   return true;
+}
+
+bool Connection::sendFromOwnThread(const char *name,
+                                   const bool wait_for_response,
+                                   std::function<void(Connection &)> work) {
+  if (wait_for_response) {
+    throw std::runtime_error(
+        std::string(name) +
+        " cannot wait for the response in a callback of the same connection: "
+        "the callback blocks the thread that receives it. Call it with "
+        "wait_for_response=False or from another thread");
+  }
+  return sendLater(std::move(work));
 }
 
 bool Connection::sendAsdu(const std::string &data) {

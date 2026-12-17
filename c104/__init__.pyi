@@ -736,7 +736,7 @@ class Connection:
         common_address: int
             station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
         date_time: c104.DateTime | datetime.datetime, optional
             time to send; the client's current OS time (taken when the command is sent) if None. A naive datetime is local time.
 
@@ -778,7 +778,7 @@ class Connection:
         freeze: c104.Frz
             counter behaviour
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -829,7 +829,7 @@ class Connection:
         qualifier: c104.Qoi
             qualifier of interrogation
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -1401,7 +1401,7 @@ class Connection:
         qualifier: c104.Qrp
             kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
         wait_for_response: bool
-            block call until command success or failure response (ACT_CON) received?
+            block call until command success or failure response (ACT_CON) received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -1425,7 +1425,7 @@ class Connection:
         with_time: bool
             deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -2715,6 +2715,8 @@ class Point:
         ------
         ValueError
             the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
 
         Example
         -------
@@ -2961,6 +2963,8 @@ class Point:
         ------
         ValueError
             parent station or connection reference is invalid or called from remote terminal unit (server) context
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
 
         Example
         -------
@@ -2998,6 +3002,8 @@ class Point:
             strict is True and the cause is not allowed for the type
         ValueError
             test is True for a client-sided point (a server refuses commands with the test bit)
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
         ValueError
             the point is a magic point without information
 

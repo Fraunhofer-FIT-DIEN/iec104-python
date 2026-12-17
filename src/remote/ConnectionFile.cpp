@@ -245,6 +245,12 @@ void Connection::handleFileAsdu(CS101_ASDU asdu) {
 }
 
 void Connection::beginFileTransfer() {
+  if (isOwnThread()) {
+    throw std::runtime_error(
+        "A file transfer cannot run in a callback of the same connection: the "
+        "callback blocks the thread that receives the answers. Call it from "
+        "another thread");
+  }
   std::lock_guard<std::mutex> const lock(file_inbox_mutex);
   fileInbox.clear();
   fileInboxOverflow = false;

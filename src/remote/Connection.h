@@ -989,6 +989,15 @@ private:
   bool sendLater(std::function<void(Connection &)> work);
 
   /**
+   * @brief a command issued from a callback of this connection: sent once
+   * the callback returned
+   * @throws std::runtime_error if the caller wants to wait for the response,
+   * which the blocked thread itself would have to receive
+   */
+  bool sendFromOwnThread(const char *name, bool wait_for_response,
+                         std::function<void(Connection &)> work);
+
+  /**
    * @brief run work on a detached neutral thread holding a strong reference
    * @param work the blocking part of connect/disconnect/detach
    * @throws std::system_error if the thread cannot be started
