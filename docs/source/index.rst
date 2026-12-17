@@ -46,6 +46,8 @@ Scada unit
 
         client.start()
 
+The :doc:`tutorials/index` explain step by step how to use c104, up to a gateway for a Modbus plant.
+
 Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples for more examples.
 
 .. toctree::
@@ -53,6 +55,7 @@ Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples fo
    :caption: Contents:
 
    install
+   tutorials/index
    changelog
    migrate_v3
    interoperability
