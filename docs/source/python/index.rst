@@ -19,6 +19,7 @@ c104 python module
    integratedtotals
    filetransfer
    incomingmessage
+   security
    enumset/index
    enum/index
    number/index
