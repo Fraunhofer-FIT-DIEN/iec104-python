@@ -20,7 +20,7 @@ COMMON_ADDRESS = 47
 def on_receive(
     point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage
 ) -> c104.ResponseState:
-    text = "<-- IOA {0} {1}: ".format(point.io_address, message.cot)
+    text = "<-- CA {0} IOA {1} {2}: ".format(message.common_address, point.io_address, message.cot)
     text += "{0:.2f}".format(point.value) if isinstance(point.value, float) else str(point.value)
     if point.quality.is_any():
         text += ", quality {0}".format(point.quality)

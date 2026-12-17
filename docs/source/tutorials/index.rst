@@ -1,8 +1,8 @@
 Tutorials
 =========
 
-The tutorials lead from the smallest pair of server and client to a gateway for a Modbus plant. Each one is built in
-steps: every step adds one thing, explains why, and shows what the program prints.
+The tutorials lead from the smallest pair of server and client to a gateway for a Modbus plant and a proxy between
+control station and outstations. Each one is built in steps: every step adds one thing, explains why, and shows what the program prints.
 
 .. list-table::
    :header-rows: 1
@@ -24,6 +24,15 @@ steps: every step adds one thing, explains why, and shows what the program print
    * - :doc:`modbus`
      - connect a Modbus plant to a control station: from one register to a gateway that survives failures and
        slow devices
+   * - :doc:`asyncio`
+     - use c104 in an asyncio program: calls that wait, callbacks into the event loop, commands answered by a
+       coroutine
+   * - :doc:`tls`
+     - protect a connection with TLS: certificates, validation, known partners only, versions and cipher suites,
+       and how to find out why a handshake fails
+   * - :doc:`proxy`
+     - a proxy between a control station and several outstations: pass ASDUs unchanged, filter them, mirror the
+       process image, check and forward commands
 
 How to run them
 ---------------
@@ -35,9 +44,10 @@ The scripts are in ``examples/tutorials`` of the repository and need only c104 (
    cd examples/tutorials
    python3 first_steps_1.py
 
-The first four tutorials run a server and a client in **one** script on ``127.0.0.1:2404``, so one terminal is
-enough. In a real system these are two programs on two machines; the code of the two sides is kept apart in every
-script. The Modbus tutorial uses three programs, as a real installation does.
+Most tutorials run a server and a client in **one** script on ``127.0.0.1:2404``, so one terminal is enough. In a
+real system these are two programs on two machines; the code of the two sides is kept apart in every script. The
+Modbus tutorial and the proxy tutorial use several programs, as a real installation does. The TLS tutorial needs
+test certificates, which ``bin/gen-certs.sh`` creates.
 
 Words used in the tutorials
 ---------------------------
@@ -79,6 +89,9 @@ Words used in the tutorials
    commands
    discovery
    modbus
+   asyncio
+   tls
+   proxy
 
 More examples by feature
 ------------------------
@@ -87,5 +100,4 @@ More examples by feature
 * integrated totals (counters): :doc:`../python/integratedtotals`
 * file transfer: :doc:`../python/filetransfer`
 * redundancy groups: :doc:`../python/server`
-* TLS: ``examples/tls_server.py`` and ``examples/tls_client.py``, :doc:`../python/transportsecurity`
-* conformance tests, security audits and proxies: :doc:`../python/security`
+* conformance tests and security audits (magic point, access to ASDUs, raw frames): :doc:`../python/security`

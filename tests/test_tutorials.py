@@ -125,6 +125,178 @@ class LoopbackTutorialTest(unittest.TestCase):
         self.assertEqual(output.count("INTERROGATED_BY_GROUP_2"), 1)
 
 
+    def test_asyncio(self):
+        output = run_main(load("asyncio_steps", PORT=25416))
+        self.assertLines(
+            output,
+            "CL  connected: ConnectionState.OPEN",
+            "CL  voltage read: 230.0 V",
+            "CL  fan on: confirmed after 1.",
+            "CL  the event loop kept running meanwhile: True",
+            "CL  <-- IOA 100 Cot.SPONTANEOUS: 229.0 V (handled in the event loop)",
+            "SV  breaker 311: Double.ON",
+            "CL  two breakers: confirmed [True, True] after 1.",
+            "CL  states: Double.ON, Double.ON",
+        )
+
+    def test_tls(self):
+        tls_steps = load("tls_steps", PORT=25417)
+        if not (tls_steps.CERTS / "client2.key").exists():
+            self.skipTest("TLS test certificates missing in {0}".format(tls_steps.CERTS))
+        output = run_main(tls_steps)
+        results = [line.split(": ", 1)[1] for line in output.splitlines() if ": connected" in line or ": NO " in line]
+        connected, refused = "connected, voltage 230.5 V", "NO CONNECTION"
+        self.assertEqual(results, [connected, refused, connected, refused, connected, refused, connected, refused])
+        self.assertLines(
+            output,
+            "CL  TLS event 31: Alarm: Certificate validation: Certificate Common Name (CN) does not match",
+            "SV  TLS event 13: Alarm: certificate validation: trusted individual certificate not available",
+            "SV  TLS event 2: Alarm: Unsecure communication",
+        )
+
+
+class ProxyTutorialTest(unittest.TestCase):
+    """every step runs as a user starts it, between two outstations and a 104 client, and is stopped like Ctrl+C"""
+
+    def run_step(self, step, port, control_station, single=False):
+        outstation = load("proxy_outstation")
+        self.outstations = {47: outstation.build(port + 1, 47), 48: outstation.build(port + 2, 48)}
+        for server in self.outstations.values():
+            server.start()
+        targets = {ca: ("127.0.0.1", port + ca - 46) for ca in self.outstations}
+        if single:
+            proxy = load("proxy_{0}".format(step), PORT=port, OUTSTATION=targets[47])
+        else:
+            proxy = load("proxy_{0}".format(step), PORT=port, OUTSTATIONS=targets)
+        errors = []
+        self.port = port
+
+        def act():
+            client = c104.Client(command_timeout_ms=5000)
+            connection = client.add_connection(ip="127.0.0.1", port=port, init=c104.Init.INTERROGATION)
+            client.start()
+            try:
+                self.assertTrue(wait_for(lambda: connection.state == c104.ConnectionState.OPEN, 15))
+                control_station(connection)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                client.stop()
+                _thread.interrupt_main()
+
+        helper = threading.Thread(target=act)
+        output = io.StringIO()
+        try:
+            helper.start()
+            with contextlib.redirect_stdout(output):
+                proxy.main()
+        finally:
+            try:
+                helper.join(60)
+            except KeyboardInterrupt:
+                helper.join(60)
+            for server in self.outstations.values():
+                server.stop()
+        if errors:
+            raise errors[0]
+        return output.getvalue()
+
+    def value(self, connection, common_address, io_address):
+        station = connection.get_station(common_address=common_address)
+        point = station.get_point(io_address=io_address) if station else None
+        return point.value if point is not None and not point.quality.is_any() else None
+
+    def assertImage(self, connection, expected):
+        for (common_address, io_address), value in expected.items():
+            self.assertTrue(
+                wait_for(lambda: self.value(connection, common_address, io_address) == value),
+                "CA {0} IOA {1}: {2}".format(
+                    common_address, io_address, self.value(connection, common_address, io_address)
+                ),
+            )
+
+    def process(self, common_address, io_address):
+        station = self.outstations[common_address].get_station(common_address=common_address)
+        return station.get_point(io_address=io_address)
+
+    def command(self, kind, io_address, value):
+        control_station = load("control_station", SERVER=("127.0.0.1", self.port))
+        return control_station.command(kind, io_address, value)
+
+    def test_step_1_everything_passes(self):
+        def control_station(connection):
+            self.assertImage(connection, {(47, 100): 230.0, (47, 103): 100.0, (47, 200): False})
+            self.process(47, 100).value = 233.5
+            self.assertImage(connection, {(47, 100): 233.5})
+            self.assertTrue(self.command("single", 300, "on"))
+            self.assertImage(connection, {(47, 200): True})
+            self.assertTrue(self.command("setpoint", 400, "60"))
+            self.assertImage(connection, {(47, 103): 60.0})
+            self.assertFalse(self.command("setpoint", 400, "150"))
+
+        output = self.run_step(1, 25440, control_station, single=True)
+        self.assertIn("--> Type.C_IC_NA_1 Cot.ACTIVATION, CA 65535", output)
+        self.assertIn("<-- Type.C_SE_NC_1 Cot.ACTIVATION_CON, negative, CA 47", output)
+
+    def test_step_2_routes_and_rule(self):
+        def control_station(connection):
+            self.assertImage(connection, {(47, 100): 230.0, (48, 100): 230.0, (48, 103): 100.0})
+            self.process(48, 100).value = 228.5
+            self.assertImage(connection, {(48, 100): 228.5, (47, 100): 230.0})
+            self.assertTrue(self.command("single", 300, "on"))
+            self.assertImage(connection, {(47, 200): True, (48, 200): False})
+            self.assertFalse(self.command("setpoint", 400, "60"))
+            self.assertEqual(self.process(47, 103).value, 100.0)
+
+        output = self.run_step(2, 25443, control_station)
+        self.assertIn("-X> Type.C_SE_NC_1 Cot.ACTIVATION, CA 47: refused by the proxy", output)
+
+    def mirrored_image(self, connection):
+        self.assertImage(
+            connection,
+            {(47, 100): 230.0, (47, 103): 100.0, (48, 100): 230.0, (48, 200): False, (1, 47): True, (1, 48): True},
+        )
+        # hidden by the proxy
+        self.assertIsNone(connection.get_station(common_address=48).get_point(io_address=103))
+        self.process(48, 100).value = 228.5
+        self.assertImage(connection, {(48, 100): 228.5})
+
+    def test_step_3_process_image(self):
+        def control_station(connection):
+            self.mirrored_image(connection)
+            self.outstations[47].stop()
+            voltage = connection.get_station(common_address=47).get_point(io_address=100)
+            outdated = c104.Quality.Invalid | c104.Quality.NonTopical
+            self.assertTrue(wait_for(lambda: voltage.quality == outdated, 15))
+            self.assertImage(connection, {(1, 47): False, (1, 48): True, (48, 100): 228.5})
+            self.outstations[47].start()
+            self.assertTrue(wait_for(lambda: not voltage.quality.is_any(), 15))
+            self.assertImage(connection, {(1, 47): True})
+
+        output = self.run_step(3, 25446, control_station)
+        self.assertIn("new: CA 47 IOA 103 Type.M_ME_NC_1", output)
+        self.assertNotIn("new: CA 48 IOA 103", output)
+        self.assertIn("outstation 47: LOST", output)
+
+    def test_step_4_commands(self):
+        def control_station(connection):
+            self.mirrored_image(connection)
+            self.assertTrue(self.command("single", 300, "on"))
+            self.assertImage(connection, {(47, 200): True})
+            self.assertTrue(self.command("setpoint", 400, "60"))
+            self.assertImage(connection, {(47, 103): 60.0})
+            # above the limit of the proxy: the outstation never sees it
+            self.assertFalse(self.command("setpoint", 400, "90"))
+            self.assertEqual(self.process(47, 103).value, 60.0)
+            # within the limit of the proxy, refused by the outstation
+            self.assertFalse(self.command("setpoint", 400, "-5"))
+
+        output = self.run_step(4, 25449, control_station)
+        self.assertIn("--> CA 47 IOA 300 = True: confirmed by the outstation", output)
+        self.assertIn("-X> CA 47 IOA 400 = 90.0: refused by the proxy", output)
+        self.assertIn("--> CA 47 IOA 400 = -5.0: REFUSED by the outstation", output)
+
+
 class ModbusGatewayTutorialTest(unittest.TestCase):
     """every step runs as a user starts it and is stopped like Ctrl+C; a 104 client plays the control station"""
 

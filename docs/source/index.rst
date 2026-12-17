@@ -46,7 +46,7 @@ Scada unit
 
         client.start()
 
-The :doc:`tutorials/index` explain step by step how to use c104, up to a gateway for a Modbus plant.
+The :doc:`tutorials/index` explain step by step how to use c104, up to a gateway for a Modbus plant, asyncio, TLS and a proxy.
 
 Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples for more examples.
 
