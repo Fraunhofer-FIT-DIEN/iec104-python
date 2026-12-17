@@ -70,6 +70,21 @@ requires = [
 ]
 build-backend = "setuptools.build_meta"
 
+[tool.cibuildwheel]
+# used by .github/workflows/publish-to-pypi.yml; CPython 3.9 to 3.15 including the free-threaded builds
+build = "cp3*"
+# not built: 32 bit, musl libc
+skip = ["*-musllinux_*"]
+archs = ["auto64"]
+# every wheel must load, show the expected API and run the tutorial scripts (server and client on 127.0.0.1)
+test-command = [
+    "python {project}/tests/test_module_surface.py",
+    "python -m unittest discover -s {project}/tests -p test_tutorials.py",
+]
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
 [tool.black]
 line-length = 120
 target-version = ['py39', 'py310', 'py311', 'py312', 'py313', 'py313t', 'py314', 'py315']
