@@ -1923,7 +1923,7 @@
     "__str__": "callable:4b7758c20338cd49",
     "_pybind11_conduit_v1_": "callable:e3b0c44298fc1c14",
     "add_allowed_remote_certificate": "callable:7b2400e50d7bb274",
-    "on_event": "callable:8a1d55a433bf1713",
+    "on_event": "callable:57b5ab3da64f8c8e",
     "set_ca_certificate": "callable:97fbe799a83e8f8a",
     "set_certificate": "callable:e0ff35ef12bf5b10",
     "set_ciphers": "callable:ca8120e443f1d7aa",

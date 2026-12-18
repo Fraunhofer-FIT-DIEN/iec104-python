@@ -152,7 +152,7 @@ public:
    * @return A vector of shared pointers to Connection objects representing
    * active connections.
    */
-  Remote::ConnectionVector getConnections();
+  Remote::ConnectionVector getConnections() const;
 
   /**
    * @brief Checks if a connection exists for the specified IP and port.
@@ -466,6 +466,18 @@ private:
   /// without the GIL and before connections_mutex, never from a callback.
   std::mutex lifecycle_mutex{};
 
+  /// @brief key of the marker a receive thread of one of the connections
+  /// sets while it runs a handler, see getReceiveThreadTag()
+  const char receiveThreadTag{0};
+
+  /// @brief whether the calling thread runs a callback of this client (its
+  /// run thread or the receive thread of one of its connections)
+  bool isCallbackThread() const;
+
+  /// @brief lock lifecycle_mutex; from a callback of this client only if it
+  /// is free, otherwise std::runtime_error (stop() may wait for that thread)
+  std::unique_lock<std::mutex> lockLifecycle(const char *name);
+
   /// @brief python callback function pointer
   Module::Callback<void> py_onNewStation{
       "Client.on_new_station", "(client: c104.Client, connection: "
@@ -497,6 +509,13 @@ public:
    * is still fully alive). Must not be called from a callback.
    */
   static void stopAllForShutdown();
+
+  /**
+   * @brief key for Module::ScopedThreadOwner: a receive thread of a connection
+   * marks itself with it while it runs a handler, so the client still
+   * recognizes the thread after a callback removed that connection
+   */
+  const void *getReceiveThreadTag() const noexcept { return &receiveThreadTag; }
 
 private:
   /// @brief stop and join the client thread, must not be called from it

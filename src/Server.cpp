@@ -340,7 +340,7 @@ void Server::addRedundancyGroup(
   }
 
   Module::ScopedGilRelease const scoped("Server.add_redundancy_group");
-  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  const auto lifecycle = lockLifecycle("Server.add_redundancy_group()");
   if (enabled.load()) {
     throw std::runtime_error(
         "Redundancy groups can only be added while the server is stopped");
@@ -396,7 +396,7 @@ std::uint_fast32_t Server::getQueuedMessageCount() const {
 
 std::vector<std::string> Server::getRedundancyGroups() const {
   Module::ScopedGilRelease const scoped("Server.redundancy_groups");
-  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  const auto lifecycle = lockLifecycle("Server.redundancy_groups");
   std::vector<std::string> names;
   for (const auto &group : redundancyGroups) {
     names.push_back(group.first);
@@ -408,7 +408,7 @@ void Server::start() {
   Module::ScopedGilRelease const scoped("Server.start");
   // a concurrent stop() must not interleave: it could leave a running slave
   // without run thread or join/delete the same std::thread twice
-  std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
+  const auto lifecycle = lockLifecycle("Server.start()");
 
   bool expected = false;
   if (!enabled.compare_exchange_strong(expected, true)) {
@@ -628,11 +628,31 @@ void Server::stopRunThread() {
   }
 }
 
+bool Server::isCallbackThread() const noexcept {
+  return Module::ScopedThreadOwner::isCurrentThreadOwnedBy(this) ||
+         Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey);
+}
+
+std::unique_lock<std::mutex> Server::lockLifecycle(const char *name) const {
+  if (!isCallbackThread()) {
+    return std::unique_lock<std::mutex>(lifecycle_mutex);
+  }
+  // a callback of this server: stop() on another thread holds the lifecycle
+  // lock while it waits for the thread this callback runs on
+  std::unique_lock<std::mutex> lock(lifecycle_mutex, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    throw std::runtime_error(
+        std::string(name) +
+        " cannot be used in a callback of this server while the server is "
+        "being started or stopped");
+  }
+  return lock;
+}
+
 void Server::stop() {
   // stop() joins the run thread and every lib60870 server thread: from a
   // callback on one of them it would wait for itself (SECURITY.md M2)
-  if (Module::ScopedThreadOwner::isCurrentThreadOwnedBy(this) ||
-      Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey)) {
+  if (isCallbackThread()) {
     throw std::runtime_error(
         "Server.stop() cannot be called from a callback of this server, it "
         "would wait for the thread the callback is running on; call it from "
@@ -995,7 +1015,8 @@ std::shared_ptr<ProtocolParameters> Server::getParameters() const {
       "while the server is running, call Server.stop() first",
       // writes hold the lifecycle mutex: isRunning() turns false at the
       // beginning of stop() while lib60870 threads still read the block
-      &lifecycle_mutex);
+      &lifecycle_mutex, std::function<bool()>{},
+      [this]() { return isCallbackThread(); });
 }
 
 void Server::setOnReceiveRawCallback(py::object &callable) {
@@ -1339,16 +1360,19 @@ void Server::handleResetProcess(IMasterConnection connection, CS101_ASDU asdu,
 
 void Server::closeConnection(IMasterConnection connection,
                              const std::uint64_t connectionId) {
-  // IMasterConnection_close only flags the connection, the CLOSED event
-  // follows on the connection's own thread: safe under connection_mutex
-  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
-  auto it = connectionMap.find(connection);
-  if (it == connectionMap.end() || it->second.id != connectionId) {
-    DEBUG_PRINT(Debug::Server, "close_connection] Connection already closed "
-                               "or reused, skip");
-    return;
+  {
+    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+    auto it = connectionMap.find(connection);
+    if (it == connectionMap.end() || it->second.id != connectionId) {
+      DEBUG_PRINT(Debug::Server, "close_connection] Connection already closed "
+                                 "or reused, skip");
+      return;
+    }
   }
   DEBUG_PRINT(Debug::Server, "close_connection] Close after reset process");
+  // not under connection_mutex: the close takes the state lock of the
+  // connection, and lib60870 reports ACTIVATED/DEACTIVATED with that lock
+  // held to a handler that takes connection_mutex (as in sendRaw)
   IMasterConnection_close(connection);
 }
 

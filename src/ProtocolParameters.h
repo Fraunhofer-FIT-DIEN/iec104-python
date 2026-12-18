@@ -85,12 +85,16 @@ public:
    * start/stop/connect; owned by `owner`
    * @param sendWindowLocked optional predicate: true once lib60870 sized its
    * send buffer from k, later k changes would be ignored silently
+   * @param ownerCallbackThread optional predicate: true if the calling thread
+   * runs a callback of the owner. Such a thread must not wait for writeMutex,
+   * the owner may hold it while it waits for that thread (stop)
    */
   ProtocolParameters(CS104_APCIParameters parameters,
                      std::shared_ptr<const void> owner,
                      std::function<bool()> ownerBusy, std::string busyMessage,
                      std::mutex *writeMutex = nullptr,
-                     std::function<bool()> sendWindowLocked = {});
+                     std::function<bool()> sendWindowLocked = {},
+                     std::function<bool()> ownerCallbackThread = {});
 
   ProtocolParameters(const ProtocolParameters &) = delete;
   ProtocolParameters &operator=(const ProtocolParameters &) = delete;
@@ -164,6 +168,9 @@ private:
 
   /// @brief true once changes of k are ignored by lib60870, may be empty
   std::function<bool()> sendWindowLocked;
+
+  /// @brief true on a thread that runs a callback of the owner, may be empty
+  std::function<bool()> ownerCallbackThread;
 
   /**
    * @brief run a validated write: releases the GIL, takes writeMutex, checks

@@ -26,6 +26,7 @@ than the repo root, e.g.:
 
 import datetime
 import os
+import socket
 import time
 import unittest
 from pathlib import Path
@@ -585,6 +586,70 @@ class FailedHandshakeTestCase(unittest.TestCase):
 
         self.assertGreaterEqual(states.count(c104.ConnectionState.CLOSED_AWAIT_RECONNECT), 2, states)
         self.assertNotIn(c104.ConnectionState.OPEN, states)
+
+
+class SilentPeerTestCase(unittest.TestCase):
+    """a peer that opens the connection and never starts the TLS handshake must not block the server
+
+    lib60870 runs the handshake on the thread that accepts connections and had no time limit for it: the next client
+    could not connect before the silent peer went away, and Server.stop() did not return. The fork ends a handshake
+    after 5 seconds.
+    """
+
+    PORT = 25408
+
+    def test_next_client_connects(self):
+        require_certs()
+        client_key = CERTS_DIR / "client1.key"
+        if not client_key.exists():
+            raise unittest.SkipTest("client1.key missing")
+
+        server_tls = c104.TransportSecurity(validate=True, only_known=False)
+        server_tls.set_certificate(cert=str(SERVER_CERT), key=str(SERVER_KEY))
+        server_tls.set_ca_certificate(cert=str(CA_CERT))
+        client_tls = c104.TransportSecurity(validate=True, only_known=False)
+        client_tls.set_certificate(cert=str(CLIENT_CERT), key=str(client_key))
+        client_tls.set_ca_certificate(cert=str(CA_CERT))
+
+        server = c104.Server(ip="127.0.0.1", port=self.PORT, transport_security=server_tls)
+        server.add_station(common_address=47)
+        client = c104.Client(transport_security=client_tls)
+        connection = client.add_connection(ip="127.0.0.1", port=self.PORT, init=c104.Init.NONE)
+
+        server.start()
+        silent = socket.create_connection(("127.0.0.1", self.PORT))
+        try:
+            time.sleep(0.3)
+            client.start()
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not connection.is_connected:
+                time.sleep(0.1)
+            # the silent peer is still there: the server gave up on it
+            self.assertTrue(connection.is_connected)
+        finally:
+            started = time.monotonic()
+            client.stop()
+            server.stop()
+            stop_duration = time.monotonic() - started
+            silent.close()
+        self.assertLess(stop_duration, 8)
+
+    def test_stop_with_silent_peer(self):
+        require_certs()
+        server_tls = c104.TransportSecurity(validate=True, only_known=False)
+        server_tls.set_certificate(cert=str(SERVER_CERT), key=str(SERVER_KEY))
+        server_tls.set_ca_certificate(cert=str(CA_CERT))
+        server = c104.Server(ip="127.0.0.1", port=self.PORT + 1, transport_security=server_tls)
+        server.add_station(common_address=47)
+        server.start()
+        silent = socket.create_connection(("127.0.0.1", self.PORT + 1))
+        try:
+            time.sleep(0.3)
+            started = time.monotonic()
+            server.stop()
+            self.assertLess(time.monotonic() - started, 8)
+        finally:
+            silent.close()
 
 
 if __name__ == "__main__":

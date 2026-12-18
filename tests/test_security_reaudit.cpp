@@ -845,6 +845,7 @@ def _sec37_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, code
   Remote::TransportSecurity::eventHandler(
       ts.get(), TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
       "before", nullptr);
+  REQUIRE(Remote::TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(py::cast<int>(main.attr("_sec37_events")) == 1);
 
   // what the atexit hook of the module does
@@ -859,6 +860,7 @@ def _sec37_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, code
   Remote::TransportSecurity::eventHandler(
       ts.get(), TLS_SEC_EVT_INFO, TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
       "after", nullptr);
+  REQUIRE(Remote::TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(py::cast<int>(main.attr("_sec37_events")) == 1);
 
   Module::resetShutdownForTesting();

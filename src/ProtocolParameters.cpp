@@ -54,15 +54,15 @@ void storeField(int &field, const int value) {
 
 } // namespace
 
-ProtocolParameters::ProtocolParameters(CS104_APCIParameters parameters,
-                                       std::shared_ptr<const void> owner,
-                                       std::function<bool()> ownerBusy,
-                                       std::string busyMessage,
-                                       std::mutex *writeMutex,
-                                       std::function<bool()> sendWindowLocked)
+ProtocolParameters::ProtocolParameters(
+    CS104_APCIParameters parameters, std::shared_ptr<const void> owner,
+    std::function<bool()> ownerBusy, std::string busyMessage,
+    std::mutex *writeMutex, std::function<bool()> sendWindowLocked,
+    std::function<bool()> ownerCallbackThread)
     : parameters(parameters), owner(std::move(owner)),
       ownerBusy(std::move(ownerBusy)), busyMessage(std::move(busyMessage)),
-      writeMutex(writeMutex), sendWindowLocked(std::move(sendWindowLocked)) {
+      writeMutex(writeMutex), sendWindowLocked(std::move(sendWindowLocked)),
+      ownerCallbackThread(std::move(ownerCallbackThread)) {
   if (!this->parameters) {
     throw std::invalid_argument("ProtocolParameters: parameter block is null");
   }
@@ -86,7 +86,17 @@ void ProtocolParameters::guardedWrite(
   Module::ScopedGilRelease const scoped("ProtocolParameters.write");
   std::unique_lock<std::mutex> lock;
   if (writeMutex) {
-    lock = std::unique_lock<std::mutex>(*writeMutex);
+    if (ownerCallbackThread && ownerCallbackThread()) {
+      // the owner may hold writeMutex while it waits for this thread
+      lock = std::unique_lock<std::mutex>(*writeMutex, std::try_to_lock);
+      if (!lock.owns_lock()) {
+        throw std::runtime_error(
+            std::string("Cannot modify protocol parameter ") + name +
+            " in a callback while its owner is being started or stopped");
+      }
+    } else {
+      lock = std::unique_lock<std::mutex>(*writeMutex);
+    }
   }
   assertWritable(name);
   write();

@@ -35,6 +35,7 @@
 #include "module/Callback.h"
 #include "tls_config.h"
 #include "types.h"
+#include <chrono>
 
 namespace Remote {
 /**
@@ -103,6 +104,17 @@ public:
    */
   static void eventHandler(void *parameter, TLSEventLevel eventLevel,
                            int eventCode, const char *msg, TLSConnection con);
+
+  /**
+   * @brief wait until every queued TLS event was delivered to its callback
+   *
+   * on_event callbacks run on a worker thread, not on the lib60870 thread
+   * that raised the event.
+   *
+   * @param timeout how long to wait
+   * @return true if no event is pending or running anymore
+   */
+  static bool flushEvents(std::chrono::milliseconds timeout);
 
   /**
    * @brief load x509 certificate from file with (optional encrypted) key from

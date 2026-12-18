@@ -36,7 +36,100 @@
 
 #include "module/Shutdown.h"
 
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
+
 using namespace Remote;
+
+namespace {
+
+/**
+ * @brief calls TransportSecurity.on_event on a thread of its own
+ *
+ * lib60870 raises TLS events inside the handshake (server: on the thread that
+ * accepts connections, with the lock of the open connections held; client:
+ * with the state lock of the connection held) and inside a write (state lock
+ * held). Python code that sends or closes from there would wait for a lock
+ * its own thread holds, and a slow handler would stall the handshake of every
+ * client. The events are queued and delivered from one worker thread, in the
+ * order they were raised.
+ */
+class EventDispatcher {
+public:
+  void post(std::function<void()> event) {
+    {
+      std::lock_guard<std::mutex> const lock(mutex);
+      if (queue.size() >= MAX_PENDING) {
+        // a handler that does not return must not grow the queue forever
+        ++dropped;
+        return;
+      }
+      queue.push_back(std::move(event));
+      if (!started) {
+        started = true;
+        std::thread([this]() { run(); }).detach();
+      }
+    }
+    wake.notify_one();
+  }
+
+  bool flush(const std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(mutex);
+    return idle.wait_for(lock, timeout,
+                         [this]() { return queue.empty() && !busy; });
+  }
+
+private:
+  static constexpr std::size_t MAX_PENDING = 1024;
+
+  void run() {
+    std::unique_lock<std::mutex> lock(mutex);
+    for (;;) {
+      wake.wait(lock, [this]() { return !queue.empty(); });
+      auto event = std::move(queue.front());
+      queue.pop_front();
+      busy = true;
+      lock.unlock();
+      try {
+        event();
+      } catch (...) {
+        // the callback wrapper reports python errors itself
+      }
+      // may drop the last reference of a TransportSecurity: not under the lock
+      event = nullptr;
+      lock.lock();
+      busy = false;
+      if (queue.empty()) {
+        idle.notify_all();
+      }
+    }
+  }
+
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::condition_variable idle;
+  std::deque<std::function<void()>> queue;
+  std::size_t dropped{0};
+  bool started{false};
+  bool busy{false};
+};
+
+EventDispatcher &eventDispatcher() {
+  // never destroyed: the worker thread is detached and outlives static
+  // destruction
+  static auto *const instance = new EventDispatcher();
+  return *instance;
+}
+
+} // namespace
+
+bool TransportSecurity::flushEvents(const std::chrono::milliseconds timeout) {
+  // the worker needs the GIL for the callback
+  Module::ScopedGilRelease const scoped("TransportSecurity.flushEvents");
+  return eventDispatcher().flush(timeout);
+}
 
 static void debug_handler(void *ctx, int level, const char *file, int line,
                           const char *str) {
@@ -126,13 +219,19 @@ void TransportSecurity::eventHandler(void *parameter, TLSEventLevel eventLevel,
   }
 
   if (instance->py_onEvent.is_set()) {
-    DEBUG_PRINT(Debug::Callback, "CALLBACK TransportSecurity.on_event");
-    Module::ScopedGilAcquire const scoped("TransportSecurity.on_event");
-    std::string const message(msg);
-    std::string const peer(peerAddr);
-    // a raising handler is reported via sys.unraisablehook and stays
-    // registered; the TLS decision itself is made by lib60870 and unaffected
-    instance->py_onEvent.call(instance, eventLevel, eventCode, message, peer);
+    // not on this thread: lib60870 holds a lock here, see EventDispatcher
+    eventDispatcher().post([instance, eventLevel, eventCode,
+                            message = std::string(msg),
+                            peer = std::string(peerAddr)]() {
+      if (Module::isShuttingDown() || !instance->py_onEvent.is_set()) {
+        return;
+      }
+      DEBUG_PRINT(Debug::Callback, "CALLBACK TransportSecurity.on_event");
+      Module::ScopedGilAcquire const scoped("TransportSecurity.on_event");
+      // a raising handler is reported via sys.unraisablehook and stays
+      // registered; the TLS decision itself is made by lib60870 and unaffected
+      instance->py_onEvent.call(instance, eventLevel, eventCode, message, peer);
+    });
   }
 }
 

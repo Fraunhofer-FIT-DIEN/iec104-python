@@ -371,6 +371,9 @@ TLS security events are reported for failed handshakes (e.g. certificate not tru
 mismatch, no shared cipher), insecure TLS versions, and session establishment, renegotiation and resumption.
 The callback only reports events, it cannot change the decision taken by the TLS layer. Unlike the other settings,
 the callback can also be set or changed after the configuration has been passed to a client or server.
+The callback runs on a thread of its own, shortly after the event, and events arrive in the order they were raised.
+The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send,
+disconnect or stop like any other code.
 
 Parameters
 ----------

@@ -257,6 +257,10 @@ public:
    */
   std::shared_ptr<Client> getClient() const;
 
+  /// @brief Client::getReceiveThreadTag() of the owning client, nullptr
+  /// without client
+  const void *getClientThreadTag() const;
+
   // Station accessors
 
   /**

@@ -188,6 +188,11 @@ std::shared_ptr<Connection> Connection::getInstance(void *key) {
   return {nullptr};
 }
 
+const void *Connection::getClientThreadTag() const {
+  const auto owner = getClient();
+  return owner ? owner->getReceiveThreadTag() : nullptr;
+}
+
 std::vector<std::shared_ptr<Connection>> Connection::getAllInstances() {
   std::vector<std::shared_ptr<Connection>> live;
   std::lock_guard<std::mutex> lock(instanceMapMutex);
@@ -267,7 +272,13 @@ void Connection::setOriginatorAddress(uint_fast8_t address) {
     // alParameters without a lock, so this remains a formal (benign, single
     // byte) race inside lib60870; the other parameters are no longer
     // rewritten.
-    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+    // not from a callback of this connection: lib60870 holds its state lock
+    // there, and a sender waits for that lock with connection_mutex held
+    std::unique_lock<Module::GilAwareMutex> lock(connection_mutex,
+                                                 std::defer_lock);
+    if (!isOwnThread()) {
+      lock.lock();
+    }
     CS104_Connection_setOriginatorAddress(connection,
                                           static_cast<uint8_t>(address));
   }
@@ -1900,6 +1911,10 @@ void Connection::rawMessageHandler(void *parameter, uint_fast8_t *msg,
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT(Debug::Connection, "Ignore raw message in shutdown");
       return;
@@ -1946,6 +1961,10 @@ void Connection::connectionHandler(void *parameter, CS104_Connection connection,
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT(Debug::Connection, "Ignore connection event " +
                                          ConnectionEvent_toString(event) +
@@ -2022,19 +2041,22 @@ bool Connection::sendFromOwnThread(const char *name,
 
 bool Connection::sendAsdu(const std::string &data) {
   Module::ScopedGilRelease const scoped("Connection.send_asdu");
-  const bool ownThread = isOwnThread();
-  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
   sCS101_StaticASDU buffer;
+  if (isOwnThread()) {
+    // called from a callback of this connection: see sendLater. Without
+    // connection_mutex: lib60870 holds its state lock here, and a sender on
+    // another thread waits for that lock with connection_mutex held
+    asduFromBytes(buffer, CS104_Connection_getAppLayerParameters(connection),
+                  data);
+    return isOpen() &&
+           sendLater([data](Connection &self) { self.sendAsdu(data); });
+  }
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   // only the length is checked: the content is the caller's business
   const auto asdu = asduFromBytes(
       buffer, CS104_Connection_getAppLayerParameters(connection), data);
   if (!isOpen()) {
     return false;
-  }
-  if (ownThread) {
-    // called from a callback of this connection: see sendLater
-    lock.unlock();
-    return sendLater([data](Connection &self) { self.sendAsdu(data); });
   }
   return CS104_Connection_sendASDU(connection, asdu);
 }
@@ -2082,6 +2104,10 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT_CONDITION(debug, Debug::Connection,
                             "asdu_handler] Drop message: Connection removed");

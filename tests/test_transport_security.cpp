@@ -334,12 +334,15 @@ TEST_CASE("eventHandler with live TLSConfiguration instance",
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "test event", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   "info", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_INCIDENT,
                                   TLS_EVENT_CODE_ALM_BAD_CERT, "incident",
                                   nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
 
   setDebug(Debug::None);
 }
@@ -444,6 +447,7 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INCIDENT,
                                   TLS_EVENT_CODE_ALM_CERT_NOT_TRUSTED,
                                   "certificate not trusted", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   py::list events = scope["events"];
   REQUIRE(events.size() == 1);
   py::tuple ev = events[0];
@@ -457,6 +461,7 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   nullptr, nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 2);
   REQUIRE(py::tuple(events[1])[3].cast<std::string>().empty());
 
@@ -466,9 +471,11 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "insecure", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "insecure", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 4);
 
   // signature mismatch is rejected
@@ -481,6 +488,7 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   "info", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 4);
   events.attr("clear")(); // drop the tls references held by the tuples
 }

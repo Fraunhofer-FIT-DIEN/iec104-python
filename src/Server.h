@@ -1397,6 +1397,14 @@ private:
   /// callback.
   mutable std::mutex lifecycle_mutex{};
 
+  /// @brief whether the calling thread runs a callback of this server (its
+  /// run thread or a lib60870 thread inside one of its handlers)
+  bool isCallbackThread() const noexcept;
+
+  /// @brief lock lifecycle_mutex; from a callback of this server only if it
+  /// is free, otherwise std::runtime_error (stop() may wait for that thread)
+  std::unique_lock<std::mutex> lockLifecycle(const char *name) const;
+
   /// @brief conditional variable to stop server thread without waiting for
   /// another loop
   mutable std::condition_variable_any runThread_wait{};
