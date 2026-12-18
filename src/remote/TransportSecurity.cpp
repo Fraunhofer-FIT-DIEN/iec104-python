@@ -94,8 +94,10 @@ private:
       lock.unlock();
       try {
         event();
-      } catch (...) {
-        // the callback wrapper reports python errors itself
+      } catch (const std::exception &) {
+        // the callback wrapper reports python errors itself. No catch-all:
+        // python ends a thread that asks for the GIL during finalization by a
+        // forced unwind, which must pass
       }
       // may drop the last reference of a TransportSecurity: not under the lock
       event = nullptr;
@@ -129,6 +131,13 @@ bool TransportSecurity::flushEvents(const std::chrono::milliseconds timeout) {
   // the worker needs the GIL for the callback
   Module::ScopedGilRelease const scoped("TransportSecurity.flushEvents");
   return eventDispatcher().flush(timeout);
+}
+
+void TransportSecurity::flushEventsForShutdown() {
+  // Module::beginShutdown() was called: queued events are dropped, only a
+  // handler that already runs is waited for, so that the worker thread does
+  // not ask for the GIL of an interpreter that is being finalized
+  flushEvents(std::chrono::seconds(5));
 }
 
 static void debug_handler(void *ctx, int level, const char *file, int line,

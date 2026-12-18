@@ -27,6 +27,13 @@ user data; the others are opened as well, stay stopped and are supervised with t
 The server must keep one process image for the connections of a group, for c104 servers
 ``c104.ServerMode.SINGLE_REDUNDANCY_GROUP`` or ``MULTIPLE_REDUNDANCY_GROUPS``.
 
+Calls from callbacks
+--------------------
+
+The callbacks of a client, its connections and its points run on the receive thread of the connection. What a
+callback may call, and what is sent only after it returned, is described in :ref:`c104.SecurityAudits` under "Sending from a
+callback". ``Client.stop()`` raises ``RuntimeError`` in every callback of the client.
+
 Command timeout
 ---------------
 

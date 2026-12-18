@@ -828,6 +828,10 @@ def _tls_owner_on_event(tls: c104.TransportSecurity, level: c104.TlsEventLevel, 
   // the listening socket is only released once the deferred teardown completed
   REQUIRE(waitUntil([&]() { return portIsFree(port); }, 8000, 100));
 
+  // on_event runs on a worker thread, in the order of the events: the
+  // established event is delivered after the handler that parked returned
+  REQUIRE(Remote::TransportSecurity::flushEvents(std::chrono::seconds(5)));
+
   // the handler really saw a TLS security event, not just a closed connection
   py::list const events = py::globals()["_tls_owner_events"];
   REQUIRE(py::len(events) > 0);

@@ -117,6 +117,14 @@ public:
   static bool flushEvents(std::chrono::milliseconds timeout);
 
   /**
+   * @brief part of the shutdown of the module: wait until the worker thread
+   * of the events is idle, so that it does not ask for the GIL while the
+   * interpreter is finalized. Call after Module::beginShutdown() and after
+   * clients and servers are stopped.
+   */
+  static void flushEventsForShutdown();
+
+  /**
    * @brief load x509 certificate from file with (optional encrypted) key from
    * file used to encrypt the connection
    *

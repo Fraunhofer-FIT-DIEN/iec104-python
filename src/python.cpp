@@ -91,6 +91,7 @@ PY_MODULE(m) {
     Module::beginShutdown();
     Client::stopAllForShutdown();
     Server::stopAllForShutdown();
+    Remote::TransportSecurity::flushEventsForShutdown();
   }));
 
   py::options options;

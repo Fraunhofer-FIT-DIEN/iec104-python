@@ -169,7 +169,7 @@ Breaking changes
 Fixes
 ^^^^^^
 
-- deadlocks between a callback and the locks of lib60870, found in a review of every lock (a test now runs every public call inside every callback, each in a process of its own):
+- deadlocks between a callback and the locks of lib60870, found in a review of every lock. ``tests/test_pyi_callback_reentrancy.py`` now runs every public method and property of **Server**, **Client**, **Connection**, **Station**, **Point**, **Peer**, **ProtocolParameters** and **TransportSecurity** inside every callback of the module, with a plain connection, with TLS and with redundancy groups, each in a process of its own:
 
   - **Connection.send_asdu** and the **Client.originator_address** setter in a callback of the same connection could block forever while another thread sent on that connection (seen in **Client.on_new_station** and **Client.on_station_initialized** during the initialization)
   - **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()** and **Client.start()** held the list of connections while they waited for a receive thread; a callback on that thread that asked the client for its connections blocked both
@@ -178,6 +178,9 @@ Fixes
   - **Server**: closing the connection after an accepted reset process command (C_RP_NA_1) could deadlock with a STARTDT or STOPDT of the same client that arrived at that moment; the server did not send, accept or stop anymore
   - **TransportSecurity.on_event** was called on the thread of the TLS handshake, on a server with the lock of all open connections held: a transmit in the callback blocked the server forever, and a slow callback delayed every other client. The callback now runs on a thread of its own, in the order of the events
   - a connection removed from its client inside one of its own callbacks could still run that callback when the interpreter ended, which aborted the process
+  - not changed, as in v2: two client connections whose callbacks send on, disconnect or remove **each other** at the same moment wait for each other forever; calls on another connection stay synchronous and return the real result. See "Sending from a callback" in the documentation
+  - **TransportSecurity.on_event**: an event that was still queued when the interpreter ended could abort the process; the shutdown of the module now waits for the thread of the events
+- lib60870 (fork): a server with TLS that was stopped and started again ended the process with a double free as soon as a client connected again; **Server.stop()** left the connections marked as used, with the freed TLS socket. Without TLS the count of open connections inside lib60870 went to -1 after a restart
 - lib60870 (fork): a TLS server no longer waits forever for a peer that opens the connection and never starts the handshake; until that peer went away no other client could connect and **Server.stop()** did not return. A handshake ends after 5 seconds
 - lib60870 (fork): a close directly after a connect was lost if the connection thread had not started yet (seen on Windows under load); the connection stayed open and **Connection.disconnect()**, **Client.remove_connection()** and **Client.stop()** never returned
 - lib60870 (fork): a server released the state lock of a connection twice when it handled STOPDT; on Linux the lock did not exclude a second thread afterwards

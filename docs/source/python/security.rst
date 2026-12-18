@@ -197,4 +197,11 @@ of a ``Connection`` (``Point.on_receive`` of a client-sided point, ``Connection.
   file transfers and the commands of ``Connection`` with ``wait_for_response=True``. The blocked thread itself would
   have to receive the response. Hand such a call to another thread, as the worker above does.
 
-Calls on another connection and every send of a server from its own callbacks are not affected.
+Calls on another connection and every send of a server from its own callbacks are not affected: they run at once and
+return the real result, as in v2.
+
+One combination can still block, as in v2: two client connections whose callbacks act on **each other** at the same
+moment. A callback of connection X that sends on, disconnects or removes connection Y waits for the lock of Y; if a
+callback of Y does the same with X at that moment, both wait forever. A callback that acts on another connection in
+one direction only (a proxy from A to B, a callback of a server that sends on a client connection) cannot run into
+this. Where both directions are needed, hand the call to another thread, as the worker above does.

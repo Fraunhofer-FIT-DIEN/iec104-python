@@ -652,5 +652,52 @@ class SilentPeerTestCase(unittest.TestCase):
             silent.close()
 
 
+class ServerRestartTestCase(unittest.TestCase):
+    """a TLS server is stopped and started again while a client keeps reconnecting
+
+    CS104_Slave_stop of lib60870 left the slots of its connections marked as used, with a pointer to the freed TLS
+    socket; after the restart the next connection ended the process with a double free. Fixed in the fork.
+    """
+
+    PORT = 25470
+
+    def test_restart_with_reconnecting_client(self):
+        require_certs()
+        client_key = CERTS_DIR / "client1.key"
+        if not client_key.exists():
+            raise unittest.SkipTest("client1.key missing")
+
+        server_tls = c104.TransportSecurity(validate=True, only_known=False)
+        server_tls.set_certificate(cert=str(SERVER_CERT), key=str(SERVER_KEY))
+        server_tls.set_ca_certificate(cert=str(CA_CERT))
+        client_tls = c104.TransportSecurity(validate=True, only_known=False)
+        client_tls.set_certificate(cert=str(CLIENT_CERT), key=str(client_key))
+        client_tls.set_ca_certificate(cert=str(CA_CERT))
+
+        server = c104.Server(ip="127.0.0.1", port=self.PORT, tick_rate_ms=100, transport_security=server_tls)
+        server.add_station(common_address=47)
+        client = c104.Client(tick_rate_ms=100, transport_security=client_tls)
+        connection = client.add_connection(ip="127.0.0.1", port=self.PORT, init=c104.Init.NONE)
+
+        def connected() -> bool:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not (connection.is_connected and server.open_connection_count == 1):
+                time.sleep(0.05)
+            return connection.is_connected and server.open_connection_count == 1
+
+        server.start()
+        client.start()
+        try:
+            for _ in range(3):
+                self.assertTrue(connected())
+                server.stop()
+                self.assertEqual(server.open_connection_count, 0)
+                server.start()
+            self.assertTrue(connected())
+        finally:
+            client.stop()
+            server.stop()
+
+
 if __name__ == "__main__":
     unittest.main()
