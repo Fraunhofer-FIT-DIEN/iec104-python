@@ -26,6 +26,7 @@ than the repo root, e.g.:
 
 import datetime
 import os
+import time
 import unittest
 from pathlib import Path
 
@@ -532,6 +533,58 @@ class TransportSecurityOnEventTestCase(unittest.TestCase):
         ts = c104.TransportSecurity()
         with self.assertRaises(TypeError):
             ts.on_event(callable=42)
+
+
+class FailedHandshakeTestCase(unittest.TestCase):
+    """a client whose TLS handshake fails must not stay in CLOSED_AWAIT_OPEN
+
+    lib60870 reports a failed handshake with CS104_CONNECTION_FAILED only since
+    the fork commit fa59bcf; without that event the client never tries again.
+    """
+
+    PORT = 25418
+
+    def test_client_retries_after_failed_handshake(self):
+        require_certs()
+        client_key = CERTS_DIR / "client1.key"
+        if not client_key.exists():
+            raise unittest.SkipTest("client1.key missing")
+
+        server_tls = c104.TransportSecurity(validate=True, only_known=False)
+        server_tls.set_certificate(cert=str(SERVER_CERT), key=str(SERVER_KEY))
+        server_tls.set_ca_certificate(cert=str(CA_CERT))
+
+        client_tls = c104.TransportSecurity(validate=True, only_known=False)
+        client_tls.set_certificate(cert=str(CLIENT_CERT), key=str(client_key))
+        client_tls.set_ca_certificate(cert=str(CA_CERT))
+        # no certificate of the server carries this name: every handshake fails
+        client_tls.set_hostname_verification(hostname="wrong.example")
+
+        states = []
+
+        def on_state(connection: c104.Connection, state: c104.ConnectionState) -> None:
+            states.append(state)
+
+        server = c104.Server(ip="127.0.0.1", port=self.PORT, transport_security=server_tls)
+        server.add_station(common_address=47)
+        client = c104.Client(transport_security=client_tls)
+        connection = client.add_connection(ip="127.0.0.1", port=self.PORT, init=c104.Init.NONE)
+        connection.on_state_change(callable=on_state)
+
+        server.start()
+        client.start()
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if states.count(c104.ConnectionState.CLOSED_AWAIT_RECONNECT) >= 2:
+                    break
+                time.sleep(0.1)
+        finally:
+            client.stop()
+            server.stop()
+
+        self.assertGreaterEqual(states.count(c104.ConnectionState.CLOSED_AWAIT_RECONNECT), 2, states)
+        self.assertNotIn(c104.ConnectionState.OPEN, states)
 
 
 if __name__ == "__main__":
