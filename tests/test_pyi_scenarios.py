@@ -358,7 +358,8 @@ class ScenarioBase:
         plant = self.plant
         self.assertEqual(plant.server.max_connections, 11)
         self.assertEqual(plant.connects, ["127.0.0.1"])
-        self.assertIn(c104.ConnectionState.OPEN, plant.states)
+        # the callback may run after the state itself is visible
+        self.assertTrue(wait_for(lambda: c104.ConnectionState.OPEN in plant.states), plant.states)
 
         # the unknown station was announced once, with the bound argument and the default of the extra one
         self.assertEqual(plant.new_stations, [(COMMON_ADDRESS, "bound", "default")])
@@ -565,8 +566,8 @@ class PlainScenarioTest(ScenarioBase, unittest.TestCase):
         plant = self.plant
         self.assertTrue(wait_for(lambda: plant.clock_syncs))
         ip, date_time = plant.clock_syncs[0]
-        # unlike on_connect this callback gets the address with the port of the client, as in v2
-        self.assertTrue(ip.startswith("127.0.0.1:"), ip)
+        # the address without the port of the client, like on_connect (v2: "ip:port")
+        self.assertEqual(ip, "127.0.0.1")
         self.assertIsInstance(date_time, c104.DateTime)
         self.assertLess(abs(date_time.value.timestamp() - time.time()), 30)
 

@@ -723,7 +723,7 @@ Callable Parameters
 server: c104.Server
     server instance
 ip: str
-    client connection request ip
+    ip address of the client, without port
 
 Callable Returns
 ----------------
@@ -775,7 +775,7 @@ Callable Parameters
 server: c104.Server
     server instance
 ip: str
-    client connection request ip
+    ip address of the client, without port
 date_time: c104.DateTime
     clients current clock time (time tag of the clock synchronization command, read-only)
 

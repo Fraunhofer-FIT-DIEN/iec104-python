@@ -3089,8 +3089,16 @@ bool Server::asduHandler(void *parameter, IMasterConnection connection,
         char ipAddrStr[60];
         IMasterConnection_getPeerAddress(connection, ipAddrStr, 60);
 
+        // "ip:port": the callback gets the ip only, like on_connect; the
+        // port of a client is chosen by its system for every connection
+        std::string ip(ipAddrStr);
+        if (const auto separator = ip.rfind(':');
+            separator != std::string::npos) {
+          ip.erase(separator);
+        }
+
         // execute python callback
-        const auto state = instance->onClockSync(std::string(ipAddrStr), time);
+        const auto state = instance->onClockSync(ip, time);
 
         DEBUG_PRINT_CONDITION(debug, Debug::Server,
                               "clock_sync_handler] TIME " + time.toString());

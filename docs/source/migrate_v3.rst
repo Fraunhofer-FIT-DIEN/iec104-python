@@ -49,6 +49,11 @@ and returns ``c104.ResponseState.SUCCESS``. Register a callback that sets (or de
 >>>
 >>> my_server.on_clock_sync(callable=sv_on_clock_sync)
 
+The ``ip`` argument of the callback is the address of the client without its port, as in **Server.on_connect**. v2
+passed ``"ip:port"``; code that cut the port off (``ip.split(":")[0]``) keeps working, code that compared the whole
+string must compare the address only. The port of a client changes with every connection; **Server.peers** lists
+``ip`` and ``port`` of the open connections.
+
 Time tags are sent as UTC as in v2. To use local time on the wire, set the timezone on the station of both sides; the
 instant of every time tag stays the same:
 
