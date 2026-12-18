@@ -42,8 +42,8 @@ echo ""
 echo "+----------------------------------------------------------+"
 echo "| PROFILER: VALGRIND                                       |"
 echo "+----------------------------------------------------------+"
-#valgrind --leak-check=full --leak-resolution=med --track-origins=yes --read-inline-info=yes --suppressions=valgrind-python.supp python3 -E -tt ./test.py
-valgrind --tool=memcheck --dsymutil=yes --leak-check=full --track-origins=yes --show-leak-kinds=all --leak-resolution=high --suppressions=./tests/valgrind-python.supp python3 -X showrefcount ./tests/test.py > valgrind.log 2>&1
+#valgrind --leak-check=full --leak-resolution=med --track-origins=yes --read-inline-info=yes --suppressions=valgrind-python.supp python3 -E -tt ./test_pyi_scenarios.py
+valgrind --tool=memcheck --dsymutil=yes --leak-check=full --track-origins=yes --show-leak-kinds=all --leak-resolution=high --suppressions=./tests/valgrind-python.supp python3 -X showrefcount ./tests/test_pyi_scenarios.py > valgrind.log 2>&1
 
 # clean-up
 rm ./c104/_c104*.so
@@ -78,7 +78,7 @@ echo "| PROFILER: GCC AddressSanitizer (ASan)                    |"
 echo "+----------------------------------------------------------+"
 
 export ASAN_OPTIONS=verify_asan_link_order=0
-LD_PRELOAD=$(gcc -print-file-name=libasan.so) python3 tests/test.py > asan.log 2>&1
+LD_PRELOAD=$(gcc -print-file-name=libasan.so) python3 tests/test_pyi_scenarios.py > asan.log 2>&1
 
 # clean-up
 rm ./c104/_c104*.so
