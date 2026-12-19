@@ -186,8 +186,10 @@ async def step_4(station: c104.Station, server: c104.Server) -> None:
     )
     seconds = time.monotonic() - started
     print("CL  two breakers: confirmed {0} after {1:.1f} s".format(results, seconds))
-    states = [str(station.get_point(io_address=state_address).value) for state_address in BREAKERS.values()]
-    print("CL  states: {0}".format(", ".join(states)))
+    # the new state is reported after the confirmation: wait for it
+    states = [station.get_point(io_address=state_address) for state_address in BREAKERS.values()]
+    await wait_for(lambda: all(state.value == c104.Double.ON for state in states))
+    print("CL  states: {0}".format(", ".join(str(state.value) for state in states)))
 
 
 # --- the program -------------------------------------------------------------------------------------------------

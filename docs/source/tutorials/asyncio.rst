@@ -135,6 +135,9 @@ The client sends two commands at the same time, each in its own thread:
 
 Both breakers took one second each, and both were done after one second: the coroutines ran side by side.
 
+The server confirms a command first and reports the new state after it. A client that reads the state right after
+the confirmation may still see the old one, so the script waits for the report.
+
 An exception in a coroutine started this way is stored in the returned future and shows up nowhere unless someone
 asks for it. ``log_failure`` does that:
 
