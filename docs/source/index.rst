@@ -1,54 +1,66 @@
-Welcome to iec104-python's documentation!
-================================================
+iec104-python
+=============
 
-Introduction
-------------
+**c104** is a Python module for the telecontrol protocol IEC 60870-5-104, the protocol between control stations and
+substations of power grids and other utilities. It can play both sides:
 
-This software provides an object-oriented high-level python module to simulate scada systems and remote terminal units communicating via 60870-5-104 protocol.
+* a **server**: a remote terminal unit (RTU, outstation) that offers measured values and states and takes commands,
+* a **client**: a control station (SCADA, master) that connects to such units.
 
-The python module c104 combines the use of lib60870-C with state structures and python callback handlers.
+It is made for simulation, testing and research: build the counterpart of a device under test, simulate many
+stations, connect a plant with another protocol through a gateway, or examine the security of a connection. The
+module wraps the C library lib60870-C and adds an object model of stations and points, callbacks and the procedures
+of the protocol.
 
-Examples
---------
+In five minutes
+---------------
 
-Remote terminal unit
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. code-block:: bash
 
-  .. code-block:: python
+   python3 -m pip install c104
 
-        import c104
+This script runs a server and a client in one process. The server offers one measured value, changes it and reports
+it; the client receives it.
 
-        # server and station preparation
-        server = c104.Server(ip="0.0.0.0", port=2404)
+.. literalinclude:: ../../examples/tutorials/first_steps_1.py
+   :start-after: PORT = 2404
 
-        # add local station and points
-        station = server.add_station(common_address=47)
-        measurement_point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
-        command_point = station.add_point(io_address=12, info=c104.StepCmd(c104.Step.LOWER), timestamped=True)
+.. code-block:: text
 
-        server.start()
+   $ python3 first_steps_1.py
+   connected, the client knows the voltage as 0.0 V
+   after the report the client knows it as 231.5 V
 
+What happens here, line by line, is the subject of :doc:`tutorials/first_steps`.
 
-Scada unit
-^^^^^^^^^^^^
+Where to go next
+----------------
 
-  .. code-block:: python
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
 
-        import c104
+   * - You want to
+     - Read
+   * - learn c104 step by step
+     - :doc:`tutorials/index`, with a path for each of the usual goals
+   * - find the class for a type like ``M_ME_NC_1``
+     - :ref:`c104.Types`
+   * - know which callbacks exist and what they do
+     - :ref:`c104.Callbacks`
+   * - look up a word of the protocol
+     - :doc:`glossary`
+   * - find out why something does not work
+     - :doc:`troubleshooting`
+   * - look up a class, a method or an enum
+     - :doc:`python/index`
+   * - update from version 2
+     - :doc:`migrate_v3`
+   * - know what of the standard is supported
+     - :doc:`interoperability`
 
-        client = c104.Client(tick_rate_ms=1000, command_timeout_ms=5000)
-
-        # add RTU with station and points
-        connection = client.add_connection(ip="127.0.0.1", port=2404, init=c104.Init.INTERROGATION)
-        station = connection.add_station(common_address=47)
-        measurement_point = station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
-        command_point = station.add_point(io_address=12, info=c104.StepCmd(c104.Step.LOWER), timestamped=True)
-
-        client.start()
-
-The :doc:`tutorials/index` explain step by step how to use c104, up to a gateway for a Modbus plant, asyncio, TLS and a proxy.
-
-Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples for more examples.
+More scripts are in the `examples <https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples>`_
+directory of the repository.
 
 .. toctree::
    :maxdepth: 1
@@ -56,8 +68,10 @@ Visit https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples fo
 
    install
    tutorials/index
-   changelog
-   migrate_v3
-   interoperability
+   troubleshooting
+   glossary
    python/index
+   interoperability
+   migrate_v3
+   changelog
    core/index

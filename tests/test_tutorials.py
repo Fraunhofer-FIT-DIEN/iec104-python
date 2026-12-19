@@ -137,6 +137,90 @@ class LoopbackTutorialTest(unittest.TestCase):
         # step 6: the late and the refused command did not reach the application
         self.assertEqual(output.count("SV  <-- IOA 20 "), 2)
 
+    def test_counters(self):
+        output = run_main(load("counters", PORT=25420 + 5))
+        self.assertLines(
+            output,
+            # step 1: a group, and a point that is left out of every interrogation
+            "CL  <-- IOA 200 Cot.INTERROGATED_BY_GROUP_1: Double.ON",
+            "CL  <-- IOA 101 Cot.INTERROGATED_BY_GROUP_3: 232.0",
+            "CL  <-- IOA 101 Cot.INTERROGATED_BY_STATION: 232.0",
+            # step 2 and 3: the running value, then the frozen reading
+            "CL  <-- IOA 300 Cot.REQUESTED_BY_GENERAL_COUNTER: counter 1500, sequence 0",
+            "SV  running value 1525, frozen value 1500",
+            "CL  <-- IOA 300 Cot.REQUESTED_BY_GENERAL_COUNTER: counter 1500, sequence 1",
+            "CL  <-- IOA 300 Cot.SPONTANEOUS: counter 1525, sequence 2",
+            # step 4
+            "CL  --> freeze: REFUSED",
+            "CL  --> freeze with reset: confirmed\nSV  running value 0, frozen value 1525",
+            "CL  <-- IOA 300 Cot.REQUESTED_BY_GENERAL_COUNTER: counter 1525, sequence 3",
+            # step 5
+            "CL  <-- IOA 301 Cot.REQUESTED_BY_GROUP_2_COUNTER: counter 0, sequence 1",
+        )
+        self.assertNotIn("IOA 201 Cot.INTERROGATED_BY_STATION", output)
+        self.assertNotIn("IOA 300 Cot.INTERROGATED", output)
+        self.assertEqual(output.count("Cot.REQUESTED_BY_GROUP_2_COUNTER"), 1)
+
+    def test_files(self):
+        output = run_main(load("files", PORT=25420 + 6))
+        self.assertLines(
+            output,
+            "CL  directory: 1000/1 (24 octets), 1002/3 (40 octets)",
+            "CL  2 sections: [b'relay=7SJ82\\n', b'ratio=400/1\\n']",
+            "SV  upload of file 1001/1 with 35 octets announced: accepted\nSV  file 1001/1 stored, 3 section(s)",
+            "CL  --> file 1001/1: stored",
+            "SV  upload of file 1003/3 with 10 octets announced: refused",
+            "CL  --> file 1003/3, 10 octets: REFUSED",
+            "CL  --> file 1003/1, 2000 octets: REFUSED",
+            "CL  --> delete 1002/3: confirmed",
+            "CL  <-- the server reports: 1000/1 (24 octets), 1001/1 (35 octets)",
+            "SV  download of file 1002/3: refused\nCL  FileTransferError: ",
+        )
+        # the file beyond max_file_size was refused without asking the application
+        self.assertEqual(output.count("announced"), 2)
+        self.assertTrue(output.rstrip().endswith("CL  directory: 1000/1 (24 octets), 1001/1 (35 octets)"))
+
+    def test_redundancy(self):
+        output = run_main(load("redundancy", PORT=25420 + 7, PORT_TWO_MASTERS=25420 + 8))
+        steps = output.split("--- step ")
+        self.assertEqual(len(steps), 6)
+        # step 1: one of two open connections is started and carries the report
+        self.assertLines(
+            steps[1],
+            "CL  127.0.0.1 ACTIVE, 127.0.0.2 standby",
+            "SV  open connections: 2, active: 1",
+            "CL  <-- via 127.0.0.1: Cot.SPONTANEOUS 231.0",
+        )
+        # step 2: after the switch the report takes the other way, and only that one
+        self.assertLines(
+            steps[2],
+            "CL  --> activate 127.0.0.2: done",
+            "CL  127.0.0.1 standby, 127.0.0.2 ACTIVE",
+            "CL  <-- via 127.0.0.2: Cot.SPONTANEOUS 232.0",
+            "CL  --> activate 127.0.0.1: done",
+        )
+        self.assertEqual(steps[2].count("Cot.SPONTANEOUS"), 1)
+        # step 3: the standby takes over and runs its interrogation
+        self.assertLines(
+            steps[3],
+            "CL  127.0.0.1 ACTIVE, 127.0.0.2 standby",
+            "CL  <-- via 127.0.0.2: Cot.INTERROGATED_BY_STATION 232.0",
+            "CL  127.0.0.1 closed, 127.0.0.2 ACTIVE",
+            "CL  <-- via 127.0.0.2: Cot.SPONTANEOUS 233.0",
+        )
+        # step 4: both reports were kept and arrive in their order, on whichever way opened first
+        self.assertLines(steps[4], "SV  report 234.0: taken", "SV  report 235.0: taken", "SV  waiting messages: 2")
+        kept = [line.split(": ", 1)[1] for line in steps[4].splitlines() if "Cot.SPONTANEOUS" in line]
+        self.assertEqual(kept, ["Cot.SPONTANEOUS 234.0", "Cot.SPONTANEOUS 235.0"])
+        # step 5: each control station gets the report once
+        self.assertLines(
+            steps[5],
+            "SV  groups ['control-centre', 'backup-centre'], active connections: 2",
+            "CL  <-- via 127.0.0.1: Cot.SPONTANEOUS 240.0",
+            "CL  <-- via 127.0.0.2: Cot.SPONTANEOUS 240.0",
+        )
+        self.assertEqual(steps[5].count("Cot.SPONTANEOUS 240.0"), 2)
+
     def test_commands(self):
         output = run_main(load("commands", PORT=25414))
         self.assertLines(

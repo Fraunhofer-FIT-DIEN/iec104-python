@@ -3,6 +3,56 @@
 ProtocolParameters
 ###################
 
+The protocol parameters are the supervision times and the flow control of a connection (APCI parameters of
+IEC 60870-5-104). The defaults are those of the standard and fit most installations; change them only if the other
+side demands other values. **Both sides must use the same values**; nothing in the protocol compares them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 9 25 12 54
+
+   * - Name
+     - Property
+     - Default
+     - Meaning
+   * - t0
+     - ``connection_timeout``
+     - 30 s
+     - how long a connect may take
+   * - t1
+     - ``message_timeout``
+     - 15 s
+     - how long a sent frame may stay without acknowledgement; after that the connection is closed
+   * - t2
+     - ``confirm_interval``
+     - 10 s
+     - after this time a receiver acknowledges what it received, even if it has nothing to send; must be smaller
+       than t1
+   * - t3
+     - ``keep_alive_interval``
+     - 20 s
+     - after this time without any frame a test frame is sent, to notice a dead connection
+   * - k
+     - ``send_window_size``
+     - 12
+     - a sender stops after k frames without acknowledgement and waits
+   * - w
+     - ``receive_window_size``
+     - 8
+     - a receiver acknowledges at the latest after w frames; at most two thirds of k
+
+What they mean in practice:
+
+* A connection whose cable is pulled is noticed after t3 + t1 at the latest: the test frame after t3 stays
+  unanswered for t1. With the defaults that is 35 seconds. Smaller values notice it sooner and cost more traffic.
+* A sender whose frames are not acknowledged stops after k frames; what it has to send meanwhile waits.
+  ``Connection.is_transmit_buffer_full`` of a client and ``Server.queued_message_count`` show that.
+
+>>> server = c104.Server()
+>>> server.protocol_parameters.keep_alive_interval = 10
+>>> connection = client.add_connection(ip="192.168.1.20")
+>>> connection.protocol_parameters.keep_alive_interval = 10
+
 .. autoclass:: c104.ProtocolParameters
    :members:
    :exclude-members: __init__,__new__

@@ -138,8 +138,8 @@ The client prints the type, the cause and the time tag of whatever arrives:
   There c104 sends the form without, whatever the point says, and refuses ``timestamp=True``.
 * The client needs no setting: a client point takes its information in both forms. ``recorded_at`` is ``None`` if
   the last message carried no time tag.
-* ``timestamped`` is an attribute of the single point. A point created from a type with time tag,
-  ``add_point(io_address=10, type=c104.Type.M_ME_TF_1)``, has it set.
+* ``timestamped`` is an attribute of the single point. An information created from a type with time tag,
+  ``c104.Information.from_type(c104.Type.M_ME_TF_1)``, sets it for its point (:ref:`c104.Types`).
 
 Step 3: where the time comes from
 ---------------------------------
@@ -378,4 +378,4 @@ The whole script
 
 The reference of the class is :ref:`c104.DateTime`.
 
-Next: :doc:`modbus`.
+Next: :doc:`files`.

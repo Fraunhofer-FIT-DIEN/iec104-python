@@ -1,8 +1,9 @@
 Tutorials
 =========
 
-The tutorials lead from the smallest pair of server and client to a gateway for a Modbus plant and a proxy between
-control station and outstations. Each one is built in steps: every step adds one thing, explains why, and shows what the program prints.
+The tutorials lead from the smallest pair of server and client to redundant connections, a gateway for a Modbus
+plant and a proxy between control station and outstations. Each one is built in steps: every step adds one thing,
+explains why, and shows what the program prints.
 
 .. list-table::
    :header-rows: 1
@@ -21,9 +22,17 @@ control station and outstations. Each one is built in steps: every step adds one
    * - :doc:`discovery`
      - ask instead of wait: interrogation, read, counters, groups; a client that learns stations and points by
        itself
+   * - :doc:`counters`
+     - ask for a part of the points with interrogation groups; read energy counters: freeze, reset, sequence
+       number, counter groups
    * - :doc:`timestamps`
      - time tags: Python ``datetime`` and ``c104.DateTime``, with or without time tag, the flags, time zone and
        summer time of a station, clock synchronization, commands that arrive too late
+   * - :doc:`files`
+     - file transfer: directory, download, upload with limits, delete, and what a failed transfer looks like
+   * - :doc:`redundancy`
+     - two connections to one outstation: switch over by hand, survive a failure, keep events while no connection
+       is there, several control stations
    * - :doc:`modbus`
      - connect a Modbus plant to a control station: from one register to a gateway that survives failures and
        slow devices
@@ -36,6 +45,33 @@ control station and outstations. Each one is built in steps: every step adds one
    * - :doc:`proxy`
      - a proxy between a control station and several outstations: pass ASDUs unchanged, filter them, mirror the
        process image, check and forward commands
+
+Where to start
+--------------
+
+Everybody starts with :doc:`first_steps`. After that the way depends on the goal:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Your goal
+     - Read in this order
+   * - simulate an outstation (server)
+     - :doc:`monitoring`, :doc:`commands`, :doc:`timestamps`; then what the device has: :doc:`counters`,
+       :doc:`files`, :doc:`redundancy`
+   * - build a control station (client)
+     - :doc:`discovery`, :doc:`commands`, :doc:`counters`, :doc:`timestamps`, :doc:`redundancy`
+   * - connect a plant with another protocol
+     - :doc:`monitoring`, :doc:`commands`, then :doc:`modbus`
+   * - use c104 inside an asyncio program
+     - :doc:`monitoring`, :doc:`commands`, then :doc:`asyncio`
+   * - test security or conformance
+     - :doc:`tls`, :doc:`proxy`, then :ref:`c104.SecurityAudits`
+
+Three pages are worth a bookmark from the first day: :ref:`c104.Types` (which class for which type),
+:ref:`c104.Callbacks` (every callback with its signature) and :doc:`../troubleshooting`. Words of the protocol are
+explained in the :doc:`../glossary`.
 
 How to run them
 ---------------
@@ -91,7 +127,10 @@ Words used in the tutorials
    monitoring
    commands
    discovery
+   counters
    timestamps
+   files
+   redundancy
    modbus
    asyncio
    tls
@@ -104,4 +143,5 @@ More examples by feature
 * integrated totals (counters): :doc:`../python/integratedtotals`
 * file transfer: :doc:`../python/filetransfer`
 * redundancy groups: :doc:`../python/server`
+* supervision times and flow control: :doc:`../python/protocolparameters`
 * conformance tests and security audits (magic point, access to ASDUs, raw frames): :doc:`../python/security`

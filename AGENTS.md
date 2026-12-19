@@ -8,6 +8,7 @@
 - **Package Name**: The pip package is `c104`, while the repo is `iec104-python`.
 - **Standards texts**: `docs/standards/` holds copyrighted IEC/DIN texts for local reference. Never commit it and never quote it at length.
 - **Interoperability list**: `docs/source/interoperability.rst` is generated; edit `tests/interoperability.py` and run `python tests/interoperability.py --write`.
+- **Type and callback overviews**: `docs/source/python/types.rst` and `callbacks.rst` are generated from the module; after a change of a type, a callback or its docstring edit `tests/doc_tables.py` and run `python tests/doc_tables.py --write`.
 
 ## Project Structure & Architecture
 The `c104` package wraps `lib60870-C` (+ mbedtls) via pybind11.
