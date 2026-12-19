@@ -80,10 +80,13 @@ build = "cp3*"
 # not built: 32 bit, musl libc
 skip = ["*-musllinux_*"]
 archs = ["auto64"]
-# every wheel must load, show the expected API and run the tutorial scripts (server and client on 127.0.0.1)
+# every wheel must load, show the expected API, run the tutorial scripts (server and client on 127.0.0.1)
+# and read and write YAML configuration files
+test-requires = ["PyYAML>=5.1"]
 test-command = [
     "python {project}/tests/test_module_surface.py",
     "python -m unittest discover -s {project}/tests -p test_tutorials.py",
+    "python -m unittest discover -s {project}/tests -p test_pyi_config.py",
 ]
 
 [tool.cibuildwheel.macos]
