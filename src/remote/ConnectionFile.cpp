@@ -66,6 +66,8 @@ constexpr std::uint8_t ERROR_CHECKSUM = 2;
 /// frames that may wait for the caller; far above one section of segments in
 /// flight, a peer flooding beyond it aborts the transfer
 constexpr std::size_t MAX_INBOX = 4096;
+// entries of a spontaneous directory collected before they are reported
+constexpr std::size_t MAX_DIRECTORY_ENTRIES = 4096;
 
 std::uint8_t checksum(const std::string &data) {
   std::uint8_t sum = 0;
@@ -204,7 +206,25 @@ void Connection::handleFileAsdu(CS101_ASDU asdu) {
   // a spontaneous directory is reported, no transfer is involved
   if (type == F_DR_TA_1 && cot == CS101_COT_SPONTANEOUS) {
     if (!station || !py_onFileDirectory.is_set()) {
+      clearSpontaneousDirectory();
       return;
+    }
+    // a directory may span several ASDUs (101 7.3.6.7: only runs of
+    // consecutive addresses share one); it is reported as a whole, when the
+    // entry with the LFD bit arrived
+    {
+      std::lock_guard<std::mutex> const lock(file_inbox_mutex);
+      auto &collected = spontaneousDirectory[ca];
+      for (auto &entry : frame.entries) {
+        collected.push_back(std::move(entry));
+      }
+      // a peer that never sets LFD must not grow the list without end: the
+      // entries collected so far are reported then
+      if (!frame.lastEntry && collected.size() < MAX_DIRECTORY_ENTRIES) {
+        return;
+      }
+      frame.entries = std::move(collected);
+      spontaneousDirectory.erase(ca);
     }
     if (auto c = getClient()) {
       auto token = c->acquireNotificationToken("on_file_directory");
@@ -242,6 +262,11 @@ void Connection::handleFileAsdu(CS101_ASDU asdu) {
     }
   }
   file_cv.notify_all();
+}
+
+void Connection::clearSpontaneousDirectory() {
+  std::lock_guard<std::mutex> const lock(file_inbox_mutex);
+  spontaneousDirectory.clear();
 }
 
 void Connection::beginFileTransfer() {

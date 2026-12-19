@@ -132,6 +132,20 @@ class FileTransferTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(self.directories) == 1, 3.0))
         self.assertEqual(self.directories[0][0].name_of_file, 1)
 
+    def test_spontaneous_directory_arrives_as_a_whole(self):
+        # addresses with gaps do not share an ASDU: three messages, one report
+        entries = [c104.FileInfo(100, 1, 10), c104.FileInfo(102, 1, 20), c104.FileInfo(103, 2, 30), c104.FileInfo(200, 1)]
+        self.sv_station.transmit_file_directory(entries)
+        self.assertTrue(wait_for(lambda: len(self.directories) == 1, 3.0))
+        time.sleep(0.3)
+        self.assertEqual(len(self.directories), 1)
+        self.assertEqual([(e.io_address, e.name_of_file, e.length) for e in self.directories[0]],
+                         [(100, 1, 10), (102, 1, 20), (103, 2, 30), (200, 1, 0)])
+        # the next directory starts anew
+        self.sv_station.transmit_file_directory([c104.FileInfo(300, 1), c104.FileInfo(310, 1)])
+        self.assertTrue(wait_for(lambda: len(self.directories) == 2, 3.0))
+        self.assertEqual([e.io_address for e in self.directories[1]], [300, 310])
+
     def test_connection_loss(self):
         self.slow = True
         result = []

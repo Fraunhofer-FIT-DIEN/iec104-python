@@ -153,15 +153,13 @@ Step 4: delete
    SV  delete of file 1002/3: done
    CL  --> delete 1002/3: confirmed
    CL  <-- the server reports: 1000/1 (24 octets), 1001/1 (35 octets)
-   CL  directory: 1000/1 (24 octets), 1001/1 (35 octets)
 
 ``Station.transmit_file_directory`` sends a directory without being asked, to all clients. An outstation also uses
 it when a new file appears, for example a disturbance record.
 
-On the client, take ``Connection.on_file_directory`` as a **signal**, not as the directory: a long directory, or
-one whose addresses are not consecutive, arrives in several messages and the callback is called for each. The
-script therefore only sets an event, and the main thread reads the whole directory. Reading in the callback itself
-is not possible: it would wait for an answer on the thread that receives it (:ref:`c104.Callbacks`).
+``Connection.on_file_directory`` gets the whole directory, also one that the server had to send in several
+messages. To fetch a file right away, hand the work to another thread: ``read_file`` in the callback itself would
+wait for an answer on the thread that receives it (:ref:`c104.Callbacks`).
 
 Step 5: a failed transfer
 -------------------------

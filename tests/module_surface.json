@@ -265,7 +265,7 @@
     "local_port": "property:1d621561cb52cc5d",
     "max_file_size": "property:8888432475db6343",
     "mute": "callable:efb3b754da367a52",
-    "on_file_directory": "callable:03074adf3fc1ac97",
+    "on_file_directory": "callable:e83a667d917046f4",
     "on_receive_asdu": "callable:86102bbcef086b90",
     "on_receive_raw": "callable:8fb02c827747d552",
     "on_send_raw": "callable:e5521ded80d4a5e9",

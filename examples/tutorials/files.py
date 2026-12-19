@@ -117,9 +117,8 @@ def build_server() -> c104.Server:
 def on_directory_changed(
     connection: c104.Connection, station: c104.Station, entries: tuple[c104.FileInfo, ...]
 ) -> None:
-    """client: the server reports files by itself; a long directory arrives in several calls"""
+    """client: the server sent its directory by itself"""
     print("CL  <-- the server reports: {0}".format(names(entries)))
-    # a callback must not wait for an answer on its own connection: the main thread reads the directory
     directory_changed.set()
 
 
@@ -166,7 +165,6 @@ def step_4_delete(connection: c104.Connection) -> None:
     deleted = connection.delete_file(common_address=47, io_address=1002, name_of_file=EVENTS)
     print("CL  --> delete 1002/3: {0}".format("confirmed" if deleted else "REFUSED"))
     wait_for(directory_changed.is_set)
-    print("CL  directory: {0}".format(names(connection.read_directory(common_address=47))))
 
 
 def step_5_failure(connection: c104.Connection) -> None:

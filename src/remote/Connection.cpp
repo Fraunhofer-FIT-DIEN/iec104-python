@@ -879,6 +879,8 @@ void Connection::setClosed() {
   // the queued initialization may be dropped with a stopping client thread,
   // so closing has to release the guard itself
   cancelInit();
+  // a directory the server did not finish belongs to the closed connection
+  clearSpontaneousDirectory();
 
   if (CLOSED_AWAIT_OPEN != current && CLOSED_AWAIT_RECONNECT != current) {
     // set disconnected if connected previously
@@ -950,8 +952,9 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
   auto const it = expectedResponseMap.find(cmdId);
   if (it != expectedResponseMap.end()) {
 
-    auto const end = std::chrono::steady_clock::now() +
-                     std::chrono::milliseconds(commandTimeout_ms.load());
+    auto const begin = std::chrono::steady_clock::now();
+    auto const end =
+        begin + std::chrono::milliseconds(commandTimeout_ms.load());
 
     DEBUG_PRINT(Debug::Connection, "await_command_success] Await " + cmdId);
 
@@ -1013,7 +1016,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
 
     // print
     DEBUG_PRINT(Debug::Connection, "await_command_success] Stats " + cmdId +
-                                       " | TOTAL " + TICTOCNOW(end));
+                                       " | TOTAL " + TICTOCNOW(begin));
   }
 
   map_lock.unlock();

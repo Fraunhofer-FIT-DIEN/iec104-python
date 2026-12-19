@@ -885,6 +885,14 @@ private:
   bool fileTransferActive{false};
   bool fileInboxOverflow{false};
 
+  /// @brief entries of a spontaneous directory whose last entry (LFD) has
+  /// not arrived yet, per common address; guarded by file_inbox_mutex
+  std::map<std::uint16_t, std::vector<std::shared_ptr<Object::FileInfo>>>
+      spontaneousDirectory;
+
+  /// @brief drop the collected entries of unfinished spontaneous directories
+  void clearSpontaneousDirectory();
+
   /// @brief route a received file ASDU (types 120..127, receive thread)
   void handleFileAsdu(CS101_ASDU asdu);
 

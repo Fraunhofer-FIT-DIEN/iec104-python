@@ -578,6 +578,9 @@ Example
 
 set python callback that receives a file directory the server sends spontaneously (F_DR_TA_1 with cause SPONTANEOUS, IEC 60870-5-101 7.4.11.1.2)
 
+The callable gets the whole directory: a directory that arrives in several messages (entries whose addresses are not
+consecutive do not share one) is collected and reported once, when its last entry arrived.
+
 Parameters
 ----------
 callable: collections.abc.Callable[[c104.Connection, c104.Station, tuple[c104.FileInfo, ...]], None]
