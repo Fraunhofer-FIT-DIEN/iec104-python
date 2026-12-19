@@ -3,6 +3,8 @@
 DateTime
 ###########
 
+The tutorial :doc:`../tutorials/timestamps` shows the class and every time option of the protocol in six steps.
+
 .. autoclass:: c104.DateTime
    :members:
    :special-members: __init__

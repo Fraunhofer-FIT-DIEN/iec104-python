@@ -92,6 +92,51 @@ class LoopbackTutorialTest(unittest.TestCase):
             ["231.25", "232.25", "232.5", "232.75"],
         )
 
+    def test_timestamps(self):
+        output = run_main(load("timestamps", PORT=25419))
+        self.assertLines(
+            output,
+            # step 1
+            "UTC+1      2026-07-01T13:00:00.250+01:00, offset 1:00:00, equal: True",
+            "naive      same moment as naive.astimezone(): True",
+            "flags      2026-07-01T12:00:00.250+00:00 IV SB, equal: False",
+            "flags off  2026-07-01T12:00:00.250+00:00, equal: True",
+            "1999       ValueError",
+            # step 2
+            "SV  IOA 10 is Type.M_ME_TF_1, IOA 11 is Type.M_ME_NC_1",
+            "CL  <-- IOA 10 Type.M_ME_NC_1 Cot.SPONTANEOUS: no time tag",
+            "CL  <-- IOA 10 Type.M_ME_NC_1 Cot.INTERROGATED_BY_STATION: no time tag",
+            "SV  ValueError: Cause of transmission PERIODIC does not allow a time tag",
+            # step 3
+            "CL  <-- IOA 10 Type.M_ME_TF_1 Cot.SPONTANEOUS: 2026-07-01T12:00:00.250+00:00 (read-only)",
+            "CL  <-- IOA 10 Type.M_ME_TF_1 Cot.SPONTANEOUS: 2026-07-01T12:00:00.250+00:00 IV (read-only)",
+            "SV  IOA 10 recorded less than a second ago",
+            "SV  IOA 11 recorded_at is None",
+            "CL  IOA 11 recorded_at is read-only: True, arrived less than a second ago",
+            "CL  ValueError: DateTime is read-only",
+            # step 4: read as UTC first, then with the time zone of the station
+            "CL  <-- IOA 10 Type.M_ME_TF_1 Cot.SPONTANEOUS: 2026-07-01T14:00:00.250+00:00 (read-only)",
+            "CL  <-- IOA 10 Type.M_ME_TF_1 Cot.SPONTANEOUS: 2026-07-01T14:00:00.250+02:00 SU (read-only)",
+            "CL  the same moment as measured: True, in UTC: 2026-07-01 12:00:00.250000+00:00",
+            # step 5
+            "SV  clock synchronized: False\nCL  <-- IOA 10 Type.M_ME_TF_1 Cot.SPONTANEOUS: "
+            "2026-07-01T14:00:00.250+02:00 SU IV (read-only)",
+            "UTC offset 2:00:00, my clock differs by less than a second",
+            "CL  --> clock synchronization: confirmed\nSV  clock synchronized: True",
+            # step 6
+            "SV  <-- IOA 20 Type.C_SC_NA_1: True, no time tag\nCL  --> Type.C_SC_NA_1: confirmed",
+            "SV  <-- IOA 20 Type.C_SC_TA_1: False, with time tag\nCL  --> Type.C_SC_TA_1: confirmed",
+            "SV  dropped Type.C_SC_TA_1, its time tag is 30 s old",
+            "CL  --> Type.C_SC_TA_1, 30 s old: NO ANSWER",
+            "CL  --> Type.C_SC_NA_1: REFUSED",
+            "CL  --> test command with time tag: mirrored",
+        )
+        # step 3: only the second time tag taken from processed_at is flagged as substituted
+        tagged = [line for line in output.splitlines() if line.startswith("CL  <-- IOA 11 Type.M_ME_TF_1")]
+        self.assertEqual([" SB " in line for line in tagged], [False, False, True])
+        # step 6: the late and the refused command did not reach the application
+        self.assertEqual(output.count("SV  <-- IOA 20 "), 2)
+
     def test_commands(self):
         output = run_main(load("commands", PORT=25414))
         self.assertLines(

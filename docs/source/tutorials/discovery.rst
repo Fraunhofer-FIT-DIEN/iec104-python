@@ -158,4 +158,4 @@ already.
 A callback that adds nothing is called again for the next message of that station or address; the message itself is
 reported to ``Connection.on_unexpected_message``.
 
-Next: :doc:`modbus`.
+Next: :doc:`timestamps`.

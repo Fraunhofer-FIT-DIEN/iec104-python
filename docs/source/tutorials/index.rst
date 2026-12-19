@@ -21,6 +21,9 @@ control station and outstations. Each one is built in steps: every step adds one
    * - :doc:`discovery`
      - ask instead of wait: interrogation, read, counters, groups; a client that learns stations and points by
        itself
+   * - :doc:`timestamps`
+     - time tags: Python ``datetime`` and ``c104.DateTime``, with or without time tag, the flags, time zone and
+       summer time of a station, clock synchronization, commands that arrive too late
    * - :doc:`modbus`
      - connect a Modbus plant to a control station: from one register to a gateway that survives failures and
        slow devices
@@ -88,6 +91,7 @@ Words used in the tutorials
    monitoring
    commands
    discovery
+   timestamps
    modbus
    asyncio
    tls
