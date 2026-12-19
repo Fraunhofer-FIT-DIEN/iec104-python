@@ -1327,7 +1327,7 @@
     "max_file_size": "property:0b2373d7e7cf4186",
     "mode": "property:5a666219d1c610de",
     "on_clock_sync": "callable:6b261f4fd5e606cc",
-    "on_connect": "callable:81653a17265de074",
+    "on_connect": "callable:063bf196c3e1ee3a",
     "on_file_announced": "callable:d89a984873a8d31f",
     "on_file_delete": "callable:a3097ef2d8dec6cc",
     "on_file_directory": "callable:bc5930ecf1a4eeff",

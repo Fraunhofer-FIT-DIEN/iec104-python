@@ -698,13 +698,13 @@ Example
           "callable"_a)
       .def(
           "on_connect", &Server::setOnConnectCallback,
-          R"def(on_connect(self: c104.Server, callable: collections.abc.Callable[[c104.Server, ip], bool]) -> None
+          R"def(on_connect(self: c104.Server, callable: collections.abc.Callable[[c104.Server, str], bool]) -> None
 
 set python callback that will be executed on incoming connection requests
 
 Parameters
 ----------
-callable: collections.abc.Callable[[c104.Server, ip], bool]
+callable: collections.abc.Callable[[c104.Server, str], bool]
     callback function reference
 
 Returns

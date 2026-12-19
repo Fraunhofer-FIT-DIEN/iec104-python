@@ -3995,13 +3995,13 @@ class Server:
         >>>
         >>> my_server.on_clock_sync(callable=sv_on_clock_sync)
         """
-    def on_connect(self, callable: collections.abc.Callable[[Server, ip], bool]) -> None:
+    def on_connect(self, callable: collections.abc.Callable[[Server, str], bool]) -> None:
         """
         set python callback that will be executed on incoming connection requests
 
         Parameters
         ----------
-        callable: collections.abc.Callable[[c104.Server, ip], bool]
+        callable: collections.abc.Callable[[c104.Server, str], bool]
             callback function reference
 
         Returns
