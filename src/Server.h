@@ -226,6 +226,20 @@ public:
   std::vector<std::string> getRedundancyGroups() const;
 
   /**
+   * @brief the allowed client addresses of a configured redundancy group
+   * @throws std::invalid_argument if no group has this name
+   */
+  std::vector<std::string>
+  getRedundancyGroupClients(const std::string &name) const;
+
+  /**
+   * @brief how long a selection of a select-and-execute command stays valid
+   */
+  std::uint_fast32_t getSelectTimeout_ms() const {
+    return static_cast<std::uint_fast32_t>(selectTimeout_ms.count());
+  }
+
+  /**
    * @brief number of ASDUs in the event buffers of the redundancy groups,
    * summed over all groups; always 0 in CONNECTION_IS_REDUNDANCY_GROUP mode
    * (lib60870 counts no per-connection buffer) and before the first start

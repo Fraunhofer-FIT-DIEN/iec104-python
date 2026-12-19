@@ -144,4 +144,5 @@ More examples by feature
 * file transfer: :doc:`../python/filetransfer`
 * redundancy groups: :doc:`../python/server`
 * supervision times and flow control: :doc:`../python/protocolparameters`
+* stations and points in a YAML file instead of in the program: :doc:`../python/config`
 * conformance tests and security audits (magic point, access to ASDUs, raw frames): :doc:`../python/security`

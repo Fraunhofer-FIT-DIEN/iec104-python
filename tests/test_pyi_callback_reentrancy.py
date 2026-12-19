@@ -438,6 +438,9 @@ def build(port: int, topology: str, hook):
                 ("", WRITE, lambda o, r: o.add_redundancy_group(name="extra", allowed_clients=["10.9.9.9"]))
             ],
             "add_station": [("", WRITE, lambda o, r: o.add_station(common_address=49))],
+            "get_redundancy_group_clients": [
+                ("", READ, lambda o, r: [o.get_redundancy_group_clients(name=n) for n in o.redundancy_groups])
+            ],
             "get_station": [("", READ, lambda o, r: o.get_station(common_address=CA))],
             "send_asdu": [
                 ("", WRITE, lambda o, r: o.send_asdu(asdu=ASDU_SINGLE)),

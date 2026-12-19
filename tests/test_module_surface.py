@@ -80,6 +80,9 @@ def surface() -> dict:
     data = {}
     for name in sorted(n for n in dir(c104) if not n.startswith("__")):
         obj = getattr(c104, name)
+        if inspect.ismodule(obj) and obj.__name__.startswith("c104.") and str(obj.__file__).endswith(".py"):
+            # a python submodule such as c104.config appears once it was imported: not part of the binding surface
+            continue
         if inspect.isclass(obj):
             data[name] = {"__doc__": _doc_hash(obj), **_members(obj)}
         elif callable(obj):

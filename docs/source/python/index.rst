@@ -22,6 +22,7 @@ signature.
    groups
    integratedtotals
    filetransfer
+   config
    incomingmessage
    security
    enumset/index

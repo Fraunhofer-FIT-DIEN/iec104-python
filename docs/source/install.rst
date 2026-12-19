@@ -7,6 +7,9 @@ c104 is a compiled module. Ready-made packages (wheels) exist for the usual syst
 
    python3 -m pip install c104
 
+The module itself needs no other package. Configuration files (:ref:`c104.Config`) are read with PyYAML, which
+comes along with ``python3 -m pip install "c104[yaml]"``.
+
 Check the result:
 
 .. code-block:: bash

@@ -404,6 +404,18 @@ std::vector<std::string> Server::getRedundancyGroups() const {
   return names;
 }
 
+std::vector<std::string>
+Server::getRedundancyGroupClients(const std::string &name) const {
+  Module::ScopedGilRelease const scoped("Server.redundancy_group_clients");
+  const auto lifecycle = lockLifecycle("Server.redundancy_group_clients");
+  for (const auto &group : redundancyGroups) {
+    if (group.first == name) {
+      return group.second;
+    }
+  }
+  throw std::invalid_argument("No redundancy group with the name " + name);
+}
+
 void Server::start() {
   Module::ScopedGilRelease const scoped("Server.start");
   // a concurrent stop() must not interleave: it could leave a running slave

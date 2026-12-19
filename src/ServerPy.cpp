@@ -198,6 +198,36 @@ Example
       .def_property_readonly(
           "tick_rate_ms", &Server::getTickRate_ms,
           "int: the servers tick rate in milliseconds (read-only)")
+      .def_property_readonly(
+          "select_timeout_ms", &Server::getSelectTimeout_ms,
+          "int: how long the selection of a select-and-execute command stays "
+          "valid, in milliseconds, fixed at construction (read-only)")
+      .def(
+          "get_redundancy_group_clients", &Server::getRedundancyGroupClients,
+          R"def(get_redundancy_group_clients(self: c104.Server, name: str) -> list[str]
+
+the client addresses a redundancy group was added with
+
+Parameters
+----------
+name: str
+    name of the redundancy group, as in ``redundancy_groups``
+
+Returns
+-------
+list[str]
+    the allowed client addresses, empty for the group that takes every other client
+
+Raises
+------
+ValueError
+    no redundancy group has this name
+
+Example
+-------
+>>> my_server.get_redundancy_group_clients(name="control-centre")
+)def",
+          "name"_a)
       .def_property(
           "counter_freeze_enabled", &Server::isCounterFreezeEnabled,
           &Server::setCounterFreezeEnabled,

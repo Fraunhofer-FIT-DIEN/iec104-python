@@ -15,7 +15,7 @@ The `c104` package wraps `lib60870-C` (+ mbedtls) via pybind11.
 
 | Path | Purpose |
 |------|----------|
-| `c104/` | Python package: re-exports `_c104` C++ extension and configures logging. |
+| `c104/` | Python package: re-exports `_c104` C++ extension and configures logging; `config.py` saves and loads servers and clients as YAML (pure Python, PyYAML optional). A new setting of Server, Client, Connection, Station or Point must be added to the tables at the top of `config.py`. |
 | `src/` | C++ core and bindings: `python.cpp` (module entry), `Client`, `Server` (+ `ServerFile.cpp` file transfer), `ProtocolParameters`, `object/` (Station, DataPoint, DateTime, FileInfo, `information/` classes), `transformer/` (codec, type and cause rules), `remote/` (Connection + `ConnectionFile.cpp`, `ConnectionRedundancy.cpp`, TransportSecurity, `message/`), `module/` (GIL, callbacks, threads). |
 | `depends/` | Git submodules: `lib60870`, `mbedtls`, `pybind11`, `catch`. |
 | `tests/` | Verification: Python scripts and C++ Catch2 tests. |
@@ -43,7 +43,7 @@ versioned; its Progress section lists every ticket with its commit.
 
 ### Testing
 - **C++ Tests**: `tests/test_*.cpp`, built as `c104_tests` (Catch2). Run `./c104_tests` from inside the build directory (some tests use relative paths) or via `ctest`. Loopback tests bind fixed ports (mostly 26xxx in C++, 25xxx in Python); give new tests unused ports.
-- **Python Tests**: `tests/test_pyi_*.py` (API and loopback per feature), `tests/test_interoperability.py` (clause 9 evidence), `tests/test_module_surface.py` (binding surface snapshot), `tests/test_tutorials.py` (runs the scripts of `examples/tutorials`, which the pages in `docs/source/tutorials` include; change script, page and test together), `tests/test_pyi_scenarios.py` (the scenarios of the former hand-run scripts `server.py`, `client.py`, `test.py`, `loop.py`, with checks), plus the older `test_c104.py`. Run all with `python -m unittest discover -s tests -p 'test*.py'`.
+- **Python Tests**: `tests/test_pyi_*.py` (API and loopback per feature), `tests/test_pyi_config.py` (`c104/config.py`, the pure Python module for YAML configuration files; its YAML tests are skipped without PyYAML), `tests/test_interoperability.py` (clause 9 evidence), `tests/test_module_surface.py` (binding surface snapshot), `tests/test_tutorials.py` (runs the scripts of `examples/tutorials`, which the pages in `docs/source/tutorials` include; change script, page and test together), `tests/test_pyi_scenarios.py` (the scenarios of the former hand-run scripts `server.py`, `client.py`, `test.py`, `loop.py`, with checks), plus the older `test_c104.py`. Run all with `python -m unittest discover -s tests -p 'test*.py'`.
 - **Sanitizers**: `bin/sanitize-check-wsl.sh <repo> all` (ASan, UBSan, TSan). The full TSan run stops at known lib60870 races (`tls_mbedtls.c`, redundancy groups in `cs104_slave.c`).
 - **Coverage**: `bin/coverage-check.sh` (WSL) counts the C++ lines run by `c104_tests` and by the Python suite against the instrumented module together; lambda header lines and pybind11 registration lines (`.def...(`, `&Class::member`) are left out, because gcov counts them as 0 although they run; gate 95 % (`C104_COVERAGE_THRESHOLD`).
 

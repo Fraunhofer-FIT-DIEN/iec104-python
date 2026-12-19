@@ -1,0 +1,36 @@
+# An outstation and the control station that talks to it, for c104.config.load().
+# Settings that are left out keep their default value.
+version: 1
+servers:
+- ip: 127.0.0.1
+  port: 2404
+  counter_freeze_enabled: true
+  stations:
+  - common_address: 47
+    timezone_offset: 3600          # seconds
+    daylight_saving_time: true
+    points:
+    # measured values: every second, and at once when the value changes
+    - {io_address: 100, type: M_ME_NC_1, report_ms: 1000, value: 230.0}
+    - {io_address: 101, type: M_ME_TF_1, spontaneous_on_change: true, groups: [3]}
+    # a switch and the command that moves it
+    - {io_address: 200, type: M_DP_TB_1, spontaneous_on_change: true, value: "OFF"}
+    - {io_address: 201, type: C_DC_NA_1, related_io_address: 200, related_io_autoreturn: true,
+       command_mode: SELECT_AND_EXECUTE}
+    # an energy counter and a threshold
+    - {io_address: 300, type: M_IT_NA_1, value: 1500}
+    - {io_address: 400, type: P_ME_NC_1, kind: THRESHOLD, value: 0.5}
+clients:
+- command_timeout_ms: 3000
+  connections:
+  - ip: 127.0.0.1
+    port: 2404
+    init: INTERROGATION
+    protocol_parameters:
+      keep_alive_interval: 10      # t3, seconds
+    stations:
+    - common_address: 47
+      points:
+      - {io_address: 100, type: M_ME_NC_1}
+      - {io_address: 200, type: M_DP_TB_1}
+      - {io_address: 201, type: C_DC_NA_1, command_mode: SELECT_AND_EXECUTE}

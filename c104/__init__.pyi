@@ -670,6 +670,11 @@ class Client:
         """
         the client's tick rate in milliseconds
         """
+    @property
+    def command_timeout_ms(self) -> int:
+        """
+        how long a connection of this client waits for the answer to a command, in milliseconds, fixed at construction (read-only)
+        """
 class Coi:
     """
     This enum contains all valid IEC60870 cause of initialization values.
@@ -1543,6 +1548,11 @@ class Connection:
     def is_started(self) -> bool:
         """
         test if the connection is open and started, i.e. STARTDT was confirmed and no STOPDT requested since (read-only)
+        """
+    @property
+    def init(self) -> Init:
+        """
+        the commands this connection sends after it was started, as given to add_connection (read-only)
         """
     @property
     def redundancy_group(self) -> tuple[Connection, ...]:
@@ -4940,6 +4950,34 @@ class Server:
     def tick_rate_ms(self) -> int:
         """
         the servers tick rate in milliseconds
+        """
+    @property
+    def select_timeout_ms(self) -> int:
+        """
+        how long the selection of a select-and-execute command stays valid, in milliseconds, fixed at construction (read-only)
+        """
+    def get_redundancy_group_clients(self, name: str) -> list[str]:
+        """
+        the client addresses a redundancy group was added with
+
+        Parameters
+        ----------
+        name: str
+            name of the redundancy group, as in ``redundancy_groups``
+
+        Returns
+        -------
+        list[str]
+            the allowed client addresses, empty for the group that takes every other client
+
+        Raises
+        ------
+        ValueError
+            no redundancy group has this name
+
+        Example
+        -------
+        >>> my_server.get_redundancy_group_clients(name="control-centre")
         """
     @property
     def counter_freeze_enabled(self) -> bool:

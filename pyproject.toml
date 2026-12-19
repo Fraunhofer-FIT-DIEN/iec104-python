@@ -48,6 +48,10 @@ classifiers = [
 ]
 requires-python = ">=3.9"
 
+[project.optional-dependencies]
+# c104.config reads and writes YAML files
+yaml = ["PyYAML>=5.1"]
+
 [project.urls]
 Documentation = "https://iec104-python.readthedocs.io/latest/python/index.html"
 "Bug Tracker" = "https://github.com/Fraunhofer-FIT-DIEN/iec104-python/issues"

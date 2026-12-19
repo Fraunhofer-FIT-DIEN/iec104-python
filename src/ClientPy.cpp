@@ -63,6 +63,10 @@ Example
       .def_property_readonly(
           "tick_rate_ms", &Client::getTickRate_ms,
           "int: the clients tick rate in milliseconds (read-only)")
+      .def_property_readonly(
+          "command_timeout_ms", &Client::getCommandTimeout_ms,
+          "int: how long a connection of this client waits for the answer to "
+          "a command, in milliseconds, fixed at construction (read-only)")
       .def_property_readonly("is_running", &Client::isRunning,
                              "bool: test if the client is running (read-only)")
       .def_property_readonly("has_connections", &Client::hasConnections,

@@ -119,6 +119,10 @@ void init_connection(py::module_ &m) {
           "bool: test if the connection is open and started, i.e. STARTDT "
           "was confirmed and no STOPDT requested since (read-only)")
       .def_property_readonly(
+          "init", &Remote::Connection::getInit,
+          "c104.Init: the commands this connection sends after it was "
+          "started, as given to add_connection (read-only)")
+      .def_property_readonly(
           "redundancy_group",
           [](const Remote::Connection &self) {
             return Module::vector_to_tuple(self.getRedundancyMembers());

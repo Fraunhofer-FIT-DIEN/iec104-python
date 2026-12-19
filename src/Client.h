@@ -306,6 +306,11 @@ public:
   std::uint_fast16_t getTickRate_ms() const;
 
   /**
+   * @brief default time a new connection waits for the answer to a command
+   */
+  std::uint_fast16_t getCommandTimeout_ms() const { return commandTimeout_ms; }
+
+  /**
    * @brief Schedules a periodic task to be executed at a specified interval.
    *
    * @param task A callable object representing the task to be executed
