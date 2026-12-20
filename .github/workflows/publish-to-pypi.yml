@@ -21,8 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel is an Intel runner, macos-15 is Apple silicon
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15-intel, macos-15]
+        # macos-15-intel is an Intel runner, macos-15 is Apple silicon; windows-2022 has Visual Studio 2022, the
+        # CMake of the build (below 3.28, see pyproject.toml) does not know Visual Studio 2026 of windows-latest
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-2022, macos-15-intel, macos-15]
 
     steps:
       - uses: actions/checkout@v6

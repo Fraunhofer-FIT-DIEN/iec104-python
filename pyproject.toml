@@ -80,6 +80,8 @@ build = "cp3*"
 # not built: 32 bit, musl libc
 skip = ["*-musllinux_*"]
 archs = ["auto64"]
+# the output of the build is part of the log
+build-verbosity = 1
 # every wheel must load, show the expected API, run the tutorial scripts (server and client on 127.0.0.1)
 # and read and write YAML configuration files
 test-requires = ["PyYAML>=5.1"]
