@@ -4,6 +4,7 @@ import _thread
 import contextlib
 import importlib.util
 import io
+import socket
 import sys
 import threading
 import time
@@ -22,6 +23,19 @@ def wait_for(predicate, timeout_s=10.0, interval_s=0.05):
             return True
         time.sleep(interval_s)
     return False
+
+
+def loopback_addresses_missing(*addresses):
+    """the addresses of 127.0.0.0/8 this computer does not answer on: macOS knows 127.0.0.1 only, unless the others
+    were added (sudo ifconfig lo0 alias 127.0.0.2 up)"""
+    missing = []
+    for address in addresses:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind((address, 0))
+            except OSError:
+                missing.append(address)
+    return missing
 
 
 def load(name, **constants):
@@ -181,6 +195,9 @@ class LoopbackTutorialTest(unittest.TestCase):
         self.assertTrue(output.rstrip().endswith("CL  directory: 1000/1 (24 octets), 1001/1 (35 octets)"))
 
     def test_redundancy(self):
+        missing = loopback_addresses_missing("127.0.0.2", "127.0.0.3")
+        if missing:
+            self.skipTest("no loopback address {0}".format(", ".join(missing)))
         output = run_main(load("redundancy", PORT=25420 + 7, PORT_TWO_MASTERS=25420 + 8))
         steps = output.split("--- step ")
         self.assertEqual(len(steps), 6)

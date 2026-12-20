@@ -32,6 +32,13 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      # the redundancy tutorial stands for two networks with 127.0.0.2 and 127.0.0.3, macOS answers on 127.0.0.1 only
+      - name: Loopback addresses for the tests (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2 up
+          sudo ifconfig lo0 alias 127.0.0.3 up
+
       - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.4.0
 
