@@ -24,6 +24,30 @@ list(APPEND c104_PRIVATE_DEFINITIONS VERSION_INFO=\"${C104_VERSION_INFO}\")
 # ##############################################################################
 
 message(STATUS "Add Pybind11")
+
+# A free threaded Python for Windows has the import library python3XXt.lib.
+# FindPython of CMake below 3.30 looks for python3XX.lib only: it takes the one
+# of another installation or none, and the linker misses python3XXt.lib. The
+# interpreter knows where its own library is.
+if(WIN32
+   AND DEFINED Python_EXECUTABLE
+   AND NOT DEFINED Python_LIBRARY)
+  execute_process(
+    COMMAND
+      "${Python_EXECUTABLE}" -c
+      "import os, sys, sysconfig; print(os.path.join(sys.base_prefix, 'libs', 'python%d%dt.lib' % sys.version_info[:2]).replace(os.sep, '/') if sysconfig.get_config_var('Py_GIL_DISABLED') else '')"
+    OUTPUT_VARIABLE _FREE_THREADED_PYTHON_LIBRARY
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(_FREE_THREADED_PYTHON_LIBRARY AND EXISTS
+                                       "${_FREE_THREADED_PYTHON_LIBRARY}")
+    message(
+      STATUS "Free threaded Python library: ${_FREE_THREADED_PYTHON_LIBRARY}")
+    set(Python_LIBRARY
+        "${_FREE_THREADED_PYTHON_LIBRARY}"
+        CACHE FILEPATH "Path to Python library")
+  endif()
+endif()
+
 set(Python_FIND_STRATEGY "LOCATION")
 set(Python_FIND_REGISTRY "LAST")
 set(PYBIND11_FINDPYTHON ON)
