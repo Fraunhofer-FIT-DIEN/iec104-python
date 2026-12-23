@@ -69,9 +69,13 @@ public:
    */
   [[nodiscard]] static std::shared_ptr<Batch>
   create(const CS101_CauseOfTransmission cause,
-         const std::optional<Object::DataPointVector> &points = std::nullopt) {
+         const std::optional<Object::DataPointVector> &points = std::nullopt,
+         const bool strict = true, const bool test = false) {
     // Not using std::make_shared because the constructor is private.
-    return std::shared_ptr<Batch>(new Batch(cause, points));
+    auto batch = std::shared_ptr<Batch>(new Batch(cause, points, strict));
+    // the T bit marks a batch generated during a test (101 7.2.3, E5)
+    batch->setTest(test);
+    return batch;
   }
 
   /**
@@ -106,7 +110,7 @@ public:
    * @brief Get the number of information objects inside this message
    * @return count
    */
-  std::uint_fast8_t getNumberOfObjects() const;
+  std::size_t getNumberOfObjects() const;
 
   /**
    * @brief Get a list of all DataPoints
@@ -120,8 +124,8 @@ public:
    * Determines if the keys of the stored DataPoints form a continuous,
    * ordered sequence without gaps, skipping expired entries.
    *
-   * @return True if the keys are sequential or if the collection is empty,
-   *         otherwise false.
+   * @return True for two or more consecutive keys of a type that defines
+   *         SQ = 1 (101 7.3.1), otherwise false (V3 plan E1).
    */
   bool isSequence() const override;
 
@@ -136,6 +140,13 @@ public:
    * @return A string representation of the Batch object.
    */
   std::string toString() const;
+
+  /**
+   * @brief test if the objects of this batch carry a time tag
+   * @details fixed by the first point: its Point.timestamped, but never for
+   * causes 1, 2 and 20..36 (V3 plan DEC-7)
+   */
+  bool isTimestamped() const;
 
 private:
   /**
@@ -153,10 +164,16 @@ private:
    * if its type or station is incompatible with the Batch.
    */
   Batch(CS101_CauseOfTransmission cause,
-        const std::optional<Object::DataPointVector> &points);
+        const std::optional<Object::DataPointVector> &points, bool strict);
+
+  /// @brief reject points whose type does not allow the cause (104 clause 9)
+  bool strict{true};
 
   /// @brief contained DataPoint objects (non-owned)
   std::map<std::uint_fast32_t, std::weak_ptr<Object::DataPoint>> pointMap{};
+
+  /// @brief type id of the batch carries a time tag, fixed by the first point
+  bool timeTagged{false};
 
   /// @brief mutex to lock member read/write access
   mutable Module::GilAwareMutex points_mutex{"Batch::points_mutex"};

@@ -80,6 +80,49 @@ bool isGlobalCommonAddress(std::uint_fast16_t commonAddress);
 CS101_ASDU cloneAsdu(CS101_ASDU source, CS101_AppLayerParameters parameters);
 
 /**
+ * @brief the octets of an ASDU, from the type identification to the last
+ * information object
+ * @param asdu ASDU, created with parameters
+ * @param parameters application layer parameters of asdu
+ */
+std::string asduBytes(CS101_ASDU asdu, CS101_AppLayerParameters parameters);
+
+/**
+ * @brief wrap octets as ASDU without checking their content
+ * @details CS101_ASDU_createFromBuffer refuses an ASDU whose payload is
+ * shorter than its type and number of objects demand. A test tool has to be
+ * able to send exactly that, so only the length is checked here.
+ * @param target storage of the ASDU, must outlive the returned pointer
+ * @param parameters application layer parameters, must outlive the ASDU
+ * @param data octets from the type identification on
+ * @return ASDU that lives in target
+ * @throws std::invalid_argument if data is shorter than the ASDU header or
+ * longer than the largest ASDU
+ */
+CS101_ASDU asduFromBytes(sCS101_StaticASDU &target,
+                         CS101_AppLayerParameters parameters,
+                         const std::string &data);
+
+/**
+ * @brief type identification octet of an ASDU as integer
+ * @details CS101_ASDU_getTypeID() returns the octet as IEC60870_5_TypeID,
+ * which cannot hold a peer value above 127 in C++ (enumeration without fixed
+ * underlying type, undefined behaviour). The octet precedes the payload by
+ * the ASDU header length (type, VSQ, COT, CA) in every lib60870 ASDU.
+ * @param asdu ASDU, created with parameters
+ * @param parameters application layer parameters of asdu
+ * @return octet 0..255
+ */
+unsigned rawTypeId(CS101_ASDU asdu, CS101_AppLayerParameters parameters);
+
+/**
+ * @brief type identification of an ASDU, checked
+ * @throws std::invalid_argument if the octet is above 127
+ */
+IEC60870_5_TypeID typeIdOf(CS101_ASDU asdu,
+                           CS101_AppLayerParameters parameters);
+
+/**
  * @brief convert a raw message byte stream to a humanly readable string
  * @param msg pointer to first character of message
  * @param msgSize character count of message
@@ -117,6 +160,19 @@ std::string connectionStringFormatter(const std::string &ip,
  * @return if file is readable or not
  */
 bool file_exists(const std::string &name);
+
+/**
+ * @brief report the exception that is being handled, without throwing
+ * @details lib60870 calls the handlers of Server and Connection from its own
+ * threads, which are C code: an exception that leaves a handler terminates
+ * the process. Call this inside the catch block of such a handler. The
+ * message is truncated, so a failure driven by a peer cannot flood the log.
+ * @param owner name of the class, e.g. "Server"
+ * @param site name of the handler
+ * @return the text written to stderr, empty if not even that was possible
+ */
+std::string reportContainedFailure(const char *owner,
+                                   const char *site) noexcept;
 
 } // namespace Remote
 

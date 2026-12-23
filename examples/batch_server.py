@@ -26,18 +26,18 @@ def main():
     offset = 8
     for i in range(30):
         print(f"add point {i}")
-        pt = station.add_point(io_address=offset+i, type=c104.Type.M_ME_NC_1, report_ms=30000)
+        pt = station.add_point(io_address=offset+i, info=c104.ShortInfo(0.0), report_ms=30000)
         pt.on_before_auto_transmit(callable=before_auto_transmit)
         pt.on_before_read(callable=before_read)
 
     # non-sequence
-    point4 = station.add_point(io_address=40, type=c104.Type.M_ME_TE_1, report_ms=30000)
+    point4 = station.add_point(io_address=40, info=c104.ScaledInfo(0), timestamped=True, report_ms=30000)
     point4.value = c104.Int16(100)
-    point5 = station.add_point(io_address=43, type=c104.Type.M_ME_TE_1, report_ms=30000)
+    point5 = station.add_point(io_address=43, info=c104.ScaledInfo(0), timestamped=True, report_ms=30000)
     point5.value = c104.Int16(200)
-    point6 = station.add_point(io_address=44, type=c104.Type.M_ME_TE_1, report_ms=30000)
+    point6 = station.add_point(io_address=44, info=c104.ScaledInfo(0), timestamped=True, report_ms=30000)
     point6.value = c104.Int16(300)
-    point7 = station.add_point(io_address=45, type=c104.Type.M_ME_TE_1, report_ms=30000)
+    point7 = station.add_point(io_address=45, info=c104.ScaledInfo(0), timestamped=True, report_ms=30000)
     point7.value = c104.Int16(400)
 
     batch = c104.Batch(cause=c104.Cot.SPONTANEOUS, points=[point5, point6])

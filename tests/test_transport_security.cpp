@@ -116,7 +116,7 @@ TEST_CASE("TransportSecurity construction configures chain + known-cert policy",
 TEST_CASE("TransportSecurity::get returns config and toggles readonly",
           "[remote::TransportSecurity]") {
   auto ts = TransportSecurity::create();
-  TLSConfiguration config = ts->get();
+  TLSConfiguration config = ts->get(Remote::TransportSecurity::Role::CLIENT);
   REQUIRE(config != nullptr);
 }
 
@@ -285,7 +285,7 @@ TEST_CASE("debug print paths in constructor/destructor/get",
   setDebug(Debug::Server | Debug::Client);
   {
     auto ts = TransportSecurity::create();
-    (void)ts->get();
+    (void)ts->get(Remote::TransportSecurity::Role::CLIENT);
   }
   setDebug(Debug::None);
 }
@@ -293,7 +293,7 @@ TEST_CASE("debug print paths in constructor/destructor/get",
 TEST_CASE("readonly: all setters throw after get()",
           "[remote::TransportSecurity]") {
   auto ts = TransportSecurity::create();
-  (void)ts->get(); // flips readonly flag
+  (void)ts->get(Remote::TransportSecurity::Role::CLIENT); // flips readonly flag
 
   REQUIRE(throwsAlreadyPassed([&] { ts->setCertificate(cert(), key()); }));
   REQUIRE(throwsAlreadyPassed([&] { ts->setCACertificate(caCert()); }));
@@ -314,7 +314,7 @@ TEST_CASE("setHostnameVerification is readonly after get()",
   // (the config has been passed to a client/server) it can no longer be
   // modified and throws regardless of the argument.
   auto ts = TransportSecurity::create();
-  (void)ts->get();
+  (void)ts->get(Remote::TransportSecurity::Role::CLIENT);
   REQUIRE(throwsAlreadyPassed(
       [&] { ts->setHostnameVerification(std::string("localhost")); }));
   REQUIRE(
@@ -334,12 +334,15 @@ TEST_CASE("eventHandler with live TLSConfiguration instance",
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "test event", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   "info", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(raw, TLS_SEC_EVT_INCIDENT,
                                   TLS_EVENT_CODE_ALM_BAD_CERT, "incident",
                                   nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
 
   setDebug(Debug::None);
 }
@@ -358,7 +361,7 @@ TEST_CASE("setCertificate can be called only once",
             std::string::npos);
   }
   // the instance stays usable with the first identity
-  REQUIRE(ts->get() != nullptr);
+  REQUIRE(ts->get(Remote::TransportSecurity::Role::CLIENT) != nullptr);
 }
 
 TEST_CASE("setCertificate with an invalid key file can be retried",
@@ -388,7 +391,8 @@ TEST_CASE("setCertificate with an invalid certificate file poisons the config",
     REQUIRE(std::string(e.what()).find("previous attempt") !=
             std::string::npos);
   }
-  REQUIRE_THROWS_AS(ts->get(), std::invalid_argument);
+  REQUIRE_THROWS_AS(ts->get(Remote::TransportSecurity::Role::CLIENT),
+                    std::invalid_argument);
 }
 
 TEST_CASE("certificate loaders reject unparsable files",
@@ -438,11 +442,12 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   ts->setOnEventCallback(cb);
 
   // the callback can also be changed once the config is readonly
-  (void)ts->get();
+  (void)ts->get(Remote::TransportSecurity::Role::CLIENT);
 
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INCIDENT,
                                   TLS_EVENT_CODE_ALM_CERT_NOT_TRUSTED,
                                   "certificate not trusted", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   py::list events = scope["events"];
   REQUIRE(events.size() == 1);
   py::tuple ev = events[0];
@@ -456,6 +461,7 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   nullptr, nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 2);
   REQUIRE(py::tuple(events[1])[3].cast<std::string>().empty());
 
@@ -465,9 +471,11 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "insecure", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_WARNING,
                                   TLS_EVENT_CODE_WRN_INSECURE_TLS_VERSION,
                                   "insecure", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 4);
 
   // signature mismatch is rejected
@@ -480,6 +488,7 @@ def on_event_bad(tls: c104.TransportSecurity) -> None:
   TransportSecurity::eventHandler(ts.get(), TLS_SEC_EVT_INFO,
                                   TLS_EVENT_CODE_INF_SESSION_ESTABLISHED,
                                   "info", nullptr);
+  REQUIRE(TransportSecurity::flushEvents(std::chrono::seconds(5)));
   REQUIRE(events.size() == 4);
   events.attr("clear")(); // drop the tls references held by the tuples
 }

@@ -86,6 +86,43 @@ py::object getCallable(const char *name) {
 // Signature validation
 // ---------------------------------------------------------------------------
 
+TEST_CASE("Callback: equivalent spellings of an annotation are accepted",
+          "[callback][signature]") {
+  const auto norm = [](const std::string &s) {
+    return Module::CallbackBase::normalizeSignature(s);
+  };
+  // string annotations (from __future__ import annotations)
+  REQUIRE(norm("(server:'c104.Server',ip:'str')->'bool'") ==
+          "(server:c104.Server,ip:str)->bool");
+  // the only union spellings python 3.9 can evaluate
+  REQUIRE(norm("(a:int)->typing.Optional[typing.List[bytes]]") ==
+          "(a:int)->list[bytes]|None");
+  REQUIRE(norm("(station:typing.Union[c104.Station,NoneType])->bool") ==
+          "(station:c104.Station|None)->bool");
+  REQUIRE(norm("(a:Optional[c104.DateTime],b:Optional[c104.DateTime])->bool") ==
+          "(a:c104.DateTime|None,b:c104.DateTime|None)->bool");
+  REQUIRE(norm("(e:typing.Tuple[c104.FileInfo,...])->None") ==
+          "(e:tuple[c104.FileInfo,...])->None");
+  REQUIRE(norm("(a:Union[int,Optional[list[bytes]]])->None") ==
+          "(a:int|list[bytes]|None)->None");
+  // already in the expected form, and names that only contain a keyword
+  REQUIRE(norm("(a:list[bytes]|None)->None") == "(a:list[bytes]|None)->None");
+  REQUIRE(norm("(a:my.MyList[int],b:NotOptional[int])->None") ==
+          "(a:my.MyList[int],b:NotOptional[int])->None");
+  // unbalanced text is left alone
+  REQUIRE(norm("(a:Optional[int)->None") == "(a:Optional[int)->None");
+
+  // end to end: a callable with string annotations registers
+  py::exec(R"(
+def _sig_cb_strings(a: 'int', b: 'typing.Optional[str]') -> 'bool':
+    return True
+)");
+  Module::Callback<bool> cb{"test.strings", "(a: int, b: str | None) -> bool"};
+  py::object callable = getCallable("_sig_cb_strings");
+  REQUIRE_NOTHROW(cb.reset(callable));
+  REQUIRE(cb.is_set());
+}
+
 TEST_CASE("Callback<void>: valid signature registers and is set",
           "[callback][signature]") {
   ensureCallbacks();

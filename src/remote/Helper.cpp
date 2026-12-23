@@ -36,12 +36,72 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+namespace {
+/// largest IEC60870_5_TypeID (F_SC_NB_1), the enum's valid range is 0..127
+constexpr unsigned MAX_TYPE_ID = 127;
+} // namespace
+
 bool Remote::isSingleCommonAddress(const std::uint_fast16_t commonAddress) {
   return 0 < commonAddress && IEC60870_GLOBAL_COMMON_ADDRESS > commonAddress;
 }
 
 bool Remote::isGlobalCommonAddress(const std::uint_fast16_t commonAddress) {
   return IEC60870_GLOBAL_COMMON_ADDRESS == commonAddress;
+}
+
+unsigned Remote::rawTypeId(CS101_ASDU asdu,
+                           CS101_AppLayerParameters parameters) {
+  const int headerLength = 2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  // payload = asdu + header length in CS101_ASDU_create, _createFromBuffer
+  // and _initializeStatic: the octet lies in the same buffer
+  return CS101_ASDU_getPayload(asdu)[-headerLength];
+}
+
+std::string Remote::asduBytes(CS101_ASDU asdu,
+                              CS101_AppLayerParameters parameters) {
+  const int headerLength = 2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  const int payloadSize = CS101_ASDU_getPayloadSize(asdu);
+  // the header precedes the payload in the same buffer, see rawTypeId
+  return {reinterpret_cast<const char *>(CS101_ASDU_getPayload(asdu)) -
+              headerLength,
+          static_cast<std::size_t>(headerLength +
+                                   (payloadSize > 0 ? payloadSize : 0))};
+}
+
+CS101_ASDU Remote::asduFromBytes(sCS101_StaticASDU &target,
+                                 CS101_AppLayerParameters parameters,
+                                 const std::string &data) {
+  const std::size_t headerLength =
+      2 + parameters->sizeOfCOT + parameters->sizeOfCA;
+  // IEC 60870-5-104: APDU of 253 octets, 4 of them control field
+  const std::size_t maxLength =
+      (parameters->maxSizeOfASDU > 0 && parameters->maxSizeOfASDU < 249)
+          ? static_cast<std::size_t>(parameters->maxSizeOfASDU)
+          : 249;
+  if (data.size() < headerLength || data.size() > maxLength) {
+    throw std::invalid_argument("An ASDU has " + std::to_string(headerLength) +
+                                " to " + std::to_string(maxLength) +
+                                " octets, got " + std::to_string(data.size()));
+  }
+  target.parameters = parameters;
+  target.asdu = target.encodedData;
+  target.asduHeaderLength = static_cast<int>(headerLength);
+  target.payload = target.encodedData + headerLength;
+  target.payloadSize = static_cast<int>(data.size() - headerLength);
+  std::memcpy(target.encodedData, data.data(), data.size());
+  // same layout as the private struct sCS101_ASDU, lib60870 casts alike
+  // (CS101_ASDU_initializeStatic)
+  return reinterpret_cast<CS101_ASDU>(&target);
+}
+
+IEC60870_5_TypeID Remote::typeIdOf(CS101_ASDU asdu,
+                                   CS101_AppLayerParameters parameters) {
+  const unsigned raw = rawTypeId(asdu, parameters);
+  if (raw > MAX_TYPE_ID) {
+    throw std::invalid_argument("Unknown type identification " +
+                                std::to_string(raw));
+  }
+  return static_cast<IEC60870_5_TypeID>(raw);
 }
 
 CS101_ASDU Remote::cloneAsdu(CS101_ASDU source,
@@ -56,7 +116,10 @@ CS101_ASDU Remote::cloneAsdu(CS101_ASDU source,
   if (!copy) {
     return nullptr;
   }
-  CS101_ASDU_setTypeID(copy, CS101_ASDU_getTypeID(source));
+  // copy the octet unchanged (may be above 127, see rawTypeId)
+  CS101_ASDU_getPayload(
+      copy)[-(2 + parameters->sizeOfCOT + parameters->sizeOfCA)] =
+      static_cast<uint8_t>(rawTypeId(source, parameters));
   CS101_ASDU_setNumberOfElements(copy, CS101_ASDU_getNumberOfElements(source));
   if (!CS101_ASDU_addPayload(copy, CS101_ASDU_getPayload(source),
                              CS101_ASDU_getPayloadSize(source))) {
@@ -126,8 +189,15 @@ std::string Remote::rawMessageFormatter(const uint_fast8_t *msg,
     // The I-format ASDU header spans offsets 6..11 and needs at least 12
     // octets in the buffer to be read safely.
     if (messageSize >= 12) {
-      auto typeId = (IEC60870_5_TypeID)msg[IEC60870_TYPEID_OFFSET];
-      s += " | " + std::string(TypeID_toString(typeId));
+      // peer data: IEC60870_5_TypeID has no fixed underlying type and ends at
+      // 127, casting a larger octet to it is undefined behaviour
+      const auto rawType = msg[IEC60870_TYPEID_OFFSET];
+      if (rawType <= MAX_TYPE_ID) {
+        s += " | " + std::string(TypeID_toString(
+                         static_cast<IEC60870_5_TypeID>(rawType)));
+      } else {
+        s += " | UNKNOWN_TYPE_ID(" + std::to_string(rawType) + ")";
+      }
 
       numberOfObjects =
           static_cast<uint8_t>(msg[IEC60870_STRUCTURE_OFFSET] & 0b01111111);
@@ -276,8 +346,14 @@ py::dict Remote::rawMessageDictionaryFormatter(const uint_fast8_t *msg,
     // the ASDU header spans offsets 6..11 and needs at least 12 octets to be
     // read safely
     if (messageSize >= 12) {
-      type = static_cast<IEC60870_5_TypeID>(msg[IEC60870_TYPEID_OFFSET]);
-      d["type"] = type;
+      // peer data: see rawMessageFormatter, an octet above 127 is no type
+      const auto rawType = msg[IEC60870_TYPEID_OFFSET];
+      if (rawType <= MAX_TYPE_ID) {
+        type = static_cast<IEC60870_5_TypeID>(rawType);
+        d["type"] = type;
+      } else {
+        d["type"] = static_cast<int>(rawType);
+      }
 
       d["numberOfObjects"] =
           static_cast<uint8_t>(msg[IEC60870_STRUCTURE_OFFSET] & 0b01111111);
@@ -356,4 +432,29 @@ bool Remote::file_exists(const std::string &name) {
     return true;
   }
   return false;
+}
+
+std::string Remote::reportContainedFailure(const char *owner,
+                                           const char *site) noexcept {
+  try {
+    std::string message = "unknown exception";
+    try {
+      throw;
+    } catch (const std::exception &e) {
+      message = e.what();
+    } catch (...) {
+    }
+    constexpr std::size_t maxMessageLength = 200;
+    if (message.size() > maxMessageLength) {
+      message.resize(maxMessageLength);
+      message += "...";
+    }
+    std::string text = std::string("[c104.") + owner + "] " + site +
+                       "] Contained failure: " + message;
+    std::cerr << text << std::endl;
+    return text;
+  } catch (...) {
+    // a diagnostic must never throw out of the catch block of a C callback
+    return {};
+  }
 }

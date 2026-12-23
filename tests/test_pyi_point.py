@@ -133,7 +133,7 @@ class PointServerTestCase(unittest.TestCase):
         self.assertEqual(p.io_address, 11)
         self.assertEqual(p.type, c104.Type.M_ME_NC_1)
         self.assertIs(p.station, self.station)
-        self.assertIsInstance(p.processed_at, datetime.datetime)
+        self.assertIsInstance(p.processed_at, c104.DateTime)
         self.assertIsNone(p.recorded_at)
         self.assertIsNone(p.selected_by)
         self.assertEqual(p.timer_ms, 0)
@@ -399,7 +399,7 @@ class BatchTestCase(unittest.TestCase):
         batch = c104.Batch(cause=c104.Cot.PERIODIC)
         self.assertFalse(batch.has_points)
         self.assertEqual(batch.number_of_objects, 0)
-        self.assertEqual(batch.points, [])
+        self.assertEqual(batch.points, ())
 
     def test_batch_add_point(self):
         p1 = self.station.add_point(io_address=5, type=c104.Type.M_ME_NC_1)
@@ -418,6 +418,12 @@ class BatchTestCase(unittest.TestCase):
         batch = c104.Batch(cause=c104.Cot.SPONTANEOUS, points=pts)
         self.assertTrue(batch.is_sequence)
         self.assertEqual(batch.type, c104.Type.M_SP_NA_1)
+        # one object, or a time-tagged type: SQ = 0 (IEC 60870-5-101 7.3.1)
+        self.assertFalse(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=pts[:1]).is_sequence)
+        tagged = [
+            self.station.add_point(io_address=30 + i, info=c104.SingleInfo(False), timestamped=True) for i in range(2)
+        ]
+        self.assertFalse(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=tagged).is_sequence)
 
     def test_batch_incompatible_points_raises(self):
         other = self.server.add_station(common_address=99)

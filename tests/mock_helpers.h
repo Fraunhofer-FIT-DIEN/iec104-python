@@ -47,8 +47,6 @@
 #include "remote/TransportSecurity.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
 #include "types.h"
 
 #include <pybind11/pybind11.h> // ensures embedding interpreter for GIL paths

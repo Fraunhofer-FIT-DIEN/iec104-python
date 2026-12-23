@@ -50,9 +50,13 @@ public:
   DataPoint &operator=(const DataPoint &) = delete;
 
   /**
-   * @brief create a new DataPoint instance
+   * @brief create a new DataPoint instance from an information
    * @param dp_ioa information object address
-   * @param dp_type iec60870-5-104 information type
+   * @param dp_info initial information, the point stores a private copy; its
+   * class defines the point (V3 plan DEC-6)
+   * @param dp_timestamped send with time tag by default, std::nullopt: True
+   * if dp_info has recorded_at set or its class exists with time tag only
+   * (DEC-7)
    * @param dp_station station object reference
    * @param dp_report_ms auto reporting interval
    * @param dp_related_ioa related information object address, if any
@@ -60,10 +64,11 @@ public:
    * @param dp_cmd_mode command transmission mode (direct or select-and-execute)
    * @param tick_rate_ms outer tick rate of the owning server/client, must be
    * non-zero (Station::addPoint guarantees >= 50)
-   * @throws std::invalid_argument if type is invalid
+   * @throws std::invalid_argument if the information or an option is invalid
    */
   [[nodiscard]] static std::shared_ptr<DataPoint>
-  create(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+  create(std::uint_fast32_t dp_ioa, std::shared_ptr<Information> dp_info,
+         std::optional<bool> dp_timestamped,
          std::shared_ptr<Station> dp_station, std::uint_fast16_t dp_report_ms,
          std::optional<std::uint_fast32_t> dp_related_ioa,
          bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
@@ -71,9 +76,40 @@ public:
     Module::ScopedGilAcquire scoped("DataPoint.create");
 
     // Not using std::make_shared because the constructor is private.
-    return std::shared_ptr<DataPoint>(new DataPoint(
-        dp_ioa, dp_type, std::move(dp_station), dp_report_ms, dp_related_ioa,
-        dp_related_auto_return, dp_cmd_mode, tick_rate_ms));
+    return std::shared_ptr<DataPoint>(
+        new DataPoint(dp_ioa, std::move(dp_info), dp_timestamped,
+                      std::move(dp_station), dp_report_ms, dp_related_ioa,
+                      dp_related_auto_return, dp_cmd_mode, tick_rate_ms));
+  }
+
+  /**
+   * @brief create a new DataPoint instance from a type identification
+   * @details equals create() with Transformer::fromType(dp_type) and
+   * timestamped = whether dp_type carries a time tag
+   * @throws std::invalid_argument if type is invalid
+   */
+  [[nodiscard]] static std::shared_ptr<DataPoint>
+  create(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+         std::shared_ptr<Station> dp_station, std::uint_fast16_t dp_report_ms,
+         std::optional<std::uint_fast32_t> dp_related_ioa,
+         bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
+         std::uint_fast16_t tick_rate_ms);
+
+  /**
+   * @brief create a magic point: a point at a fixed address whose information
+   * class, and with it its type, is not fixed (V3 plan phase I)
+   * @details the point starts without information; setInfo() accepts every
+   * class that can define a point. It takes no part in interrogation,
+   * periodic transmission, background scan and batches.
+   * @throws std::invalid_argument if the address is invalid
+   */
+  [[nodiscard]] static std::shared_ptr<DataPoint>
+  createMagic(std::uint_fast32_t dp_ioa, std::shared_ptr<Station> dp_station,
+              std::uint_fast16_t tick_rate_ms) {
+    Module::ScopedGilAcquire scoped("DataPoint.createMagic");
+
+    return std::shared_ptr<DataPoint>(
+        new DataPoint(dp_ioa, std::move(dp_station), tick_rate_ms));
   }
 
   /**
@@ -85,7 +121,8 @@ private:
   /**
    * @brief create a new DataPoint instance
    * @param dp_ioa information object address
-   * @param dp_type iec60870-5-104 information type
+   * @param dp_info initial information (copied)
+   * @param dp_timestamped default time tag, std::nullopt: derived from dp_info
    * @param dp_station station object reference
    * @param dp_report_ms auto reporting interval
    * @param dp_related_ioa related information object address
@@ -94,20 +131,65 @@ private:
    * @param tick_rate_ms outer tick rate
    * @throws std::invalid_argument if arguments provided are not compatible
    */
-  DataPoint(std::uint_fast32_t dp_ioa, IEC60870_5_TypeID dp_type,
+  DataPoint(std::uint_fast32_t dp_ioa, std::shared_ptr<Information> dp_info,
+            std::optional<bool> dp_timestamped,
             std::shared_ptr<Station> dp_station,
             std::uint_fast16_t dp_report_ms,
             std::optional<std::uint_fast32_t> dp_related_ioa,
             bool dp_related_auto_return, CommandTransmissionMode dp_cmd_mode,
             std::uint_fast16_t tick_rate_ms);
 
+  /// @brief create a magic point, see createMagic()
+  DataPoint(std::uint_fast32_t dp_ioa, std::shared_ptr<Station> dp_station,
+            std::uint_fast16_t tick_rate_ms);
+
+  /// @throws std::invalid_argument naming the option, if this is a magic point
+  void refuseMagic(const char *option) const;
+
   bool is_server{false};
+
+  /// @brief the information class is not fixed (V3 plan phase I)
+  const bool magic{false};
 
   /// @brief IEC60870-5 remote address of this DataPoint
   const std::uint_fast32_t informationObjectAddress;
 
-  /// @brief IEC60870-5 TypeID for related remote message
-  const IEC60870_5_TypeID type;
+  /// @brief send with time tag unless a transmission says otherwise (DEC-7)
+  std::atomic_bool timestamped{false};
+
+  /// @brief part of interrogation responses (DEC-8)
+  std::atomic_bool interrogationEnabled{true};
+
+  /// @brief send the frozen reading spontaneously after a freeze (D4)
+  std::atomic_bool transmitOnFreeze{false};
+
+  /// @brief periodic transmission activated (P_AC_NA_1 QPA 3, E3)
+  std::atomic_bool periodicTransmission{true};
+
+  /// @brief changes are sent spontaneously (E4)
+  std::atomic_bool spontaneousOnChange{false};
+
+  /// @brief spontaneous transmissions without and with time tag (E4)
+  std::atomic_bool doubleTransmission{false};
+
+  /// @brief value of the last change-driven transmission of a measured value,
+  /// guarded by change_mutex
+  std::optional<double> changeBaseline{};
+  mutable std::mutex change_mutex;
+
+  /**
+   * @brief send a spontaneous report if the value or quality changed (E4)
+   * @param before value before the assignment
+   * @param qualityBefore quality before the assignment
+   */
+  void reportChange(const InfoValue &before, const InfoQuality &qualityBefore);
+
+  /**
+   * @brief add or drop recorded_at according to the time tag setting
+   * @details a timestamped point always has a recorded_at (now if missing),
+   * other points have none
+   */
+  static void normalizeTimeTag(Information &target, bool timestamped);
 
   /// @brief parent Station object (not owning pointer)
   std::weak_ptr<Station> station;
@@ -134,6 +216,12 @@ private:
   /// @brief guards the info pointer, which is replaced by the receive thread
   /// while other threads read it
   mutable std::mutex info_mutex;
+
+  /// @brief serializes onReceive() per point: swap, callback and restore of
+  /// one incoming message must not interleave with another one, otherwise a
+  /// rejected command could restore over (or install) another master's value.
+  /// Lock order: receive_mutex, then GIL, then info_mutex.
+  Module::GilAwareMutex receive_mutex{"DataPoint::receive_mutex"};
 
   /// @brief steady clock to calculate nextReportAt
   std::atomic<std::chrono::steady_clock::time_point> lastSentAt;
@@ -229,9 +317,147 @@ public:
 
   /**
    * @brief Get the IEC60870-5-104 information type of the DataPoint.
+   * @details the type of the information class in the form selected by
+   * isTimestamped() (V3 plan DEC-7, same result as v2 for points created by
+   * type)
    * @return The IEC60870_5_TypeID associated with this DataPoint
+   * @throws std::invalid_argument for a magic point without information
    */
   IEC60870_5_TypeID getType() const;
+
+  /**
+   * @brief test if the information class of this point can change
+   */
+  bool isMagic() const { return magic; }
+
+  /**
+   * @brief test if the point has an information: false for a magic point
+   * that was never assigned one, true for every other point
+   */
+  bool hasInfo() const;
+
+  /**
+   * @brief test if a received type belongs to this point
+   * @param type received type identification
+   * @param ignoreTimeTag compare the forms without time tag
+   * @return false for a magic point without information, never throws
+   */
+  bool matchesType(IEC60870_5_TypeID type, bool ignoreTimeTag) const;
+
+  /**
+   * @brief test if the point is transmitted with time tag by default
+   */
+  bool isTimestamped() const;
+
+  /**
+   * @brief test if the point is part of interrogation responses (DEC-8)
+   */
+  bool isInterrogationEnabled() const;
+
+  /**
+   * @brief include or exclude the point from every interrogation response
+   * @details 101 7.4.5: objects that are only transmitted cyclically need
+   * not be part of the response
+   */
+  void setInterrogationEnabled(bool value);
+
+  /**
+   * @brief group memberships (interrogation groups 1..16 or counter
+   * interrogation groups 1..4), ascending
+   * @throws std::invalid_argument if the station reference is gone
+   */
+  std::vector<std::uint8_t> getGroups();
+
+  /**
+   * @brief replace the group memberships, see Station::setPointGroups
+   * @throws std::invalid_argument if the station reference is gone or the
+   * groups are invalid for this point
+   */
+  void setGroups(const std::vector<int> &groups);
+
+  /**
+   * @brief freeze a counter point (DEC-9): copy the running value to the
+   * frozen reading, optionally reset the running value afterwards
+   * @throws std::invalid_argument if the point is no counter
+   */
+  void freezeCounter(bool reset);
+
+  /**
+   * @brief reset the running value of a counter point to 0 (FRZ 3)
+   * @throws std::invalid_argument if the point is no counter
+   */
+  void resetCounter();
+
+  /**
+   * @brief local freeze of a server-sided counter point (101 7.4.8 modes A
+   * and B), transmits the frozen reading with COT SPONTANEOUS if
+   * transmitOnFreeze is set
+   * @throws std::invalid_argument if the point is no server-sided counter
+   */
+  void freeze(bool reset);
+
+  /**
+   * @brief cancel the selection of this client command point (D7)
+   * @return true if the server confirmed the cancel positively
+   * @throws std::invalid_argument for server-sided points, points other than
+   * select-and-execute command points or a deleted connection
+   */
+  bool cancelSelection();
+
+  /**
+   * @brief test if the periodic transmission (report_ms) of this
+   * server-sided point is activated (101 7.4.9, P_AC_NA_1 QPA 3, E3)
+   * @throws std::invalid_argument for client-sided points
+   */
+  bool isPeriodicTransmission() const;
+
+  /**
+   * @brief activate or deactivate the periodic transmission of this point
+   * @details server-sided: switches it locally for all masters; client-sided:
+   * sends P_AC_NA_1 with QPA 3 and cause ACTIVATION or DEACTIVATION
+   * @param enabled activate (true) or deactivate (false)
+   * @param wait_for_response client only: wait for ACT_CON or DEACT_CON
+   * @return true if switched (server) or confirmed positively (client)
+   * @throws std::invalid_argument for points other than states, measured
+   * values and counters
+   */
+  bool setPeriodicTransmission(bool enabled, bool wait_for_response = true);
+
+  /// @brief test if a changed value or quality is sent spontaneously (E4)
+  bool isSpontaneousOnChange() const;
+
+  /// @throws std::invalid_argument if no server-sided state or measured value
+  void setSpontaneousOnChange(bool value);
+
+  /// @brief test if spontaneous transmissions are sent twice (E4)
+  bool isDoubleTransmission() const;
+
+  /// @throws std::invalid_argument for types without both forms (104 9.6)
+  void setDoubleTransmission(bool value);
+
+  /// @brief test if a freeze transmits the frozen reading (D4)
+  bool isTransmitOnFreeze() const;
+
+  /**
+   * @brief transmit the frozen reading spontaneously after every freeze,
+   * local or by command (101 7.4.8 modes A and D)
+   * @throws std::invalid_argument if the point is no server-sided counter
+   */
+  void setTransmitOnFreeze(bool value);
+
+  /**
+   * @brief select if the point is transmitted with time tag by default
+   * @details switching on keeps recorded_at (processed_at is used as time tag
+   * while none is set), switching off drops recorded_at
+   * @throws std::invalid_argument if the information class has no such form
+   */
+  void setTimestamped(bool value);
+
+  /**
+   * @brief test if an information may be sent as return information (COT
+   * 11/12): single, double and step position information only
+   */
+  static bool isReturnInformation(const Information &target);
 
   /**
    * @brief Get automatic report transmission interval of this point
@@ -340,8 +566,13 @@ public:
    * @param message incoming message information
    * @return response handling information (success, failure or none)
    */
+  /**
+   * @param store false: the point keeps its information, the callback still
+   * sees the message (test frames, V3 plan E5)
+   */
   CommandResponseState
-  onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message);
+  onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
+            bool store = true);
 
   /**
    * @brief set python callback that will be executed on every incoming message
@@ -400,12 +631,22 @@ public:
    * @brief transmit point
    * @param cause cause of transmission
    * @param originator address of originator (only as server)
+   * @param timestamp send with (true) or without (false) time tag,
+   * std::nullopt follows isTimestamped(); causes 1, 2 and 20..36 never carry
+   * a time tag
+   * @param strict reject a cause the type does not allow (104 clause 9):
+   * monitoring types as listed in the type/cause table, commands of a client
+   * only ACTIVATION and DEACTIVATION, commands of a server only
+   * confirmations, terminations and the negative replies 44..47
    * @return success information
    * @throws std::invalid_argument if parent station or connection reference is
-   * invalid
+   * invalid, a time tag is requested for a cause that forbids it, or strict
+   * and the cause is not allowed
    */
   bool transmit(CS101_CauseOfTransmission cause = CS101_COT_UNKNOWN_COT,
-                uint_fast8_t originator = 0);
+                uint_fast8_t originator = 0,
+                std::optional<bool> timestamp = std::nullopt,
+                bool strict = true, bool test = false);
 
   /**
    * @brief Remove reference to station, do not call this method, this is called
@@ -424,7 +665,10 @@ public:
   std::string toString() const {
     std::ostringstream oss;
     oss << "<c104.Point io_address=" << std::to_string(informationObjectAddress)
-        << ", type=" << TypeID_toString(type) << ", info=" << getInfo()->name()
+        << ", type=" << (hasInfo() ? TypeID_toString(getType()) : "None")
+        << ", magic=" << bool_toString(magic)
+        << ", timestamped=" << bool_toString(timestamped.load())
+        << ", info=" << (hasInfo() ? getInfo()->name() : "None")
         << ", report_ms=" << std::to_string(reportInterval_ms.load())
         << ", related_io_address=";
 

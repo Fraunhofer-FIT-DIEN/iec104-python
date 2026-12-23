@@ -29,7 +29,9 @@
  *
  */
 
+#include <algorithm>
 #include <new>
+#include <thread>
 
 #include "Client.h"
 #include "Connection.h"
@@ -39,7 +41,7 @@
 #include "remote/Helper.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
+#include "transformer/Type.h"
 
 using namespace Remote;
 using namespace std::chrono_literals;
@@ -92,18 +94,16 @@ Connection::Connection(
   Assert_Port(_port);
 
   if (security) {
-    connection =
-        CS104_Connection_createSecure(ip.c_str(), _port, security->get());
+    connection = CS104_Connection_createSecure(
+        ip.c_str(), _port, security->get(TransportSecurity::Role::CLIENT));
   } else {
     connection = CS104_Connection_create(ip.c_str(), _port);
   }
   connectionString = connectionStringFormatter(ip, _port);
 
-  // use lib60870-C defaults for connection timeouts
-  // auto param = CS104_Connection_getAPCIParameters(connection);
-  // param->t0 = 10; // socket connect timeout
-  // param->t1 = 15; // acknowledgement timeout
-  // param->t2 = 10; // acknowledgement interval
+  // IEC 60870-5-104 9.6 defaults: t0 = 30 s (lib60870 uses 10 s), t1 = 15 s,
+  // t2 = 10 s, t3 = 20 s, k = 12, w = 8 (the others match lib60870)
+  CS104_Connection_getAPCIParameters(connection)->t0 = 30;
 
   if (originator_address > 0) {
     setOriginatorAddress(originator_address);
@@ -117,6 +117,35 @@ Connection::Connection(
   CS104_Connection_setASDUReceivedHandler(connection, &Connection::asduHandler,
                                           key);
   DEBUG_PRINT(Debug::Connection, "Created");
+}
+
+void Connection::setLocalAddress(const std::string &local_ip,
+                                 const std::uint_fast16_t local_port) {
+  if (local_ip == "localhost" || local_ip == "lo") {
+    throw std::invalid_argument("IP " + local_ip + " is invalid!");
+  }
+  Assert_IPv4(local_ip);
+  if (local_port > 65535) {
+    throw std::invalid_argument("Port " + std::to_string(local_port) +
+                                " is invalid!");
+  }
+  std::lock_guard<std::mutex> const params_lock(parameters_mutex);
+  if (state.load() != CLOSED || everConnected.load()) {
+    throw std::runtime_error(
+        "The local address can only be set before the first connect");
+  }
+  localIp = local_ip;
+  localPort = local_port;
+  // lib60870 binds before every connect (CS104_Connection_connectAsync)
+  CS104_Connection_setLocalAddress(connection, localIp.c_str(),
+                                   static_cast<int>(localPort));
+}
+
+bool Connection::isTransmitBufferFull() const {
+  if (!isOpen()) {
+    return false;
+  }
+  return CS104_Connection_isTransmitBufferFull(connection);
 }
 
 Connection::~Connection() {
@@ -157,6 +186,22 @@ std::shared_ptr<Connection> Connection::getInstance(void *key) {
     return it->second.lock();
   }
   return {nullptr};
+}
+
+const void *Connection::getClientThreadTag() const {
+  const auto owner = getClient();
+  return owner ? owner->getReceiveThreadTag() : nullptr;
+}
+
+std::vector<std::shared_ptr<Connection>> Connection::getAllInstances() {
+  std::vector<std::shared_ptr<Connection>> live;
+  std::lock_guard<std::mutex> lock(instanceMapMutex);
+  for (auto &entry : instanceMap) {
+    if (auto connection = entry.second.lock()) {
+      live.push_back(std::move(connection));
+    }
+  }
+  return live;
 }
 
 std::string Connection::getConnectionString() const { return connectionString; }
@@ -222,10 +267,20 @@ void Connection::setOriginatorAddress(uint_fast8_t address) {
   if (prev != address) {
     originatorAddress.store(address);
 
-    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
-    auto parameters = CS104_Connection_getAppLayerParameters(connection);
-    parameters->originatorAddress = address;
-    CS104_Connection_setAppLayerParameters(connection, parameters);
+    // a single byte store instead of copying the whole live parameter block
+    // onto itself while the receive thread reads it. lib60870 reads
+    // alParameters without a lock, so this remains a formal (benign, single
+    // byte) race inside lib60870; the other parameters are no longer
+    // rewritten.
+    // not from a callback of this connection: lib60870 holds its state lock
+    // there, and a sender waits for that lock with connection_mutex held
+    std::unique_lock<Module::GilAwareMutex> lock(connection_mutex,
+                                                 std::defer_lock);
+    if (!isOwnThread()) {
+      lock.lock();
+    }
+    CS104_Connection_setOriginatorAddress(connection,
+                                          static_cast<uint8_t>(address));
   }
 }
 
@@ -244,6 +299,18 @@ void Connection::connect() {
     throw std::runtime_error("Cannot connect: connection was removed from "
                              "its client");
   }
+  // an explicit connect revokes an earlier explicit disconnect
+  keepClosed.store(false);
+  connectImpl(false);
+}
+
+void Connection::connectImpl(const bool automatic) {
+  if (automatic && keepClosed.load()) {
+    DEBUG_PRINT(Debug::Connection,
+                "connect] Skip reconnect, disconnected by the user: " +
+                    getConnectionString());
+    return;
+  }
 
   ConnectionState const current = state.load();
   if (current == OPEN || current == OPEN_MUTED || CLOSED_AWAIT_OPEN == current)
@@ -260,9 +327,41 @@ void Connection::connect() {
   DEBUG_PRINT(Debug::Connection,
               "connect] Asynchronous connect to " + getConnectionString());
 
-  // connect
-  setState(CLOSED_AWAIT_OPEN);
+  // connect: leave CLOSED under parameters_mutex, so a protocol parameter
+  // write either completes before lib60870 reads the block or is refused
+  {
+    std::lock_guard<std::mutex> const params_lock(parameters_mutex);
+    everConnected.store(true);
+    setState(CLOSED_AWAIT_OPEN);
+  }
 
+  if (isOwnThread()) {
+    // called from a callback on our own receive thread (SECURITY.md M2):
+    // CS104_Connection_close() would join this very thread, so the reopen
+    // runs on a neutral thread once the handler returned
+    try {
+      runDetached([](Connection &self) { self.reopenLink(); });
+    } catch (...) {
+      setState(CLOSED);
+      throw;
+    }
+    return;
+  }
+  reopenLink();
+}
+
+bool Connection::isOwnThread() const noexcept {
+  return Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey);
+}
+
+void Connection::runDetached(void (*work)(Connection &)) {
+  std::thread([self = shared_from_this(), work]() {
+    work(*self);
+    // may run ~Connection() here, on a thread lib60870 can be joined from
+  }).detach();
+}
+
+void Connection::reopenLink() {
   // close joins the receive thread, which may be waiting for the GIL
   Module::ScopedGilRelease const scoped("Connection.connect");
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
@@ -275,12 +374,19 @@ void Connection::connect() {
 }
 
 void Connection::disconnect() {
+  // sticks: a reconnect queued by an earlier connection loss must not undo it
+  keepClosed.store(true);
+
   ConnectionState const current = state.load();
   if (CLOSED == current || OPEN_AWAIT_CLOSED == current) {
     return;
   }
 
   if (current == CLOSED_AWAIT_OPEN) {
+    // closing now would block up to t0 in the pending socket connect; the
+    // connection is closed by setClosed() if the attempt fails, or by
+    // closePendingOpen() on a neutral thread once it opened (independent of
+    // the client's run thread, which may be stopped by then)
     DEBUG_PRINT(Debug::Connection,
                 "connect] Wait for opening before closing to " +
                     getConnectionString());
@@ -291,17 +397,35 @@ void Connection::disconnect() {
   // a pending initialization of this opening is pointless from now on
   cancelInit();
 
-  if (CLOSED_AWAIT_RECONNECT == current) {
-    setState(CLOSED);
-  } else {
+  bool const awaitingReconnect = CLOSED_AWAIT_RECONNECT == current;
+  if (!awaitingReconnect) {
     setState(OPEN_AWAIT_CLOSED);
   }
 
+  if (isOwnThread()) {
+    // called from a callback on our own receive thread (SECURITY.md M2):
+    // close on a neutral thread once the handler returned, the CLOSED event
+    // completes the transition as usual
+    if (awaitingReconnect) {
+      runDetached([](Connection &self) { self.closeLink(true); });
+    } else {
+      runDetached([](Connection &self) { self.closeLink(false); });
+    }
+    return;
+  }
+  closeLink(awaitingReconnect);
+}
+
+void Connection::closeLink(const bool awaitingReconnect) {
   // free connection thread (joins it, so it must not wait for our GIL)
   {
     Module::ScopedGilRelease const scoped("Connection.disconnect");
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
     CS104_Connection_close(connection);
+  }
+  if (awaitingReconnect) {
+    // CLOSED (parameters writable) only once the receive thread is gone
+    setState(CLOSED);
   }
 
   // print
@@ -310,10 +434,27 @@ void Connection::disconnect() {
 }
 
 void Connection::detach() {
+  keepClosed.store(true);
   // release the client first, so the close below cannot schedule a reconnect
   {
     std::lock_guard<std::mutex> const lock(client_mutex);
     client.reset();
+  }
+
+  if (isOwnThread()) {
+    // remove_connection() from a callback on our own receive thread
+    // (SECURITY.md M2): close on a neutral thread once the handler returned
+    cancelInit();
+    runDetached([](Connection &self) {
+      {
+        Module::ScopedGilRelease const scoped("Connection.detach");
+        std::lock_guard<Module::GilAwareMutex> const lock(
+            self.connection_mutex);
+        CS104_Connection_close(self.connection);
+      }
+      self.setState(CLOSED);
+    });
+    return;
   }
 
   {
@@ -335,6 +476,10 @@ bool Connection::isOpen() const {
 
 bool Connection::isMuted() const { return state == OPEN_MUTED; }
 
+bool Connection::isStarted() const {
+  return transferStarted.load() && isOpen();
+}
+
 bool Connection::isInitializationPending() const {
   return initClaim.load() != 0;
 }
@@ -349,6 +494,13 @@ bool Connection::mute() const {
   DEBUG_PRINT(Debug::Connection,
               "mute] Mute connection to " + getConnectionString());
 
+  // no user data after STOPDT act (IEC 60870-5-104 5.3)
+  transferStarted.store(false);
+  if (isOwnThread()) {
+    // lib60870 holds the state lock in a callback, see sendLater
+    return const_cast<Connection *>(this)->sendLater(
+        [](Connection &self) { self.mute(); });
+  }
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   CS104_Connection_sendStopDT(connection);
   return true;
@@ -364,6 +516,11 @@ bool Connection::unmute() const {
   DEBUG_PRINT(Debug::Connection,
               "unmute] Unmute connection to " + getConnectionString());
 
+  if (isOwnThread()) {
+    // lib60870 holds the state lock in a callback, see sendLater
+    return const_cast<Connection *>(this)->sendLater(
+        [](Connection &self) { self.unmute(); });
+  }
   std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
   CS104_Connection_sendStartDT(connection);
   return true;
@@ -391,7 +548,7 @@ void Connection::endInit(const std::uint_fast64_t claim) {
 void Connection::cancelInit() { initClaim.store(0); }
 
 void Connection::runInit(const std::uint_fast64_t claim,
-                         const ConnectionInit procedure) {
+                         const ConnectionInit procedure, const bool reinit) {
   if (initClaim.load() != claim) {
     // the connection was closed, reopened or detached while the task waited in
     // the queue: this initialization belongs to a past generation
@@ -450,7 +607,11 @@ void Connection::runInit(const std::uint_fast64_t claim,
   // is usable. Only the mute this initialization owns may be lifted - every
   // close, reopen and detach cancels the claim, so an intact claim proves that
   // the mute below is still this generation's, and the CAS itself neither
-  // resurrects CLOSED nor touches the awaiting states
+  // resurrects CLOSED nor touches the awaiting states. A re-initialization
+  // runs on a started connection and leaves the state alone
+  if (reinit) {
+    return;
+  }
   if (initClaim.load() == claim) {
     ConnectionState prev = OPEN_MUTED;
     if (state.compare_exchange_strong(prev, OPEN)) {
@@ -460,6 +621,72 @@ void Connection::runInit(const std::uint_fast64_t claim,
     DEBUG_PRINT(Debug::Connection,
                 "init] Drop reconciliation of " + getConnectionString());
   }
+}
+
+bool Connection::isAcceptTestFrames() const { return acceptTestFrames.load(); }
+
+void Connection::setAcceptTestFrames(const bool value) {
+  acceptTestFrames.store(value);
+}
+
+bool Connection::isReinitOnEndOfInitialization() const {
+  return reinitOnEndOfInitialization.load();
+}
+
+void Connection::setReinitOnEndOfInitialization(const bool value) {
+  reinitOnEndOfInitialization.store(value);
+}
+
+void Connection::handleEndOfInitialization(
+    std::shared_ptr<Object::Station> station, const std::uint_fast8_t coi) {
+  // the callback runs first, the re-initialization is queued behind it
+  if (auto c = getClient()) {
+    c->onEndOfInitialization(std::move(station), coi);
+  }
+  requestReinitialization();
+}
+
+bool Connection::requestReinitialization() {
+  if (!reinitOnEndOfInitialization.load() || !isStarted()) {
+    return false;
+  }
+  ConnectionInit const procedure = init.load();
+  if (procedure != INIT_ALL && procedure != INIT_INTERROGATION &&
+      procedure != INIT_CLOCK_SYNC) {
+    return false;
+  }
+  // the claim of a pending (initial or repeated) initialization absorbs every
+  // further request: a burst of M_EI_NA_1 frames queues one task at most
+  std::uint_fast64_t claim = 0;
+  if (!beginInit(claim)) {
+    DEBUG_PRINT(Debug::Connection,
+                "reinit] Initialization already pending for " +
+                    getConnectionString());
+    return false;
+  }
+  auto c = getClient();
+  if (!c) {
+    endInit(claim);
+    return false;
+  }
+  std::weak_ptr<Connection> weakSelf = shared_from_this();
+  try {
+    c->scheduleTask(
+        [weakSelf, claim, procedure]() {
+          if (auto self = weakSelf.lock()) {
+            self->runInit(claim, procedure, true);
+          }
+        },
+        -1);
+  } catch (const std::exception &e) {
+    endInit(claim);
+    printContainedFailure("reinit", "Cannot schedule re-initialization",
+                          e.what());
+    return false;
+  }
+  DEBUG_PRINT(Debug::Connection,
+              "reinit] Re-initialize " + getConnectionString());
+  return true;
 }
 
 bool Connection::runPendingInitializationForTesting() {
@@ -472,6 +699,15 @@ bool Connection::runPendingInitializationForTesting() {
 }
 
 void Connection::setMuted(bool value) {
+  // STARTDT_CON (value false) starts, STOPDT_CON (value true) stops the data
+  // transfer, independent of the initialization state below
+  transferStarted.store(!value);
+  if (!value) {
+    // the connection that received STARTDT_CON is the started one (G2)
+    markStarted();
+  } else {
+    ++stopConfirmations;
+  }
   ConnectionState current = state.load();
   if (OPEN == current && value) {
     // print
@@ -535,6 +771,8 @@ void Connection::setMuted(bool value) {
 
 void Connection::setOpen() {
   // DO NOT LOCK connection_mutex: connect locks
+  // a new TCP connection starts in the stopped state (IEC 60870-5-104 5.3)
+  transferStarted.store(false);
   ConnectionState current = state.load();
 
   if (OPEN == current || OPEN_MUTED == current) {
@@ -545,28 +783,25 @@ void Connection::setOpen() {
   }
 
   if (OPEN_AWAIT_CLOSED == current) {
-    if (auto c = getClient()) {
-      std::weak_ptr<Connection> weakSelf =
-          shared_from_this(); // Weak reference to `this`
-      try {
-        c->scheduleTask(
-            [weakSelf]() {
-              auto self = weakSelf.lock();
-              if (!self)
-                return; // Prevent running if `this` was destroyed
-
-              self->disconnect();
-            },
-            -1);
-      } catch (const std::exception &e) {
-        // a dropped disconnect keeps the connection in OPEN_AWAIT_CLOSED: the
-        // reopen below recovers it, so no guard has to be released here
-        printContainedFailure("set_open", "Cannot schedule disconnect",
-                              e.what());
-      } catch (...) {
-        printContainedFailure("set_open", "Cannot schedule disconnect",
-                              nullptr);
-      }
+    // disconnect() was requested while connecting: close on a neutral thread.
+    // Not on this receive thread (CS104_Connection_close() would self-join)
+    // and not via the client's run thread: it may be stopped already
+    // (Client.stop() during CLOSED_AWAIT_OPEN), which used to leave the
+    // connection wedged in OPEN_AWAIT_CLOSED with an open socket.
+    // disconnect() would return early in OPEN_AWAIT_CLOSED, hence a
+    // dedicated close.
+    std::weak_ptr<Connection> weakSelf =
+        shared_from_this(); // Weak reference to `this`
+    try {
+      std::thread([weakSelf]() {
+        if (auto self = weakSelf.lock()) {
+          self->closePendingOpen();
+        }
+      }).detach();
+    } catch (const std::exception &e) {
+      printContainedFailure("set_open", "Cannot close pending open", e.what());
+    } catch (...) {
+      printContainedFailure("set_open", "Cannot close pending open", nullptr);
     }
     return;
   }
@@ -579,7 +814,8 @@ void Connection::setOpen() {
   // unmute() does nothing unless the connection is already open
   setState(OPEN_MUTED);
 
-  if (INIT_MUTED != init) {
+  // in a redundancy group the other open members stay stopped (G2)
+  if (INIT_MUTED != init && claimStart()) {
     if (auto c = getClient()) {
       std::weak_ptr<Connection> weakSelf =
           shared_from_this(); // Weak reference to `this`
@@ -607,8 +843,30 @@ void Connection::setOpen() {
               "set_open] Opened connection to " + getConnectionString());
 }
 
+void Connection::closePendingOpen() {
+  if (state.load() != OPEN_AWAIT_CLOSED) {
+    return; // connect() or another close took over meanwhile
+  }
+  cancelInit();
+  {
+    Module::ScopedGilRelease const scoped("Connection.closePendingOpen");
+    std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+    // joins the receive thread once its setOpen() handler returned; the
+    // CLOSED event it raises completes the transition (setClosed)
+    CS104_Connection_close(connection);
+  }
+  // normally the CLOSED event already moved the state on; a handler that
+  // could not run (instance gone, shutdown) must not leave it wedged
+  if (state.load() == OPEN_AWAIT_CLOSED) {
+    setState(CLOSED);
+  }
+  DEBUG_PRINT(Debug::Connection,
+              "close_pending_open] Closed " + getConnectionString());
+}
+
 void Connection::setClosed() {
   // DO NOT LOCK connection_mutex: disconnect locks
+  transferStarted.store(false);
   ConnectionState const current = state.load();
 
   if (CLOSED == current) {
@@ -621,6 +879,8 @@ void Connection::setClosed() {
   // the queued initialization may be dropped with a stopping client thread,
   // so closing has to release the guard itself
   cancelInit();
+  // a directory the server did not finish belongs to the closed connection
+  clearSpontaneousDirectory();
 
   if (CLOSED_AWAIT_OPEN != current && CLOSED_AWAIT_RECONNECT != current) {
     // set disconnected if connected previously
@@ -636,14 +896,18 @@ void Connection::setClosed() {
 
       std::weak_ptr<Connection> weakSelf =
           shared_from_this(); // Weak reference to `this`
+      std::uint_fast64_t const generation = ++closeGeneration;
       try {
         c->scheduleTask(
-            [weakSelf]() {
+            [weakSelf, generation]() {
               auto self = weakSelf.lock();
               if (!self)
                 return; // Prevent running if `this` was destroyed
+              if (self->closeGeneration.load() != generation)
+                return; // superseded by a newer close
 
-              self->connect();
+              // skipped if disconnect() was called meanwhile
+              self->connectImpl(true);
             },
             1000);
       } catch (const std::exception &e) {
@@ -658,6 +922,9 @@ void Connection::setClosed() {
       }
     }
   }
+
+  // the started member of a redundancy group is gone: start the next one
+  failOver();
 
   DEBUG_PRINT(Debug::Connection,
               "set_closed] Connection closed to " + getConnectionString());
@@ -675,6 +942,7 @@ void Connection::prepareCommandSuccess(
   }
   expectedResponseMap[cmdId] = process_state;
   expectedResponseMapCount[cmdId] = 0;
+  expectedTerminations.erase(cmdId);
 }
 
 bool Connection::awaitCommandSuccess(const std::string &cmdId) {
@@ -684,8 +952,9 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
   auto const it = expectedResponseMap.find(cmdId);
   if (it != expectedResponseMap.end()) {
 
-    auto const end = std::chrono::steady_clock::now() +
-                     std::chrono::milliseconds(commandTimeout_ms.load());
+    auto const begin = std::chrono::steady_clock::now();
+    auto const end =
+        begin + std::chrono::milliseconds(commandTimeout_ms.load());
 
     DEBUG_PRINT(Debug::Connection, "await_command_success] Await " + cmdId);
 
@@ -696,6 +965,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
     // failure. Holding the map lock while checking closes the race: the setter
     // either got the lock first (and the state below already shows the result)
     // or it is still blocked, so wait_until() is entered before it notifies.
+    bool timedOut = false;
     while (true) {
       auto const _it = expectedResponseMap.find(cmdId);
 
@@ -717,14 +987,19 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
         break; // result
       }
 
+      if (timedOut) {
+        DEBUG_PRINT(Debug::Connection,
+                    "await_command_success] Timeout " + cmdId);
+        break; // timeout, the state was re-checked once more above
+      }
+
       DEBUG_PRINT(Debug::Connection,
                   "await_command_success] Non-topic " + cmdId);
 
-      if (response_wait.wait_until(map_lock, end) == std::cv_status::timeout) {
-        DEBUG_PRINT(Debug::Connection,
-                    "await_command_success] Timeout " + cmdId);
-        break; // timeout
-      }
+      // spurious and unrelated wake-ups loop back to the state check; a
+      // result stored right at the deadline is still evaluated once
+      timedOut =
+          response_wait.wait_until(map_lock, end) == std::cv_status::timeout;
     }
 
     // delete cmd if still valid
@@ -733,6 +1008,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
       expectedResponseMap.erase(_it);
     }
     // delete cmd from count if still valid
+    expectedTerminations.erase(cmdId);
     auto const _countIt = expectedResponseMapCount.find(cmdId);
     if (_countIt != expectedResponseMapCount.end()) {
       expectedResponseMapCount.erase(_countIt);
@@ -740,7 +1016,7 @@ bool Connection::awaitCommandSuccess(const std::string &cmdId) {
 
     // print
     DEBUG_PRINT(Debug::Connection, "await_command_success] Stats " + cmdId +
-                                       " | TOTAL " + TICTOCNOW(end));
+                                       " | TOTAL " + TICTOCNOW(begin));
   }
 
   map_lock.unlock();
@@ -780,6 +1056,13 @@ void Connection::setCommandSuccess(
       } else {
         switch (expectedResponseMap[cmdId]) {
         case COMMAND_AWAIT_CON:
+          // an ACT_TERM never precedes the ACT_CON of its command: it
+          // terminates an earlier command of this address that completed on
+          // its ACT_CON (direct commands, DEC-11), keep waiting
+          if (message->getCauseOfTransmission() ==
+              CS101_COT_ACTIVATION_TERMINATION) {
+            break;
+          }
           expectedResponseMap[cmdId] =
               (message->getCauseOfTransmission() == CS101_COT_ACTIVATION_CON)
                   ? COMMAND_SUCCESS
@@ -793,7 +1076,7 @@ void Connection::setCommandSuccess(
             // increase counter on new CON
             expectedResponseMapCount[cmdId]++;
             break;
-          case CS101_COT_ACTIVATION_TERMINATION:
+          case CS101_COT_ACTIVATION_TERMINATION: {
             // error, if TERM before CON
             if (expectedResponseMapCount[cmdId] < 1) {
               expectedResponseMap[cmdId] = COMMAND_FAILURE;
@@ -802,11 +1085,16 @@ void Connection::setCommandSuccess(
             // decrease counter on new TERM
             expectedResponseMapCount[cmdId]--;
 
-            // all CONs have a TERM => Success
-            if (expectedResponseMapCount[cmdId] == 0) {
+            // all CONs have a TERM and, for the global common address, all
+            // known stations terminated => Success
+            std::size_t &remaining = expectedTerminations[cmdId];
+            if (remaining > 0) {
+              remaining--;
+            }
+            if (expectedResponseMapCount[cmdId] == 0 && remaining == 0) {
               expectedResponseMap[cmdId] = COMMAND_SUCCESS;
             }
-            break;
+          } break;
           default:
             expectedResponseMap[cmdId] = COMMAND_FAILURE;
           }
@@ -817,13 +1105,19 @@ void Connection::setCommandSuccess(
                                            ? COMMAND_SUCCESS
                                            : COMMAND_FAILURE;
           break;
+        case COMMAND_AWAIT_DEACT_CON:
+          // a selection cancel is answered by DEACT_CON only (101 7.4.7)
+          expectedResponseMap[cmdId] =
+              (message->getCauseOfTransmission() == CS101_COT_DEACTIVATION_CON)
+                  ? COMMAND_SUCCESS
+                  : COMMAND_FAILURE;
+          break;
         case COMMAND_AWAIT_REQUEST:
-          // The server responds to a read command with TWO ASDUs: the value
-          // (COT=REQUEST, low-priority queue) and ACT_CON (COT=ACTIVATION_CON,
-          // high-priority queue).  ACT_CON can arrive first.  Only the value
-          // (COT=REQUEST) completes the read; a positive ACT_CON is an
-          // intermediate confirmation, not success.  A negative ACT_CON is an
-          // error.
+          // A read is answered by the object with COT=REQUEST (success) or by
+          // the mirrored request with P/N=1 and COT 44..47 (failure, handled
+          // above). Servers before c104 3.0 also sent a positive ACT_CON,
+          // which is not defined for C_RD (IEC 60870-5-101 7.3.4.3): ignore
+          // it and keep waiting for the object.
           if (message->getCauseOfTransmission() == CS101_COT_REQUEST) {
             expectedResponseMap[cmdId] = COMMAND_SUCCESS;
           } else if (message->isNegative()) {
@@ -855,6 +1149,8 @@ void Connection::cancelCommandSuccess(const std::string &cmdId) {
   if (it != expectedResponseMap.end()) {
     expectedResponseMap.erase(it);
   }
+  expectedResponseMapCount.erase(cmdId);
+  expectedTerminations.erase(cmdId);
 }
 
 bool Connection::hasStations() const {
@@ -891,6 +1187,13 @@ bool Connection::hasStation(const std::uint_fast16_t commonAddress) const {
 
 std::shared_ptr<Object::Station>
 Connection::addStation(std::uint_fast16_t commonAddress) {
+  // 0 is not used and 65535 is the global address (101 7.2.4): neither
+  // addresses a station
+  if (commonAddress < 1 || commonAddress >= IEC60870_GLOBAL_COMMON_ADDRESS) {
+    throw std::invalid_argument("Common address " +
+                                std::to_string(commonAddress) +
+                                " is invalid, a station has 1..65534");
+  }
   // check and insert under the same lock: the receive thread (auto-created
   // stations) and Python may add the same CA concurrently
   std::lock_guard<Module::GilAwareMutex> const lock(stations_mutex);
@@ -944,7 +1247,8 @@ std::shared_ptr<ProtocolParameters> Connection::getParameters() const {
       CS104_Connection_getAPCIParameters(connection), shared_from_this(),
       [this]() { return state.load() != CLOSED; },
       "while the connection is not closed, call Connection.disconnect() "
-      "first");
+      "first",
+      &parameters_mutex, [this]() { return everConnected.load(); });
 }
 
 void Connection::onReceiveRaw(unsigned char *msg, int msgSize) {
@@ -1102,16 +1406,35 @@ bool Connection::interrogation(std::uint_fast16_t commonAddress,
                                const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.interrogation");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
 
   if (qualifier < IEC60870_QOI_STATION || qualifier > IEC60870_QOI_GROUP_16)
     throw std::invalid_argument("Invalid qualifier " +
                                 std::to_string(qualifier));
 
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "interrogation", wait_for_response, [=](Connection &self) {
+          self.interrogation(commonAddress, cause, qualifier, false);
+        });
+  }
+
   std::string const cmdId = std::to_string(commonAddress) + "-C_IC_NA_1-0";
   if (wait_for_response) {
+    // with the global common address every station answers with its own
+    // ACT_CON .. ACT_TERM (V3 plan D2): wait for all known stations
+    const std::size_t stations =
+        commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS
+            ? std::max<std::size_t>(1, getStations().size())
+            : 0;
     prepareCommandSuccess(cmdId, COMMAND_AWAIT_CON_TERM);
+    if (stations > 0) {
+      std::lock_guard<Module::GilAwareMutex> const map_lock(
+          expectedResponseMap_mutex);
+      expectedTerminations[cmdId] = stations;
+    }
   }
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
@@ -1137,12 +1460,35 @@ bool Connection::counterInterrogation(
     const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.counterInterrogation");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "counter_interrogation", wait_for_response, [=](Connection &self) {
+          self.counterInterrogation(commonAddress, cause, qualifier, freeze,
+                                    false);
+        });
+  }
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CI_NA_1-0";
   if (wait_for_response) {
-    prepareCommandSuccess(cmdId, COMMAND_AWAIT_CON_TERM);
+    // a freeze or reset is confirmed by ACT_CON only, no ACT_TERM follows
+    // (101 7.4.8); a read with the global common address waits for the
+    // ACT_TERM of every known station (V3 plan D3)
+    const bool read = freeze == CS101_FreezeOfCounterInterrogation::READ;
+    const std::size_t stations =
+        read && commonAddress == IEC60870_GLOBAL_COMMON_ADDRESS
+            ? std::max<std::size_t>(1, getStations().size())
+            : 0;
+    prepareCommandSuccess(cmdId,
+                          read ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
+    if (stations > 0) {
+      std::lock_guard<Module::GilAwareMutex> const map_lock(
+          expectedResponseMap_mutex);
+      expectedTerminations[cmdId] = stations;
+    }
   }
 
   const auto qcc = static_cast<std::uint_fast8_t>(qualifier) |
@@ -1164,19 +1510,33 @@ bool Connection::counterInterrogation(
 }
 
 bool Connection::clockSync(std::uint_fast16_t commonAddress,
-                           const bool wait_for_response) {
+                           const bool wait_for_response,
+                           std::optional<Object::DateTime> dateTime) {
   Module::ScopedGilRelease const scoped("Connection.clockSync");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread("clock_sync", wait_for_response,
+                             [=](Connection &self) {
+                               self.clockSync(commonAddress, false, dateTime);
+                             });
+  }
+
+  // encode before anything is prepared: an out-of-range time raises; the
+  // station is resolved now, UTC for the global address or an unknown station
+  const auto station = getStation(commonAddress);
+  const auto settings =
+      station ? station->getTimeSettings() : Object::StationTime{};
+  sCP56Time2a time{};
+  settings.encode(dateTime.value_or(Object::DateTime::now()), time);
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_CS_NA_1-0";
   if (wait_for_response) {
     prepareCommandSuccess(cmdId);
   }
-
-  sCP56Time2a time{};
-  from_time_point(&time, std::chrono::system_clock::now());
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
   bool const result =
@@ -1193,40 +1553,85 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
   return result;
 }
 
+bool Connection::resetProcess(const std::uint_fast16_t commonAddress,
+                              const CS101_QualifierOfResetProcess qualifier,
+                              const bool wait_for_response) {
+  Module::ScopedGilRelease const scoped("Connection.resetProcess");
+
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
+    return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "reset_process", wait_for_response, [=](Connection &self) {
+          self.resetProcess(commonAddress, qualifier, false);
+        });
+  }
+
+  std::string const cmdId = std::to_string(commonAddress) + "-C_RP_NA_1-0";
+  if (wait_for_response) {
+    prepareCommandSuccess(cmdId);
+  }
+
+  auto io = ResetProcessCommand_create(nullptr, 0,
+                                       static_cast<QualifierOfRPC>(qualifier));
+  if (!io) {
+    if (wait_for_response) {
+      cancelCommandSuccess(cmdId);
+    }
+    return false;
+  }
+
+  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
+  bool const result = CS104_Connection_sendProcessCommandEx(
+      connection, CS101_COT_ACTIVATION, commonAddress,
+      reinterpret_cast<InformationObject>(io));
+  lock.unlock();
+  ResetProcessCommand_destroy(io);
+
+  if (wait_for_response) {
+    if (result) {
+      return awaitCommandSuccess(cmdId);
+    }
+    // result not required anymore, because no message was sent
+    cancelCommandSuccess(cmdId);
+  }
+  return result;
+}
+
 bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
                       const bool wait_for_response) {
+  if (!with_time) {
+    // type 104 is struck out in the interoperability list of IEC 60870-5-104
+    // (9.5): a conforming server can never confirm it
+    throw std::invalid_argument(
+        "C_TS_NA_1 (test command without time tag) is not part of "
+        "IEC 60870-5-104, use with_time=True");
+  }
   Module::ScopedGilRelease const scoped("Connection.test");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread("test", wait_for_response, [=](Connection &self) {
+      self.test(commonAddress, with_time, false);
+    });
+  }
 
   std::string const cmdId = std::to_string(commonAddress) + "-C_TS_TA_1-0";
   if (wait_for_response) {
     prepareCommandSuccess(cmdId);
   }
 
-  if (with_time) {
-    sCP56Time2a time{};
-    from_time_point(&time, std::chrono::system_clock::now());
-
-    std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-    bool const result = CS104_Connection_sendTestCommandWithTimestamp(
-        connection, commonAddress, testSequenceCounter++, &time);
-    lock.unlock();
-
-    if (wait_for_response) {
-      if (result) {
-        return awaitCommandSuccess(cmdId);
-      }
-      // result not required anymore, because no message was sent
-      cancelCommandSuccess(cmdId);
-    }
-    return result;
-  }
+  sCP56Time2a time{};
+  from_time_point(&time, std::chrono::system_clock::now());
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-  bool const result =
-      CS104_Connection_sendTestCommand(connection, commonAddress);
+  bool const result = CS104_Connection_sendTestCommandWithTimestamp(
+      connection, commonAddress, testSequenceCounter++, &time);
   lock.unlock();
 
   if (wait_for_response) {
@@ -1239,20 +1644,58 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
   return result;
 }
 
+bool Connection::isAwaitActivationTermination() const {
+  return awaitActivationTermination.load();
+}
+
+void Connection::setAwaitActivationTermination(const bool value) {
+  awaitActivationTermination.store(value);
+}
+
+bool Connection::isAwaitSetpointTermination() const {
+  return awaitSetpointTermination.load();
+}
+
+void Connection::setAwaitSetpointTermination(const bool value) {
+  awaitSetpointTermination.store(value);
+}
+
+bool Connection::isAwaitBitstringTermination() const {
+  return awaitBitstringTermination.load();
+}
+
+void Connection::setAwaitBitstringTermination(const bool value) {
+  awaitBitstringTermination.store(value);
+}
+
 bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
-                          const CS101_CauseOfTransmission cause) {
-  auto type = point->getType();
+                          const CS101_CauseOfTransmission cause,
+                          const std::optional<bool> timestamp,
+                          const std::uint_fast8_t originator) {
+  // parameter of measured values: loaded with an activation, completed by
+  // the ACT_CON, which carries the value in operation (101 7.4.9, E2)
+  if (point->getInfo()->getCategory() == Object::InfoCategory::PARAMETER) {
+    if (cause != CS101_COT_ACTIVATION) {
+      throw std::invalid_argument("A parameter is loaded with cause "
+                                  "ACTIVATION only");
+    }
+    auto message = Message::OutgoingMessage::create(point, false, timestamp);
+    message->setCauseOfTransmission(cause);
+    message->setOriginatorAddress(originator);
+    return command(std::move(message), true, COMMAND_AWAIT_CON);
+  }
 
   // is a supported control command?
-  if (type <= S_IT_TC_1 || type >= M_EI_NA_1) {
+  if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND) {
     throw std::invalid_argument("Invalid point type");
   }
 
   bool selectAndExecute = point->getCommandMode() == SELECT_AND_EXECUTE_COMMAND;
   // send select command
   if (selectAndExecute) {
-    auto message = Message::PointCommand::create(point, true);
+    auto message = Message::OutgoingMessage::create(point, true, timestamp);
     message->setCauseOfTransmission(cause);
+    message->setOriginatorAddress(originator);
     // Select success ?
     if (!command(std::move(message), true)) {
       return false;
@@ -1260,13 +1703,99 @@ bool Connection::transmit(std::shared_ptr<Object::DataPoint> point,
   }
   // send execute command
 
-  auto message = Message::PointCommand::create(point, false);
+  auto message = Message::OutgoingMessage::create(point, false, timestamp);
   message->setCauseOfTransmission(cause);
-  if (selectAndExecute) {
-    // wait for ACT_TERM after ACT_CON
-    return command(std::move(message), true, COMMAND_AWAIT_CON_TERM);
+  message->setOriginatorAddress(originator);
+
+  // wait for ACT_TERM after ACT_CON (DEC-11): select-and-execute as in v2,
+  // direct commands only if configured; set-points and bitstrings optional
+  bool awaitTermination = selectAndExecute || awaitActivationTermination.load();
+  switch (Transformer::withoutTimeTag(message->getType())) {
+  case C_SE_NA_1:
+  case C_SE_NB_1:
+  case C_SE_NC_1:
+    awaitTermination = awaitTermination && awaitSetpointTermination.load();
+    break;
+  case C_BO_NA_1:
+    awaitTermination = awaitTermination && awaitBitstringTermination.load();
+    break;
+  default:
+    break;
   }
-  return command(std::move(message), true);
+  if (cause != CS101_COT_ACTIVATION) {
+    // a deactivation is answered by DEACT_CON only
+    awaitTermination = false;
+  }
+  return command(std::move(message), true,
+                 awaitTermination ? COMMAND_AWAIT_CON_TERM : COMMAND_AWAIT_CON);
+}
+
+bool Connection::setPeriodicTransmission(
+    std::shared_ptr<Object::DataPoint> point, const bool enabled,
+    const bool wait_for_response) {
+  auto station = point->getStation();
+  if (!station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  const auto commonAddress = station->getCommonAddress();
+  const auto ioa = point->getInformationObjectAddress();
+
+  Module::ScopedGilRelease const scoped("Connection.setPeriodicTransmission");
+
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
+    return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "set_periodic_transmission", wait_for_response, [=](Connection &self) {
+          self.setPeriodicTransmission(point, enabled, false);
+        });
+  }
+
+  std::string const cmdId =
+      std::to_string(commonAddress) + "-P_AC_NA_1-" + std::to_string(ioa);
+  if (wait_for_response) {
+    prepareCommandSuccess(cmdId, enabled ? COMMAND_AWAIT_CON
+                                         : COMMAND_AWAIT_DEACT_CON);
+  }
+
+  auto io = ParameterActivation_create(nullptr, static_cast<int>(ioa),
+                                       IEC60870_QPA_DE_ACT_OBJECT_TRANSMISSION);
+  if (!io) {
+    if (wait_for_response) {
+      cancelCommandSuccess(cmdId);
+    }
+    return false;
+  }
+
+  std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
+  bool const result = CS104_Connection_sendProcessCommandEx(
+      connection, enabled ? CS101_COT_ACTIVATION : CS101_COT_DEACTIVATION,
+      commonAddress, reinterpret_cast<InformationObject>(io));
+  lock.unlock();
+  ParameterActivation_destroy(io);
+
+  if (wait_for_response) {
+    if (result) {
+      return awaitCommandSuccess(cmdId);
+    }
+    cancelCommandSuccess(cmdId);
+  }
+  return result;
+}
+
+bool Connection::cancelSelection(std::shared_ptr<Object::DataPoint> point) {
+  if (point->getInfo()->getCategory() != Object::InfoCategory::COMMAND ||
+      point->getCommandMode() != SELECT_AND_EXECUTE_COMMAND) {
+    throw std::invalid_argument("Only command points in SELECT_AND_EXECUTE "
+                                "mode have a selection to cancel");
+  }
+  // the S/E bit is meaningless in DEACT frames (101 7.4.7); the message
+  // encodes a private copy of the point's information
+  auto message = Message::OutgoingMessage::create(point, false);
+  message->setCauseOfTransmission(CS101_COT_DEACTIVATION);
+  return command(std::move(message), true, COMMAND_AWAIT_DEACT_CON);
 }
 
 bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
@@ -1274,8 +1803,15 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
                          const CommandProcessState state) {
   Module::ScopedGilRelease const scoped("Connection.command");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread(
+        "A command", wait_for_response,
+        [=](Connection &self) { self.command(message, false, state); });
+  }
 
   std::string const cmdId = std::to_string(message->getCommonAddress()) + "-" +
                             TypeID_toString(message->getType()) + "-" +
@@ -1285,9 +1821,24 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
   }
 
   std::unique_lock<Module::GilAwareMutex> lock(connection_mutex);
-  bool const result = CS104_Connection_sendProcessCommandEx(
-      connection, message->getCauseOfTransmission(),
-      message->getCommonAddress(), message->getInformationObject());
+  bool result = false;
+  if (const auto originator = message->getOriginatorAddress();
+      originator != 0) {
+    // an originator address of its own for this command (V3 plan I8):
+    // lib60870 only knows the one of the connection
+    if (CS101_ASDU asdu = CS101_ASDU_create(
+            CS104_Connection_getAppLayerParameters(connection), false,
+            message->getCauseOfTransmission(), originator,
+            message->getCommonAddress(), false, false)) {
+      CS101_ASDU_addInformationObject(asdu, message->getInformationObject());
+      result = CS104_Connection_sendASDU(connection, asdu);
+      CS101_ASDU_destroy(asdu);
+    }
+  } else {
+    result = CS104_Connection_sendProcessCommandEx(
+        connection, message->getCauseOfTransmission(),
+        message->getCommonAddress(), message->getInformationObject());
+  }
   lock.unlock();
 
   DEBUG_PRINT(Debug::Connection, "command SEND " + std::to_string(result));
@@ -1305,8 +1856,15 @@ bool Connection::read(std::shared_ptr<Object::DataPoint> point,
                       const bool wait_for_response) {
   Module::ScopedGilRelease const scoped("Connection.read");
 
-  if (!isOpen())
+  // no user data on a stopped connection (IEC 60870-5-104 5.3)
+  if (!isStarted())
     return false;
+
+  if (isOwnThread()) {
+    return sendFromOwnThread("read", wait_for_response, [=](Connection &self) {
+      self.read(point, false);
+    });
+  }
 
   auto _station = point->getStation();
   if (!_station) {
@@ -1356,6 +1914,10 @@ void Connection::rawMessageHandler(void *parameter, uint_fast8_t *msg,
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT(Debug::Connection, "Ignore raw message in shutdown");
       return;
@@ -1402,6 +1964,10 @@ void Connection::connectionHandler(void *parameter, CS104_Connection connection,
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT(Debug::Connection, "Ignore connection event " +
                                          ConnectionEvent_toString(event) +
@@ -1445,6 +2011,83 @@ void Connection::connectionHandler(void *parameter, CS104_Connection connection,
   }
 }
 
+void Connection::setOnReceiveAsduCallback(py::object &callable) {
+  py_onReceiveAsdu.reset(callable);
+}
+
+bool Connection::sendLater(std::function<void(Connection &)> work) {
+  const auto owner = getClient();
+  if (!owner) {
+    return false;
+  }
+  std::weak_ptr<Connection> weakSelf = shared_from_this();
+  owner->scheduleTask([weakSelf, work = std::move(work)]() {
+    if (const auto self = weakSelf.lock()) {
+      work(*self);
+    }
+  });
+  return true;
+}
+
+bool Connection::sendFromOwnThread(const char *name,
+                                   const bool wait_for_response,
+                                   std::function<void(Connection &)> work) {
+  if (wait_for_response) {
+    throw std::runtime_error(
+        std::string(name) +
+        " cannot wait for the response in a callback of the same connection: "
+        "the callback blocks the thread that receives it. Call it with "
+        "wait_for_response=False or from another thread");
+  }
+  return sendLater(std::move(work));
+}
+
+bool Connection::sendAsdu(const std::string &data) {
+  Module::ScopedGilRelease const scoped("Connection.send_asdu");
+  sCS101_StaticASDU buffer;
+  if (isOwnThread()) {
+    // called from a callback of this connection: see sendLater. Without
+    // connection_mutex: lib60870 holds its state lock here, and a sender on
+    // another thread waits for that lock with connection_mutex held
+    asduFromBytes(buffer, CS104_Connection_getAppLayerParameters(connection),
+                  data);
+    return isOpen() &&
+           sendLater([data](Connection &self) { self.sendAsdu(data); });
+  }
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  // only the length is checked: the content is the caller's business
+  const auto asdu = asduFromBytes(
+      buffer, CS104_Connection_getAppLayerParameters(connection), data);
+  if (!isOpen()) {
+    return false;
+  }
+  return CS104_Connection_sendASDU(connection, asdu);
+}
+
+bool Connection::sendRaw(const std::string &frame) {
+  if (frame.empty() || frame.size() > MAX_RAW_FRAME_SIZE) {
+    throw std::invalid_argument("A raw frame has 1 to " +
+                                std::to_string(MAX_RAW_FRAME_SIZE) +
+                                " octets, got " + std::to_string(frame.size()));
+  }
+  Module::ScopedGilRelease const scoped("Connection.send_raw");
+  if (isOwnThread()) {
+    // called from a callback of this connection: see sendLater
+    return isOpen() &&
+           sendLater([frame](Connection &self) { self.sendRaw(frame); });
+  }
+  std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
+  if (!isOpen()) {
+    return false;
+  }
+  // lib60870 takes a mutable buffer and does not change it
+  std::string buffer(frame);
+  const auto size = static_cast<int>(buffer.size());
+  return CS104_Connection_sendMessage(
+             connection, reinterpret_cast<uint8_t *>(buffer.data()), size) ==
+         size;
+}
+
 bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
   std::chrono::steady_clock::time_point begin;
   bool const debug = DEBUG_TEST(Debug::Connection);
@@ -1464,6 +2107,10 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
     const auto instance = getInstance(parameter);
+    // the client stays known to this thread when a callback removes the
+    // connection from it: Client.stop() must still refuse to wait for us
+    Module::ScopedThreadOwner const clientOwner(
+        instance ? instance->getClientThreadTag() : nullptr);
     if (!instance) {
       DEBUG_PRINT_CONDITION(debug, Debug::Connection,
                             "asdu_handler] Drop message: Connection removed");
@@ -1483,8 +2130,33 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     const auto parameters =
         CS104_Connection_getAppLayerParameters(instance->connection);
 
-    const auto message =
-        Remote::Message::IncomingMessage::create(asdu, parameters);
+    // on_receive_asdu sees every ASDU first and may claim it (V3 plan I5)
+    if (instance->py_onReceiveAsdu.is_set()) {
+      const auto data = asduBytes(asdu, parameters);
+      DEBUG_PRINT_CONDITION(debug, Debug::Connection,
+                            "CALLBACK on_receive_asdu");
+      Module::ScopedGilAcquire const scoped("Connection.on_receive_asdu");
+      // a raising handler or an invalid return value claims nothing
+      if (instance->py_onReceiveAsdu.call(instance, py::bytes(data))
+              .value_or(false)) {
+        return true;
+      }
+    }
+
+    // file transfer (types 120..127) has its own state machine (V3 plan F2);
+    // the raw octet: a peer may send any value, an enum load would be UB
+    const auto rawType = rawTypeId(asdu, parameters);
+    if (rawType >= static_cast<unsigned>(F_FR_NA_1) &&
+        rawType <= static_cast<unsigned>(F_SC_NB_1)) {
+      instance->handleFileAsdu(asdu);
+      return true;
+    }
+
+    // decode time tags in the addressed station's timezone (V3 plan DEC-5)
+    const auto known = instance->getStation(CS101_ASDU_getCA(asdu));
+    auto message = Remote::Message::IncomingMessage::create(
+        asdu, parameters,
+        known ? known->getTimeSettings() : Object::StationTime{});
 
     if (!message->isValidCauseOfTransmission()) {
       instance->onUnexpectedMessage(message, INVALID_COT);
@@ -1505,6 +2177,11 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         // accept station via callback?
         client->onNewStation(instance, commonAddress);
         station = instance->getStation(commonAddress);
+        if (station) {
+          // on_new_station may have set the station's timezone
+          message = Remote::Message::IncomingMessage::create(
+              asdu, parameters, station->getTimeSettings());
+        }
       }
     }
 
@@ -1533,11 +2210,16 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
           instance->onUnexpectedMessage(message, UNKNOWN_IOA);
           throw std::domain_error("Unknown point");
         }
-        if (point->getType() != type) {
+        // same information class, with or without time tag: the same
+        // object may arrive in both forms (101 7.2.1.1 table 15); a magic
+        // point takes every class (V3 plan I3)
+        if (!point->isMagic() && !point->matchesType(type, true)) {
           instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
           throw std::domain_error("Mismatched TypeID");
         }
-        point->onReceive(message);
+        // test frames reach on_receive, the value only if accepted (E5)
+        point->onReceive(message, !message->isTest() ||
+                                      instance->acceptTestFrames.load());
         handled = true;
       }
 
@@ -1561,9 +2243,53 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
         // IncomingMessage rejects zero-object ASDUs, guard anyway
         throw std::domain_error("Missing information object");
       }
-      client->onEndOfInitialization(station,
-                                    static_cast<CS101_CauseOfInitialization>(
-                                        EndOfInitialization_getCOI(io)));
+      // raw octet: a C++ enum cannot hold every COI value; the callback runs
+      // first, then the configured initialization is repeated (DEC-12)
+      instance->handleEndOfInitialization(station,
+                                          EndOfInitialization_getCOI(io));
+      handled = true;
+    }
+
+    // parameter of measured values: the ACT_CON and the interrogation
+    // carry the value in operation (101 7.4.9, V3 plan E2)
+    if (type >= P_ME_NA_1 && type <= P_ME_NC_1) {
+      if (!station) {
+        instance->onUnexpectedMessage(message, UNKNOWN_CA);
+        throw std::domain_error("Unknown station");
+      }
+      const bool interrogated = cot >= CS101_COT_INTERROGATED_BY_STATION &&
+                                cot <= CS101_COT_INTERROGATED_BY_GROUP_16;
+      // an interrogation reply may carry several parameters
+      while (message->next()) {
+        if (!message->getInformationObject()) {
+          throw std::domain_error("Malformed information object");
+        }
+        auto point = station->getPoint(message->getIOA());
+        if (!point && interrogated) {
+          client->onNewPoint(station, message->getIOA(), type);
+          point = station->getPoint(message->getIOA());
+        }
+        if (!point) {
+          instance->onUnexpectedMessage(message, UNKNOWN_IOA);
+          throw std::domain_error("Unknown point");
+        }
+        if (!point->isMagic() && !point->matchesType(type, false)) {
+          instance->onUnexpectedMessage(message, MISMATCHED_TYPE_ID);
+          throw std::domain_error("Mismatched TypeID");
+        }
+        if (interrogated || cot == CS101_COT_ACTIVATION_CON) {
+          point->onReceive(message, !message->isTest() ||
+                                        instance->acceptTestFrames.load());
+        }
+      }
+      // after onReceive: the waiting transmit() sees the value in operation
+      instance->setCommandSuccess(message);
+      handled = true;
+    }
+
+    // parameter activation: ACT_CON, DEACT_CON or a negative mirror (E3)
+    if (P_AC_NA_1 == type) {
+      instance->setCommandSuccess(message);
       handled = true;
     }
 

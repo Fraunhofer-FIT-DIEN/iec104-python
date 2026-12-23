@@ -39,6 +39,7 @@
 #include "module/GilAwareMutex.h"
 #include "module/GilState.h"
 #include "module/ScopedGilAcquire.h"
+#include "module/Shutdown.h"
 #include "types.h"
 
 using namespace pybind11::literals;
@@ -66,6 +67,89 @@ public:
   // noncopyable: copies would duplicate the python reference without the GIL
   CallbackBase(const CallbackBase &) = delete;
   CallbackBase &operator=(const CallbackBase &) = delete;
+
+  /**
+   * @brief bring the text of a callable's signature (without whitespace) to
+   * the form the expected signatures use
+   *
+   * The same annotation has several spellings: a string (``from __future__
+   * import annotations``, or written as one), ``typing.Optional[X]`` and
+   * ``typing.Union[X, None]`` for ``X | None`` (the only ones Python 3.9 can
+   * evaluate), ``typing.List`` / ``typing.Tuple`` for ``list`` / ``tuple``.
+   */
+  static std::string normalizeSignature(std::string s) {
+    // string annotations
+    s.erase(std::remove_if(s.begin(), s.end(),
+                           [](const char c) { return c == '\'' || c == '"'; }),
+            s.end());
+    const auto replaceAll = [&s](const std::string &from, const std::string &to,
+                                 const bool word) {
+      std::size_t at = 0;
+      while ((at = s.find(from, at)) != std::string::npos) {
+        const bool inside =
+            word && at > 0 &&
+            (std::isalnum(static_cast<unsigned char>(s[at - 1])) ||
+             s[at - 1] == '_' || s[at - 1] == '.');
+        if (inside) {
+          at += from.size();
+          continue;
+        }
+        s.replace(at, from.size(), to);
+        at += to.size();
+      }
+    };
+    replaceAll("typing.", "", true);
+    replaceAll("List[", "list[", true);
+    replaceAll("Tuple[", "tuple[", true);
+    // typing.Union[X, None] prints its last member as NoneType
+    replaceAll("NoneType", "None", true);
+    // Optional[X] -> X|None, Union[A,B] -> A|B, innermost last
+    for (const std::string &generic : {"Optional[", "Union["}) {
+      std::size_t at = 0;
+      while ((at = s.find(generic, at)) != std::string::npos) {
+        const bool inside =
+            at > 0 && (std::isalnum(static_cast<unsigned char>(s[at - 1])) ||
+                       s[at - 1] == '_' || s[at - 1] == '.');
+        if (inside) {
+          at += generic.size();
+          continue;
+        }
+        // matching bracket
+        const std::size_t open = at + generic.size() - 1;
+        std::size_t close = open;
+        int depth = 0;
+        for (; close < s.size(); ++close) {
+          if (s[close] == '[') {
+            ++depth;
+          } else if (s[close] == ']' && --depth == 0) {
+            break;
+          }
+        }
+        if (close >= s.size()) {
+          break; // unbalanced: leave it, the comparison fails
+        }
+        std::string inner = s.substr(open + 1, close - open - 1);
+        if (generic == "Optional[") {
+          inner += "|None";
+        } else {
+          // top-level commas separate the members
+          depth = 0;
+          for (auto &c : inner) {
+            if (c == '[') {
+              ++depth;
+            } else if (c == ']') {
+              --depth;
+            } else if (c == ',' && depth == 0) {
+              c = '|';
+            }
+          }
+        }
+        s.replace(at, close - at + 1, inner);
+        // rescan from here: the inner text may hold further generics
+      }
+    }
+    return s;
+  }
 
   /**
    * @brief Releases the python reference with the GIL held.
@@ -99,6 +183,12 @@ public:
       // If the call cannot be queued (queue full, interpreter shutting down),
       // leak it.
       PyObject *const obj = callback.release().ptr();
+      if (Module::isShuttingDown()) {
+        // the c104 atexit hook ran: Py_Finalize() may complete at any time,
+        // a pending call queued now could be run against a dead interpreter.
+        // Leaking at exit is harmless.
+        return;
+      }
       if (Py_AddPendingCall(&CallbackBase::releasePending, obj) != 0) {
         DEBUG_PRINT(Debug::Callback,
                     name + "] could not queue release, reference leaked");
@@ -148,15 +238,19 @@ public:
     callable_signature.erase(remove_if(callable_signature.begin(),
                                        callable_signature.end(), isspace),
                              callable_signature.end());
+    callable_signature = normalizeSignature(std::move(callable_signature));
 
     if (signature != callable_signature) {
       unset();
       throw std::invalid_argument("Invalid callback signature, expected: " +
                                   signature + ", got: " + callable_signature);
     }
+    // Drop the previous callable only after callback_mutex is released: its
+    // __del__ may re-register or query this very callback.
+    py::object previous;
     {
       std::lock_guard<Module::GilAwareMutex> const lock(callback_mutex);
-      callback = callable;
+      previous = std::exchange(callback, callable);
     }
   }
 

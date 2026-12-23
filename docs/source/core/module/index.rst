@@ -10,3 +10,6 @@ Module
    scopedgilrelease
    tasklimiter
    threadowner
+   tuple
+   shutdown
+   gilstate

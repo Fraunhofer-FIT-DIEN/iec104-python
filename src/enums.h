@@ -39,304 +39,7 @@
 #include <cs104_slave.h>
 #include <mbedtls/ssl_ciphersuites.h>
 
-/**
- * @brief Checks if any bits are set in the given enum value.
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * This function evaluates whether the provided enum value has any bits set.
- *
- * @param lhs The enum value to be checked for any bits set.
- * @return True if any bits are set in the enum value, false otherwise.
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    bool>::type
-is_any(const T &lhs) {
-  using underlying = std::underlying_type_t<T>;
-  auto l = static_cast<underlying>(lhs);
-  return l > 0;
-}
-
-/**
- * @brief Checks if no flags are set in the given enum value.
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * This function checks whether the given enum value has no bits set that
- * correspond to valid bitmask flags, as defined by the `enum_bitmask`
- * construct.
- *
- * @param lhs The enum value to check.
- * @return True if none of the defined bitmask flags are set; otherwise, false.
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    bool>::type
-is_none(const T &lhs) {
-  return !is_any(lhs);
-}
-
-/**
- * @brief Tests whether the bitmask representation of one enum value contains
- * another.
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * This function operates on enum types and checks if the bitwise AND operation
- * between the underlying values of `lhs` and `rhs` results in `rhs`.
- * Additionally, it ensures that neither `lhs` nor `rhs` is zero.
- *
- * @param lhs The left-hand-side enum value for the comparison.
- * @param rhs The right-hand-side enum value to check for containment in `lhs`.
- * @return true if the bitwise AND of `lhs` and `rhs` equals `rhs` and neither
- * value is zero.
- * @return false if either value is zero or the bitwise AND operation does not
- * match `rhs`.
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    bool>::type
-test(const T &lhs, const T &rhs) {
-  using underlying = std::underlying_type_t<T>;
-  auto l = static_cast<underlying>(lhs);
-  auto r = static_cast<underlying>(rhs);
-  if (l == 0 || r == 0) {
-    return false;
-  }
-  return (l & r) == r;
-}
-
-/**
- * @brief Tests if two bitsets share at least one common flag.
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * This function operates on enum types and checks if the bitwise AND operation
- * between the underlying values of `lhs` and `rhs` results in `rhs`.
- * Additionally, it ensures that neither `lhs` nor `rhs` is zero.
- *
- * @param lhs The left-hand-side enum value for the comparison.
- * @param rhs The right-hand-side enum value to check for containment in `lhs`.
- * @return true if the bitwise AND of `lhs` and `rhs` is non-zero.
- * @return false if the bitwise AND operation is zero.
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    bool>::type
-any_of(const T &lhs, const T &rhs) {
-  using underlying = std::underlying_type_t<T>;
-  auto l = static_cast<underlying>(lhs);
-  auto r = static_cast<underlying>(rhs);
-  return (l & r) > 0;
-}
-
-/**
- * @brief Resets the given enum variable to its default zero-initialized state.
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs Reference to the enum variable to be reset.
- * @return A reference to the reset enum variable.
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T &>::type
-reset(T &lhs) {
-  lhs = static_cast<T>(0);
-  return lhs;
-}
-
-/**
- * @brief bitwise AND operator
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return operation result
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T>::type
-operator&(T lhs, const T rhs) {
-  using underlying = std::underlying_type_t<T>;
-  return static_cast<T>(static_cast<underlying>(lhs) &
-                        static_cast<underlying>(rhs));
-}
-
-/**
- * @brief bitwise OR operator
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return operation result
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T>::type
-operator|(T lhs, const T rhs) {
-  using underlying = std::underlying_type_t<T>;
-  return static_cast<T>(static_cast<underlying>(lhs) |
-                        static_cast<underlying>(rhs));
-}
-
-/**
- * @brief bitwise XOR operator
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return operation result
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T>::type
-operator^(T lhs, const T rhs) {
-  using underlying = std::underlying_type_t<T>;
-  return static_cast<T>(static_cast<underlying>(lhs) ^
-                        static_cast<underlying>(rhs));
-}
-
-/**
- * @brief bitwise NOT operator / INVERSE
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @return operation result
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T>::type
-operator~(T lhs) {
-  using underlying = std::underlying_type_t<T>;
-  return static_cast<T>(~static_cast<underlying>(lhs));
-}
-
-/**
- * @brief bitwise AND operator, result assigned to lhs
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return lhs
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T &>::type
-operator&=(T &lhs, const T rhs) {
-  lhs = lhs & rhs;
-  return lhs;
-}
-
-/**
- * @brief bitwise OR operator, result assigned to lhs
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return lhs
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T &>::type
-operator|=(T &lhs, const T rhs) {
-  lhs = lhs | rhs;
-  return lhs;
-}
-
-/**
- * @brief bitwise XOR operator, result assigned to lhs
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param lhs reference to the enum variable
- * @param rhs reference to the enum variable
- * @return lhs
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    T &>::type
-operator^=(T &lhs, const T &rhs) {
-  lhs = lhs ^ rhs;
-  return lhs;
-}
-
-/**
- * @brief Convert enum to string representation for output stream compatibility
- *
- * This function is enabled only for types that are enums and meet the criteria
- * defined by the `enum_bitmask` trait.
- *
- * @param os output string stream
- * @param t reference to the enum variable
- * @return lhs
- */
-template <typename T>
-typename std::enable_if<
-    std::conjunction_v<
-        std::is_enum<T>,
-        std::is_same<bool, decltype(enum_bitmask(std::declval<T>()))>>,
-    std::ostream &>::type
-operator<<(std::ostream &os, const T &t) {
-  using underlying = std::underlying_type_t<T>;
-  os << std::to_string(static_cast<underlying>(t));
-  return os;
-}
+#include "bitflag.h"
 
 /**
  * @brief IEC60870 qualifier for interrogation commands
@@ -391,8 +94,39 @@ enum class CS101_QualifierOfCommand {
   LONG_PULSE = IEC60870_QOC_LONG_PULSE_DURATION,
   PERSISTENT = IEC60870_QOC_PERSISTANT_OUTPUT
 };
-std::string
-QualifierOfCommand_toString(const CS101_QualifierOfCommand &qualifier);
+std::string QualifierOfCommand_toString(int qualifier);
+inline std::string
+QualifierOfCommand_toString(const CS101_QualifierOfCommand qualifier) {
+  return QualifierOfCommand_toString(static_cast<int>(qualifier));
+}
+
+/**
+ * @brief IEC60870 qualifier of reset process command (101 7.2.6.27)
+ */
+enum class CS101_QualifierOfResetProcess {
+  NOT_USED = IEC60870_QRP_NOT_USED,
+  GENERAL_RESET = IEC60870_QRP_GENERAL_RESET,
+  RESET_PENDING_INFO_WITH_TIME_TAG =
+      IEC60870_QRP_RESET_PENDING_INFO_WITH_TIME_TAG
+  // <3..127> := Reserved for future norm definitions
+  // <128..255> := Reserved for user definitions (private range)
+};
+
+/**
+ * @brief IEC60870 kind of parameter of measured values (KPA, 101 7.2.6.24)
+ */
+enum class CS101_KindOfParameter {
+  NOT_USED = IEC60870_QPM_NOT_USED,
+  THRESHOLD = IEC60870_QPM_THRESHOLD_VALUE,
+  SMOOTHING_FACTOR = IEC60870_QPM_SMOOTHING_FACTOR,
+  LOW_LIMIT = IEC60870_QPM_LOW_LIMIT_FOR_TRANSMISSION,
+  HIGH_LIMIT = IEC60870_QPM_HIGH_LIMIT_FOR_TRANSMISSION
+  // <5..31> := Reserved for future norm definitions
+  // <32..63> := Reserved for user definitions (private range)
+};
+
+/// @brief name of a kind of parameter, the number for undefined kinds
+std::string KindOfParameter_toString(CS101_KindOfParameter kind);
 
 /**
  * @brief IEC60870 cause of initialization reported in end-of-initialization
@@ -470,6 +204,15 @@ enum class Quality {
 constexpr bool enum_bitmask(Quality &&);
 std::string Quality_toString(const Quality &quality);
 
+/// @brief quality bits of SIQ and DIQ (101 7.2.6.1, 7.2.6.2): BL SB NT IV
+constexpr Quality QUALITY_MASK_SIQ = static_cast<Quality>(0xF0);
+/// @brief quality bits of QDS (101 7.2.6.3): OV BL SB NT IV
+constexpr Quality QUALITY_MASK_QDS = static_cast<Quality>(0xF1);
+/// @brief QDS of M_PS_NA_1 (101 7.3.1.20): OV is not used
+constexpr Quality QUALITY_MASK_QDS_NO_OV = static_cast<Quality>(0xF0);
+/// @brief quality bits of QDP (101 7.2.6.4): EI BL SB NT IV
+constexpr Quality QUALITY_MASK_QDP = static_cast<Quality>(0xF8);
+
 /**
  * @brief IEC60870 quality attributes of a binary counter value as enum_bitmask
  *
@@ -477,8 +220,10 @@ std::string Quality_toString(const Quality &quality);
  */
 enum class BinaryCounterQuality {
   None = 0,
-  Adjusted = 0x20,
-  Carry = 0x40,
+  // bits of the BCR sequence octet (IEC 60870-5-101 7.2.6.9):
+  // SQ bits 1..5, CY bit 6, CA bit 7, IV bit 8
+  Carry = 0x20,
+  Adjusted = 0x40,
   Invalid = 0x80
 };
 constexpr bool enum_bitmask(BinaryCounterQuality &&);
@@ -595,7 +340,8 @@ enum CommandProcessState {
   COMMAND_AWAIT_CON,
   COMMAND_AWAIT_TERM,
   COMMAND_AWAIT_CON_TERM,
-  COMMAND_AWAIT_REQUEST
+  COMMAND_AWAIT_REQUEST,
+  COMMAND_AWAIT_DEACT_CON
 };
 std::string CommandProcessState_toString(const CommandProcessState &state);
 

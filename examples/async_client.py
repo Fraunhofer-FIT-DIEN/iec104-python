@@ -66,13 +66,13 @@ async def main():
     station = connection.add_station(common_address=47)
 
     # --- Monitoring Point Setup ---
-    point = station.add_point(io_address=11, type=c104.Type.M_ME_NC_1)
+    point = station.add_point(io_address=11, info=c104.ShortInfo(0.0))
 
     # The callback uses `functools.partial` to bind the event loop into a synchronous function
     point.on_receive(callable=functools.partial(on_receive_point, loop=loop))
 
     # --- Command Point Setup ---
-    command = station.add_point(io_address=13, type=c104.Type.C_DC_TA_1)
+    command = station.add_point(io_address=13, info=c104.DoubleCmd(c104.Double.OFF), timestamped=True)
 
     # --- Start the Client ---
     client.start()

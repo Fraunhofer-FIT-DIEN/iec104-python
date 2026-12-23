@@ -176,7 +176,7 @@ TEST_CASE("Information::setValue/setQuality bad_variant_access error",
 }
 
 TEST_CASE("SingleInfo/SingleCmd", "[object::info]") {
-  auto si = SingleInfo::create(true, Quality::Overflow,
+  auto si = SingleInfo::create(true, Quality::NonTopical,
                                std::chrono::system_clock::now());
   REQUIRE(si->isOn() == true);
   REQUIRE(std::get<bool>(si->getValue()) == true);
@@ -192,7 +192,8 @@ TEST_CASE("SingleInfo/SingleCmd", "[object::info]") {
   REQUIRE(sc->isOn() == true);
   REQUIRE(sc->isSelectable() == true);
   REQUIRE(sc->isSelect() == false);
-  REQUIRE(sc->getQualifier() == CS101_QualifierOfCommand::SHORT_PULSE);
+  REQUIRE(sc->getQualifier() ==
+          static_cast<std::uint8_t>(CS101_QualifierOfCommand::SHORT_PULSE));
   sc->setValue(false);
   REQUIRE(std::get<bool>(sc->getValue()) == false);
   sc->setQuality(InfoQuality{Quality::Substituted});
@@ -826,11 +827,14 @@ TEST_CASE("DataPoint: transmit server context", "[object::point]") {
 
   // server transmit (control type, lazy confirm path)
   auto cmd = station->addPoint(2, IEC60870_5_TypeID::C_SC_NA_1);
-  REQUIRE_NOTHROW(cmd->transmit(CS101_COT_ACTIVATION, 0));
+  REQUIRE_NOTHROW(cmd->transmit(CS101_COT_ACTIVATION_CON, 0));
+  // C6: a server never activates a command
+  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION, 0),
+                    std::invalid_argument);
 
   // station deleted -> throw
   cmd->detach();
-  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION, 0),
+  REQUIRE_THROWS_AS(cmd->transmit(CS101_COT_ACTIVATION_CON, 0),
                     std::invalid_argument);
 }
 
@@ -1013,9 +1017,14 @@ TEST_CASE("DateTime: default + time_point constructor", "[object::datetime]") {
   REQUIRE(dt.isSummertime() == false);
 
   auto tp = std::chrono::system_clock::time_point(
-      std::chrono::milliseconds(1234567890));
+      std::chrono::milliseconds(1680517666000));
   ::DateTime dt2(tp);
   REQUIRE(dt2.getTime() == tp);
+
+  // B1: user values must be representable as CP56Time2a (2000..2099)
+  auto tp1970 = std::chrono::system_clock::time_point(
+      std::chrono::milliseconds(1234567890));
+  REQUIRE_THROWS_AS(::DateTime(tp1970), std::invalid_argument);
 }
 
 TEST_CASE("DateTime: CP56Time2a constructor", "[object::datetime]") {

@@ -32,8 +32,15 @@
 #ifndef C104_SERVER_H
 #define C104_SERVER_H
 
+#include <array>
+#include <deque>
+#include <set>
+
 #include "ProtocolParameters.h"
+#include "object/DateTime.h"
+#include "object/FileInfo.h"
 #include "remote/Helper.h"
+#include "remote/Peer.h"
 #include "types.h"
 
 #include "module/Callback.h"
@@ -79,6 +86,8 @@ struct Selection {
 struct PeerConnectionState {
   std::uint64_t id;
   bool active;
+  /// @brief handle of this connection for python
+  std::shared_ptr<Remote::Peer> peer{};
 };
 
 /**
@@ -122,6 +131,8 @@ public:
    * connections allowed. A value of 0 means no limit. Defaults to 0.
    * @param transport_security A shared pointer to a TransportSecurity object to
    * enable secure communication. Defaults to nullptr.
+   * @param mode redundancy mode of IEC 60870-5-104 clause 10, fixed for the
+   * lifetime of the server. Defaults to CONNECTION_IS_REDUNDANCY_GROUP.
    * @return A `std::shared_ptr` to the created `Server` instance.
    */
   [[nodiscard]] static std::shared_ptr<Server> create(
@@ -129,11 +140,12 @@ public:
       uint_fast16_t tcp_port = IEC_60870_5_104_DEFAULT_PORT,
       uint_fast16_t tick_rate_ms = 100, uint_fast16_t select_timeout_ms = 10000,
       std::uint_fast8_t max_open_connections = 0,
-      std::shared_ptr<Remote::TransportSecurity> transport_security = nullptr) {
+      std::shared_ptr<Remote::TransportSecurity> transport_security = nullptr,
+      CS104_ServerMode mode = CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP) {
     // Not using std::make_shared because the constructor is private.
     auto server = std::shared_ptr<Server>(
         new Server(bind_ip, tcp_port, tick_rate_ms, select_timeout_ms,
-                   max_open_connections, std::move(transport_security)));
+                   max_open_connections, std::move(transport_security), mode));
 
     // track reference as weak pointer for safe static callbacks
     std::lock_guard<std::mutex> lock(instanceMapMutex);
@@ -186,6 +198,62 @@ public:
    * @return The maximum number of open connections allowed on the server.
    */
   std::uint_fast8_t getMaxOpenConnections() const;
+
+  // REDUNDANCY (IEC 60870-5-104 clause 10, V3 plan G1)
+
+  /**
+   * @brief redundancy mode given at construction
+   */
+  CS104_ServerMode getMode() const { return mode; }
+
+  /**
+   * @brief add a redundancy group (mode MULTIPLE_REDUNDANCY_GROUPS only)
+   *
+   * A client whose IP address is listed joins the group; a group without
+   * addresses takes every client no other group lists (at most one such
+   * group). Only while the server is not running.
+   *
+   * @throws std::invalid_argument wrong mode, invalid or duplicate name or
+   * address, second catch-all group
+   * @throws std::runtime_error the server is running
+   */
+  void addRedundancyGroup(const std::string &name,
+                          const std::vector<std::string> &allowedClients);
+
+  /**
+   * @brief names of the configured redundancy groups in insertion order
+   */
+  std::vector<std::string> getRedundancyGroups() const;
+
+  /**
+   * @brief the allowed client addresses of a configured redundancy group
+   * @throws std::invalid_argument if no group has this name
+   */
+  std::vector<std::string>
+  getRedundancyGroupClients(const std::string &name) const;
+
+  /**
+   * @brief how long a selection of a select-and-execute command stays valid
+   */
+  std::uint_fast32_t getSelectTimeout_ms() const {
+    return static_cast<std::uint_fast32_t>(selectTimeout_ms.count());
+  }
+
+  /**
+   * @brief number of ASDUs in the event buffers of the redundancy groups,
+   * summed over all groups; always 0 in CONNECTION_IS_REDUNDANCY_GROUP mode
+   * (lib60870 counts no per-connection buffer) and before the first start
+   * (V3 plan G3)
+   */
+  std::uint_fast32_t getQueuedMessageCount() const;
+
+  /**
+   * @brief whether events are kept in a group event buffer while no master
+   * is started (SINGLE_ and MULTIPLE_REDUNDANCY_GROUPS)
+   */
+  bool buffersEvents() const {
+    return mode != CS104_MODE_CONNECTION_IS_REDUNDANCY_GROUP;
+  }
 
   // CONNECTION HANDLING
 
@@ -270,6 +338,15 @@ public:
   bool hasActiveConnections() const;
 
   /**
+   * @brief whether a spontaneous event can be sent now or kept for a master
+   * that starts later: running, and a started connection or a group event
+   * buffer (G1)
+   */
+  bool canTransmitEvent() const {
+    return enabled.load() && (hasActiveConnections() || buffersEvents());
+  }
+
+  /**
    * @brief get number of active (open and not muted) connections to clients
    * @return active connection count
    */
@@ -331,6 +408,50 @@ public:
   void setOnReceiveRawCallback(py::object &callable);
 
   /**
+   * @brief set python callback that sees every received ASDU before the
+   * server handles it and may claim it (V3 plan I5)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnReceiveAsduCallback(py::object &callable);
+
+  /**
+   * @brief send the octets of an ASDU without checking their content
+   * @param data octets from the type identification on
+   * @param peer one connection (high priority queue), or none: queued for
+   * every master like a spontaneous message
+   * @return if the ASDU was queued
+   * @throws std::invalid_argument if the length is not that of an ASDU
+   */
+  bool sendAsdu(const std::string &data,
+                const std::shared_ptr<Remote::Peer> &peer);
+
+  /**
+   * @brief write the octets of a frame to the socket of one connection as
+   * they are (through TLS if the connection uses it), nothing is checked or
+   * counted
+   * @param frame octets of one or more APDUs
+   * @param peer the connection
+   * @return if all octets were written
+   * @throws std::invalid_argument if the frame is empty or too long or the
+   * peer is missing
+   */
+  bool sendRaw(const std::string &frame,
+               const std::shared_ptr<Remote::Peer> &peer);
+
+  /**
+   * @brief send a mirror of a received message with another cause to its
+   * sender only (confirmation or termination issued by the application)
+   * @return if the mirror was queued
+   */
+  bool replyTo(const Remote::Message::IncomingMessage &message,
+               CS101_CauseOfTransmission cause, bool negative);
+
+  /**
+   * @brief the open connections of masters
+   */
+  std::vector<std::shared_ptr<Remote::Peer>> getPeers() const;
+
+  /**
    * @brief Execute configured callback handlers on receiving raw messages.
    *
    * @param msg Pointer to the raw message data received.
@@ -380,7 +501,7 @@ public:
    *         - RESPONSE_STATE_NONE: No specific response was generated.
    */
   CommandResponseState onClockSync(std::string _ip,
-                                   std::chrono::system_clock::time_point time);
+                                   const Object::DateTime &time);
 
   /**
    * @brief set python callback that will be executed on unexpected incoming
@@ -388,6 +509,45 @@ public:
    * @throws std::invalid_argument if callable signature does not match
    */
   void setOnUnexpectedMessageCallback(py::object &callable);
+
+  /**
+   * @brief set python callback that will be executed on incoming reset
+   * process commands (V3 plan DEC-13)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnResetProcessCallback(py::object &callable);
+
+  /**
+   * @brief set python callback that decides on parameter activations
+   * (P_AC_NA_1 with QPA 3, V3 plan E3)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnParameterActivationCallback(py::object &callable);
+
+  /**
+   * @brief execute the parameter activation callback
+   * @return the callback's answer, FAILURE without callback or if it raised
+   */
+  CommandResponseState
+  onParameterActivation(std::shared_ptr<Object::DataPoint> point, bool enabled);
+
+  /**
+   * @brief execute the reset process callback
+   * @param station addressed station, nullptr for the global common address
+   * @param qualifier GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
+   * @return the callback's answer, FAILURE without callback or if it raised
+   */
+  CommandResponseState onResetProcess(std::shared_ptr<Object::Station> station,
+                                      CS101_QualifierOfResetProcess qualifier);
+
+  /**
+   * @brief handle a validated reset process command (activation, IOA 0):
+   * confirm it (one ACT_CON per station for the global common address) and,
+   * after a positive general reset, close the requesting connection and
+   * announce the reset with M_EI_NA_1 on the next started connection
+   */
+  void handleResetProcess(IMasterConnection connection, CS101_ASDU asdu,
+                          std::uint8_t qrp);
 
   /**
    * @brief Execute configured callback handlers on receiving unexpected
@@ -419,6 +579,141 @@ public:
   std::uint_fast16_t getTickRate_ms() const;
 
   /**
+   * @brief test if counter interrogation commands may freeze and reset
+   * counters (DEC-9)
+   */
+  bool isCounterFreezeEnabled() const;
+
+  /// @brief test if executed direct commands get an activation termination
+  bool isSendActivationTermination() const;
+
+  /**
+   * @brief send ACT_TERM after the positive ACT_CON of executed direct
+   * commands too (101 7.4.7, DEC-11); false: only select-and-execute (v2)
+   */
+  void setSendActivationTermination(bool value);
+
+  /// @brief test if set-point commands get an activation termination
+  bool isSetpointActivationTermination() const;
+
+  /// @brief send ACT_TERM for set-point commands (optional, 101 7.4.7)
+  void setSetpointActivationTermination(bool value);
+
+  /// @brief test if bitstring commands get an activation termination
+  bool isBitstringActivationTermination() const;
+
+  /// @brief send ACT_TERM for bitstring commands (optional)
+  void setBitstringActivationTermination(bool value);
+
+  /// @brief maximum delay of time-tagged commands, std::nullopt: no check
+  std::optional<std::chrono::milliseconds> getMaxCommandDelay() const;
+
+  /**
+   * @brief drop time-tagged commands outside this window silently (104
+   * clause 8, V3 plan D9)
+   * @throws std::invalid_argument if the value is not positive
+   */
+  void setMaxCommandDelay(std::optional<std::chrono::milliseconds> value);
+
+  /// @brief test if commands without time tag are refused
+  bool isRequireCommandTimeTag() const;
+
+  /// @brief refuse commands without time tag, 45..51 (104 9.5)
+  void setRequireCommandTimeTag(bool value);
+
+  /**
+   * @brief set python callback for dropped late commands
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnLateCommandCallback(py::object &callable);
+
+  // ---- file transfer (V3 plan F1, DEC-16) ----
+
+  /// @brief test if file transfer requests are handled (default false)
+  bool isFileTransferEnabled() const;
+  /// @brief handle file transfer requests; false: answered with COT 44
+  void setFileTransferEnabled(bool value);
+
+  /// @brief largest file in octets, both directions
+  std::uint_fast32_t getMaxFileSize() const;
+  /// @throws std::invalid_argument outside 1..16777215
+  void setMaxFileSize(std::uint_fast32_t value);
+
+  /// @brief largest number of sections of a file
+  std::uint_fast16_t getMaxFileSections() const;
+  /// @throws std::invalid_argument outside 1..255
+  void setMaxFileSections(std::uint_fast16_t value);
+
+  /// @brief supervision time of a file transfer step
+  std::uint_fast32_t getFileTransferTimeout_ms() const;
+  /// @throws std::invalid_argument for 0
+  void setFileTransferTimeout_ms(std::uint_fast32_t value);
+
+  void setOnFileDirectoryCallback(py::object &callable);
+  void setOnFileRequestCallback(py::object &callable);
+  void setOnFileAnnouncedCallback(py::object &callable);
+  void setOnFileReceivedCallback(py::object &callable);
+  void setOnFileDeleteCallback(py::object &callable);
+  void setOnFileQueryCallback(py::object &callable);
+
+  /**
+   * @brief send a directory spontaneously (COT 3) to all clients
+   * @param commonAddress station
+   * @param entries files and subdirectories, split over several ASDUs
+   */
+  void transmitFileDirectory(
+      std::uint_fast16_t commonAddress,
+      const std::vector<std::shared_ptr<Object::FileInfo>> &entries);
+
+  /// @brief test if the server announces its start with M_EI_NA_1
+  bool isAutoEndOfInitialization() const;
+
+  /**
+   * @brief send M_EI_NA_1 (COI local power on) per station when the first
+   * connection is started after start() (101 7.4.1, 104 10.3, DEC-12)
+   */
+  void setAutoEndOfInitialization(bool value);
+
+  /**
+   * @brief test if an executed command of this type gets an ACT_TERM
+   * @param type command type
+   * @param selectAndExecute the command was selected before
+   */
+  bool terminatesCommand(IEC60870_5_TypeID type, bool selectAndExecute) const;
+
+  /**
+   * @brief schedule return information and activation termination after the
+   * positive ACT_CON of an executed command, in this order (DEC-11)
+   * @param connection commanding connection
+   * @param asdu EXECUTE frame, cloned for the termination
+   * @param originator originator address of the command
+   * @param related related point for auto return, or nullptr
+   * @param terminate send the activation termination
+   * @param keepRelated keep the related point alive until it was sent: the
+   * return information of a magic point belongs to no station
+   */
+  void scheduleCommandFollowUp(IMasterConnection connection, CS101_ASDU asdu,
+                               std::uint_fast8_t originator,
+                               std::shared_ptr<Object::DataPoint> related,
+                               bool terminate, bool keepRelated = false);
+
+  /**
+   * @brief return information of a command mirrored by a magic point: a
+   * point of the matching monitoring class at the same address that belongs
+   * to no station (V3 plan DEC-I2)
+   * @return nullptr if the command has no monitoring counterpart
+   */
+  std::shared_ptr<Object::DataPoint>
+  mirrorReturnPoint(const std::shared_ptr<Object::Station> &station,
+                    const std::shared_ptr<Object::DataPoint> &point);
+
+  /**
+   * @brief allow counter interrogation commands with FRZ 1..3 (freeze,
+   * freeze with reset, reset) from any connected master
+   */
+  void setCounterFreezeEnabled(bool enabled);
+
+  /**
    * @brief transmit a datapoint related message to a remote client
    * @param point datapoint that should be send via server
    * @param cause reason for transmission
@@ -427,6 +722,8 @@ public:
    * broadcasts to all clients
    * @param connectionId stable id of connection (see getConnectionId()), the
    * message is dropped if the connection object was reused by another peer
+   * @param timestamp with or without time tag, std::nullopt follows the point
+   * (causes 1, 2 and 20..36 never carry one)
    * @return information on operation success
    * @throws std::invalid_argument if point type is not supported for this
    * operation
@@ -434,7 +731,9 @@ public:
   bool transmit(std::shared_ptr<Object::DataPoint> point,
                 CS101_CauseOfTransmission cause, uint_fast8_t originator = 0,
                 IMasterConnection connection = nullptr,
-                std::optional<std::uint64_t> connectionId = std::nullopt);
+                std::optional<std::uint64_t> connectionId = std::nullopt,
+                std::optional<bool> timestamp = std::nullopt,
+                bool test = false);
 
   /**
    * @brief send a message object to a remote client
@@ -470,7 +769,8 @@ public:
    *         otherwise false.
    */
   bool sendBatch(std::shared_ptr<Remote::Message::Batch> batch,
-                 IMasterConnection connection = nullptr) const;
+                 IMasterConnection connection = nullptr,
+                 bool autoTransmit = false);
 
   /**
    * @brief Sends an activation confirmation ASDU to the master connection.
@@ -490,6 +790,23 @@ public:
    */
   void sendActivationConfirmation(IMasterConnection connection, CS101_ASDU asdu,
                                   bool negative = false);
+
+  /**
+   * @brief answer a clock synchronization command (IEC 60870-5-104 7.6)
+   * @details The ACT_CON carries the server's clock reading taken before the
+   * synchronization, per addressed station in its timezone; for the global
+   * common address one ACT_CON per station.
+   * @param connection requesting connection
+   * @param asdu received C_CS_NA_1 command
+   * @param before clock reading taken before the synchronization
+   * @param negative reject the command
+   */
+  void sendClockSyncConfirmation(IMasterConnection connection, CS101_ASDU asdu,
+                                 const Object::DateTime &before, bool negative);
+
+  /// @brief record an accepted clock synchronization for the addressed
+  /// station, all stations for the global common address (B5)
+  void markClockSynchronized(std::uint_fast16_t commonAddress);
 
   /**
    * @brief Sends a deactivation confirmation ASDU to the master connection.
@@ -614,7 +931,8 @@ private:
   Server(const std::string &bind_ip, std::uint_fast16_t tcp_port,
          std::uint_fast16_t tick_rate_ms, std::uint_fast16_t select_timeout_ms,
          std::uint_fast8_t max_open_connections,
-         std::shared_ptr<Remote::TransportSecurity> transport_security);
+         std::shared_ptr<Remote::TransportSecurity> transport_security,
+         CS104_ServerMode mode);
 
   /**
    * @brief Schedules timers for data points associated with servers' stations.
@@ -640,9 +958,220 @@ private:
    * @param asdu Prepared ASDU, modified in place for the global common address.
    * @return True if the connection was found and the ASDU was sent.
    */
+  /**
+   * @brief answer a rejected ASDU with its negative mirror (101 7.2.3)
+   * @param connection requesting connection
+   * @param asdu rejected ASDU
+   * @param cause COT 44..47
+   */
+  void sendNegativeMirror(IMasterConnection connection, CS101_ASDU asdu,
+                          CS101_CauseOfTransmission cause);
+
+  /**
+   * @brief send a copy of a request as reply of one station
+   * @param connection requesting connection
+   * @param asdu request
+   * @param commonAddress common address of the answering station
+   * @param cause cause of transmission of the reply
+   * @param negative P/N bit
+   */
+  void sendStationReply(IMasterConnection connection, CS101_ASDU asdu,
+                        std::uint_fast16_t commonAddress,
+                        CS101_CauseOfTransmission cause, bool negative);
+
+  /// @brief owner of a heap ASDU (CS101_ASDU_create or Remote::cloneAsdu)
+  struct AsduDeleter {
+    void operator()(sCS101_ASDU *asdu) const { CS101_ASDU_destroy(asdu); }
+  };
+  using OwnedAsdu = std::unique_ptr<sCS101_ASDU, AsduDeleter>;
+
+  /// @brief a copy of a request as reply of one station, see sendStationReply
+  OwnedAsdu makeStationReply(CS101_ASDU asdu, std::uint_fast16_t commonAddress,
+                             CS101_CauseOfTransmission cause,
+                             bool negative) const;
+
+  /**
+   * @brief encode the points of a batch into as many ASDUs as needed
+   * @param batch points of one type, station and cause
+   * @param autoTransmit called by the periodic transmission (polls the points
+   * with on_before_auto_transmit instead of on_before_read)
+   */
+  std::vector<OwnedAsdu>
+  encodeBatch(const std::shared_ptr<Remote::Message::Batch> &batch,
+              bool autoTransmit) const;
+
+  /// @brief result of an attempt to put an ASDU into a connection's queue
+  enum class EnqueueResult { SENT, FULL, GONE };
+
+  /**
+   * @brief put an ASDU into the high-priority queue of one connection
+   * @return GONE if the connection was closed or handed to another peer, FULL
+   * if the queue refused it
+   */
+  EnqueueResult enqueueToConnection(IMasterConnection connection,
+                                    std::uint64_t connectionId,
+                                    CS101_ASDU asdu);
+
+  /**
+   * @brief replies of an interrogation that wait for room in the
+   * high-priority queue of their connection (V3 plan E1)
+   * @details lib60870 has no low-priority queue per connection: interrogation
+   * replies go through the high-priority queue (100 ASDUs) like command
+   * confirmations. They are handed over in portions of at most
+   * REPLY_HIGH_WATER ASDUs not yet sent, so the queue cannot overflow and a
+   * command confirmation always finds room and overtakes the rest of a
+   * running interrogation.
+   */
+  struct ReplyQueue {
+    std::uint64_t connectionId{0};
+    std::deque<OwnedAsdu> frames;
+    bool scheduled{false};
+    /// @brief ASDUs handed to lib60870 and not yet seen on the wire
+    std::uint64_t outstanding{0};
+    /// @brief sent I frames of the connection at the last pump
+    std::uint64_t lastSent{0};
+  };
+
+  static constexpr std::uint64_t REPLY_HIGH_WATER = 50;
+  static constexpr std::int_fast32_t REPLY_RETRY_MS = 2;
+
+  /// @brief MUTEX Lock to access replyQueues, taken before connection_mutex
+  mutable std::mutex reply_mutex;
+
+  /// @brief pending interrogation replies per connection
+  std::map<IMasterConnection, ReplyQueue> replyQueues;
+
+  // ---- file transfer (V3 plan F1) ----
+
+  /// @brief step of the file transfer of one connection
+  enum class FileState {
+    IDLE,
+    /// a callback decides, frames of this transfer are refused meanwhile
+    PENDING,
+    /// download: F_FR sent, waiting for the file call (SCQ 2)
+    DOWNLOAD_SELECTED,
+    /// download: F_SR sent, waiting for the section call (SCQ 6)
+    DOWNLOAD_SECTION_CALL,
+    /// download: segments and F_LS (LSQ 3) sent, waiting for F_AF
+    DOWNLOAD_SECTION_ACK,
+    /// download: F_LS (LSQ 1) sent, waiting for F_AF
+    DOWNLOAD_FILE_ACK,
+    /// upload: file or section acknowledged, waiting for F_SR or F_LS
+    UPLOAD_SECTION_READY,
+    /// upload: section called, receiving segments until F_LS (LSQ 3)
+    UPLOAD_SEGMENTS
+  };
+
+  /// @brief the one file transfer of a connection (both directions)
+  struct FileTransfer {
+    std::uint64_t connectionId{0};
+    /// @brief changes on every new transfer, a late callback result of an
+    /// older one is dropped
+    std::uint64_t generation{0};
+    FileState state{FileState::IDLE};
+    std::uint16_t ca{0};
+    std::uint32_t ioa{0};
+    std::uint16_t nof{0};
+    std::uint8_t oa{0};
+    /// @brief download: sections to send, upload: sections received
+    std::vector<std::string> sections;
+    /// @brief index of the current section
+    std::size_t section{0};
+    /// @brief upload: announced length of the file
+    std::uint32_t announced{0};
+    /// @brief upload: octets of the acknowledged sections
+    std::uint32_t received{0};
+    /// @brief upload: announced length of the current section
+    std::uint32_t sectionLength{0};
+    /// @brief upload: segments of the current section
+    std::string buffer;
+    std::chrono::steady_clock::time_point lastActivity{};
+  };
+
+  std::atomic_bool fileTransferEnabled{false};
+  std::atomic<std::uint_fast32_t> maxFileSize{1048576};
+  std::atomic<std::uint_fast16_t> maxFileSections{255};
+  std::atomic<std::uint_fast32_t> fileTransferTimeout_ms{3000};
+
+  /// @brief MUTEX Lock to access fileTransfers, never held while calling out
+  mutable std::mutex file_mutex;
+  std::map<IMasterConnection, FileTransfer> fileTransfers;
+  std::uint64_t fileGeneration{0};
+
+  /// @brief handle a file transfer ASDU (types 120..127), any COT
+  void handleFileAsdu(IMasterConnection connection, CS101_ASDU asdu);
+
+  /// @brief abort transfers whose supervision time elapsed
+  void checkFileTransferTimeouts();
+
+  /// @brief drop the transfer of a closed connection
+  void dropFileTransfer(IMasterConnection connection);
+
+  /// @brief run a file callback on the bounded task path
+  /// @return false if the notification limit refused it
+  bool scheduleFileTask(const char *what, std::function<void(Server &)> task);
+
+  /// @brief directory ASDUs (SQ = 1 per run of consecutive addresses)
+  std::vector<OwnedAsdu> encodeFileDirectory(
+      std::uint_fast16_t commonAddress, std::uint8_t oa,
+      CS101_CauseOfTransmission cot,
+      const std::vector<std::shared_ptr<Object::FileInfo>> &entries) const;
+
+  /// @brief a file transfer frame with one information object (consumed)
+  OwnedAsdu fileFrame(std::uint16_t ca, std::uint8_t oa,
+                      CS101_CauseOfTransmission cot, bool negative,
+                      InformationObject io) const;
+
+  /// @brief segments and last segment of one section of a download
+  void appendSection(std::vector<OwnedAsdu> &frames,
+                     const FileTransfer &transfer) const;
+
+  /**
+   * @brief append replies for a connection in order and send what fits
+   * @param connection requesting connection
+   * @param frames replies, sent in this order after earlier queued replies
+   */
+  void queueReply(IMasterConnection connection, std::vector<OwnedAsdu> frames,
+                  std::optional<std::uint64_t> expectedId = std::nullopt);
+
+  /**
+   * @brief hand queued replies to lib60870 as far as the queue has room,
+   * schedule a retry for the rest
+   * @param connection connection whose replies are sent
+   * @param fromTask called by the scheduled retry
+   */
+  void pumpReplies(IMasterConnection connection, bool fromTask);
+
+  /// @brief drop the queued replies of a closed connection
+  void dropReplies(IMasterConnection connection);
+
+  /**
+   * @brief load a parameter of measured values (activation with a known
+   * point of the same type) and confirm it with the value in operation
+   * (101 7.4.9, V3 plan E2)
+   */
+  void handleParameter(
+      IMasterConnection connection,
+      const std::shared_ptr<Remote::Message::IncomingMessage> &message,
+      const std::shared_ptr<Object::DataPoint> &point);
+
+  /// @brief sent I frames per connection, counted lock-free on the
+  /// connection's own thread (lib60870 holds its stateLock there)
+  struct SentCounter {
+    std::atomic<void *> key{nullptr};
+    std::atomic<std::uint64_t> count{0};
+  };
+  std::array<SentCounter, 128> sentCounters{};
+
+  /// @brief count a sent I frame of a connection
+  void countSentFrame(IMasterConnection connection);
+
+  /// @brief number of I frames sent to a connection so far
+  std::uint64_t sentFrames(IMasterConnection connection) const;
+
   bool sendToConnection(IMasterConnection connection,
                         std::optional<std::uint64_t> connectionId,
-                        CS101_ASDU asdu);
+                        CS101_ASDU asdu, bool expandGlobal = true);
 
   /**
    * @brief Cleans up expired selections within the server.
@@ -650,7 +1179,8 @@ private:
    * The `cleanupSelections` method removes outdated selections from the
    * server's selection list. This process iterates through the current
    * selections to determine if their lifetime has exceeded the configured
-   * selection timeout. Removed selections will trigger an unselect operation.
+   * selection timeout. Expired selections end without activation
+   * termination (DEC-11).
    */
   void cleanupSelections();
 
@@ -660,8 +1190,7 @@ private:
    *
    * This method iterates over the current selections and removes any selections
    * that are tied to the provided master connection id and frees their ASDU
-   * copies. Removed selections will NOT trigger an unselect operation, because
-   * the connection is expected to be lost.
+   * copies, because the connection is expected to be lost.
    *
    * @param connectionId The id of the master connection whose associated
    * selections are to be removed, see getConnectionId().
@@ -677,22 +1206,6 @@ private:
   void clearSelections();
 
   /**
-   * @brief Cleans up a selection associated with the specified common address
-   * (CA) and information object address (IOA).
-   *
-   * This method removes a selection from the selection vector based on the
-   * provided CA and IOA. If a matching selection is found, it is unselected and
-   * removed. Removed selections will trigger an unselect operation. This method
-   * is used to delay the activation termination message after the actual
-   * command response.
-   *
-   * @param ca The common address (CA) of the selection to be cleaned up.
-   * @param ioa The information object address (IOA) of the selection to be
-   * cleaned up.
-   */
-  void cleanupSelection(uint16_t ca, uint32_t ioa);
-
-  /**
    * @brief Selects a control point for execution in the server.
    *
    * The select method identifies a specific control point based on the details
@@ -700,9 +1213,9 @@ private:
    * the control point type is valid, or it is not time-expired), the selection
    * is registered or updated. If the control point is selected by another
    * connection and that selection has not expired, the new selection is
-   * rejected. An expired selection of another connection is taken over: its
-   * owner receives an activation termination and @p connection becomes the
-   * owner. A connection without an entry in the connection map cannot select.
+   * rejected. An expired selection of another connection is taken over
+   * silently and @p connection becomes the owner. A connection without an
+   * entry in the connection map cannot select.
    *
    * @param connection The master connection that initiated the selection
    * process.
@@ -717,19 +1230,6 @@ private:
               const std::shared_ptr<Remote::Message::IncomingMessage> &message);
 
   /**
-   * @brief Cancels a previously made selection and performs necessary cleanup.
-   *
-   * The `unselect` method is responsible for terminating an active selection
-   * initiated by a client. It schedules a task to send an activation
-   * termination message to the originating connection and releases any
-   * resources associated with the selection.
-   *
-   * @param selection The `Selection` object representing the active selection
-   * to be canceled, including information about the master connection and ASDU.
-   */
-  void unselect(const Selection &selection);
-
-  /**
    * @brief Cancels the requesting connection's own selection.
    *
    * Handles a command DEACTIVATION: looks up the selection addressed by the
@@ -739,7 +1239,7 @@ private:
    * expired selection is left untouched, so no peer can affect another
    * peer's selection through a cancel request.
    *
-   * Unlike unselect() no activation termination is scheduled: the caller
+   * No activation termination is scheduled: the caller
    * answers with a DEACT_CON that already reports the outcome, and the
    * cancelled command must never execute afterwards.
    *
@@ -762,8 +1262,8 @@ private:
    * it on a target data point. In the case of select-and-execute command mode,
    * it ensures that the command was properly selected before execution. If the
    * selection conditions are not met, the command execution fails.
-   * Additionally, it schedules cleanup tasks for selections once the command is
-   * executed.
+   * A consumed selection ends here; the activation termination follows the
+   * ACT_CON, see scheduleCommandFollowUp() (DEC-11).
    *
    * @param connection A reference to the master connection initiating the
    * command.
@@ -819,6 +1319,37 @@ private:
   /// @brief parameters of current server intance
   CS101_AppLayerParameters appLayerParameters;
 
+  /// @brief counter interrogation may freeze and reset counters (DEC-9)
+  std::atomic_bool counterFreezeEnabled{false};
+
+  /// @brief ACT_TERM for executed direct commands (DEC-11)
+  std::atomic_bool directActivationTermination{true};
+
+  /// @brief ACT_TERM for set-point commands (DEC-11)
+  std::atomic_bool setpointActivationTermination{true};
+
+  /// @brief ACT_TERM for bitstring commands (DEC-11)
+  std::atomic_bool bitstringActivationTermination{false};
+
+  /// @brief maximum command delay in ms, negative: no check (D9)
+  std::atomic<std::int64_t> maxCommandDelay_ms{-1};
+
+  /// @brief refuse commands without time tag (D9)
+  std::atomic_bool requireCommandTimeTag{false};
+
+  /**
+   * @brief drop a time-tagged command outside max_command_delay (D9)
+   * @return true if the command is late: it must not be answered or executed
+   */
+  bool dropLateCommand(
+      const std::shared_ptr<Remote::Message::IncomingMessage> &message);
+
+  /// @brief announce the start with M_EI_NA_1 (DEC-12)
+  std::atomic_bool autoEndOfInitialization{true};
+
+  /// @brief the first started connection after start() is still to come
+  std::atomic_bool startAnnouncementPending{false};
+
   /// @brief MUTEX Lock to access connectionMap
   mutable Module::GilAwareMutex connection_mutex{"Server::connection_mutex"};
 
@@ -844,6 +1375,24 @@ private:
   /// @brief maximum number of connections (0-255), 0 = no limit
   std::atomic_uint_fast8_t maxOpenConnections{0};
 
+  /// @brief redundancy mode, fixed at construction (G1)
+  const CS104_ServerMode mode;
+
+  /// @brief configured redundancy groups (name, allowed clients), guarded by
+  /// lifecycle_mutex; lib60870 owns the group objects
+  std::vector<std::pair<std::string, std::vector<std::string>>>
+      redundancyGroups;
+
+  /// @brief guards queuesReady and groupHandles: lib60870 creates the event
+  /// buffers in CS104_Slave_start(). Never held while waiting for a thread.
+  mutable std::mutex queue_mutex{};
+
+  /// @brief the event buffers exist (set after the first start)
+  bool queuesReady{false};
+
+  /// @brief lib60870 objects of redundancyGroups, owned by the slave
+  std::vector<CS104_RedundancyGroup> groupHandles;
+
   std::priority_queue<Task> tasks;
 
   /// @brief bounds tasks fed by peer frames (SECURITY)
@@ -855,6 +1404,20 @@ private:
 
   /// @brief server thread mutex to not lock thread execution
   mutable std::mutex runThread_mutex{};
+
+  /// @brief serializes start() and stop() (run thread ownership and the
+  /// lib60870 slave start/stop) and protocol parameter writes against them.
+  /// Taken without the GIL and before any other server mutex, never from a
+  /// callback.
+  mutable std::mutex lifecycle_mutex{};
+
+  /// @brief whether the calling thread runs a callback of this server (its
+  /// run thread or a lib60870 thread inside one of its handlers)
+  bool isCallbackThread() const noexcept;
+
+  /// @brief lock lifecycle_mutex; from a callback of this server only if it
+  /// is free, otherwise std::runtime_error (stop() may wait for that thread)
+  std::unique_lock<std::mutex> lockLifecycle(const char *name) const;
 
   /// @brief conditional variable to stop server thread without waiting for
   /// another loop
@@ -871,19 +1434,84 @@ private:
       "Server.on_receive_raw", "(server: c104.Server, data: bytes) -> None"};
 
   /// @brief python callback function pointer
+  Module::Callback<bool> py_onReceiveAsdu{
+      "Server.on_receive_asdu",
+      "(server: c104.Server, peer: c104.Peer, asdu: bytes) -> bool"};
+
+  /// @brief lib60870 plugin that feeds on_receive_asdu; lib60870 keeps the
+  /// pointer until the slave is destroyed, which may happen on a detached
+  /// thread after this object is gone (see ~Server): shared ownership
+  std::shared_ptr<sCS101_SlavePlugin> asduPlugin{
+      std::make_shared<sCS101_SlavePlugin>()};
+
+  /// @brief python callback function pointer
   Module::Callback<void> py_onSendRaw{
       "Server.on_send_raw", "(server: c104.Server, data: bytes) -> None"};
 
   /// @brief python callback function pointer
+  Module::Callback<void> py_onLateCommand{"Server.on_late_command",
+                                          "(server: c104.Server, message: "
+                                          "c104.IncomingMessage, delay: "
+                                          "datetime.timedelta) -> None"};
+
   Module::Callback<CommandResponseState> py_onClockSync{
       "Server.on_clock_sync", "(server: c104.Server, ip: str, date_time: "
-                              "datetime.datetime) -> c104.ResponseState"};
+                              "c104.DateTime) -> c104.ResponseState"};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onUnexpectedMessage{
       "Server.on_unexpected_message",
       "(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) "
       "-> None"};
+
+  Module::Callback<py::object> py_onFileDirectory{
+      "Server.on_file_directory",
+      "(server: c104.Server, station: c104.Station, io_address: int) -> "
+      "list[c104.FileInfo]"};
+  Module::Callback<py::object> py_onFileRequest{
+      "Server.on_file_request",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int) -> list[bytes] | None"};
+  Module::Callback<bool> py_onFileAnnounced{
+      "Server.on_file_announced",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, length: int) -> bool"};
+  Module::Callback<CommandResponseState> py_onFileReceived{
+      "Server.on_file_received",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, sections: list[bytes]) -> c104.ResponseState"};
+  Module::Callback<bool> py_onFileDelete{
+      "Server.on_file_delete",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int) -> bool"};
+  Module::Callback<bool> py_onFileQuery{
+      "Server.on_file_query",
+      "(server: c104.Server, station: c104.Station, io_address: int, "
+      "name_of_file: int, start: c104.DateTime | None, stop: c104.DateTime "
+      "| None) -> bool"};
+
+  /// @brief python callback function pointer
+  Module::Callback<CommandResponseState> py_onParameterActivation{
+      "Server.on_parameter_activation",
+      "(server: c104.Server, point: c104.Point, enabled: bool) -> "
+      "c104.ResponseState"};
+
+  /// @brief python callback function pointer
+  Module::Callback<CommandResponseState> py_onResetProcess{
+      "Server.on_reset_process",
+      "(server: c104.Server, station: c104.Station | None, qualifier: "
+      "c104.Qrp) -> c104.ResponseState"};
+
+  /// @brief MUTEX Lock to access resetPendingStations
+  mutable std::mutex resetPending_mutex;
+
+  /// @brief stations that announce a remote reset (M_EI_NA_1, COI 2) on the
+  /// next started connection (DEC-13)
+  std::set<std::uint_fast16_t> resetPendingStations{};
+
+  /// @brief close a connection unless lib60870 handed it to another peer
+  void closeConnection(IMasterConnection connection,
+                       std::uint64_t connectionId);
 
   /// @brief python callback function pointer
   Module::Callback<bool> py_onConnect{"Server.on_connect",
@@ -936,6 +1564,14 @@ public:
   static std::shared_ptr<Server> getInstance(void *key);
 
   /**
+   * @brief stop every live server, called by the c104 atexit hook
+   * @details joins the lib60870 threads (handshakes, connections) while the
+   * interpreter is still fully alive, so no thread is left waiting for the GIL
+   * during finalization. Must not be called from a callback.
+   */
+  static void stopAllForShutdown();
+
+  /**
    * @brief Key under which this instance is registered for the static lib60870
    * callbacks, see getInstance().
    *
@@ -982,8 +1618,37 @@ public:
    * @warning DEBUG FUNCTION, IN ORDER TO ACTIVE THIS CALLBACK REMOVE COMMENT
    * WRAPPER IN CONSTRUCTOR
    */
+  /**
+   * @brief lib60870 common address check, applied to test commands only
+   * (C_TS_TA_1, 104 8.8)
+   * @param parameter instance key
+   * @param ca common address of the received ASDU
+   * @return false for a test command to an unknown station (COT 46)
+   */
+  static bool isCAAllowedHandler(void *parameter, int ca);
+
   static void rawMessageHandler(void *parameter, IMasterConnection connection,
                                 uint_fast8_t *msg, int msgSize, bool sent);
+
+  /**
+   * @brief lib60870 slave plugin: called for every received ASDU before the
+   * built-in handling of lib60870 and before the handlers of this class
+   * @return HANDLED if on_receive_asdu claimed the ASDU
+   */
+  static CS101_SlavePlugin_Result
+  pluginAsduHandler(void *parameter, IMasterConnection connection,
+                    CS101_ASDU asdu);
+
+  /**
+   * @brief state of a connection that just opened, with its handle; call
+   * with connection_mutex held
+   */
+  PeerConnectionState newPeerState(IMasterConnection connection,
+                                   const char *address, bool active);
+
+  /// @brief mark every handle closed and forget the connections; call with
+  /// connection_mutex held
+  void clearConnections();
 
   // /**
   //  * @brief Callback for reacting on incoming clock sync command and sending

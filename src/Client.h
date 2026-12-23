@@ -152,7 +152,7 @@ public:
    * @return A vector of shared pointers to Connection objects representing
    * active connections.
    */
-  Remote::ConnectionVector getConnections();
+  Remote::ConnectionVector getConnections() const;
 
   /**
    * @brief Checks if a connection exists for the specified IP and port.
@@ -188,7 +188,9 @@ public:
   std::shared_ptr<Remote::Connection>
   addConnection(const std::string &ip,
                 std::uint_fast16_t port = IEC_60870_5_104_DEFAULT_PORT,
-                ConnectionInit init = INIT_ALL);
+                ConnectionInit init = INIT_ALL,
+                const std::optional<std::string> &local_ip = std::nullopt,
+                std::uint_fast16_t local_port = 0);
 
   /**
    * @brief close and remove an existing remote server connection from this
@@ -208,6 +210,26 @@ public:
    */
   std::shared_ptr<Remote::Connection>
   getConnectionFromCommonAddress(uint_fast16_t commonAddress);
+
+  /**
+   * @brief form a redundancy group (IEC 60870-5-104 clause 10, V3 plan G2)
+   *
+   * Exactly one connection of the group is started, the others stay open and
+   * stopped. Only while the client is stopped.
+   *
+   * @param members at least two closed connections of this client that are
+   * not in a group and do not use Init.MUTED
+   * @throws std::invalid_argument invalid members
+   * @throws std::runtime_error the client is running
+   */
+  void addRedundancyGroup(
+      const std::vector<std::shared_ptr<Remote::Connection>> &members);
+
+  /**
+   * @brief the redundancy groups of this client, members in group order
+   */
+  std::vector<std::vector<std::shared_ptr<Remote::Connection>>>
+  getRedundancyGroups() const;
 
   /**
    * @brief reestablish lost connections
@@ -275,13 +297,18 @@ public:
    * initialization event.
    */
   void onEndOfInitialization(std::shared_ptr<Object::Station> station,
-                             CS101_CauseOfInitialization cause);
+                             std::uint8_t cause);
 
   /**
    * @brief getter for tickRate_ms
    * @return minimum interval between two periodic tasks
    */
   std::uint_fast16_t getTickRate_ms() const;
+
+  /**
+   * @brief default time a new connection waits for the answer to a command
+   */
+  std::uint_fast16_t getCommandTimeout_ms() const { return commandTimeout_ms; }
 
   /**
    * @brief Schedules a periodic task to be executed at a specified interval.
@@ -400,9 +427,6 @@ private:
   /// @brief state that describes if the client component is enabled or not
   std::atomic_bool enabled{false};
 
-  /// @brief client thread state
-  std::atomic_bool running{false};
-
   /// @brief injected task scheduling failure state (testing)
   std::atomic_bool failTaskSchedulingForTesting{false};
 
@@ -412,7 +436,29 @@ private:
   /// @brief list of all created connections to remote servers
   Remote::ConnectionVector connections;
 
-  std::priority_queue<Task> tasks;
+  /// @brief redundancy groups (G2), guarded by connections_mutex
+  std::vector<std::shared_ptr<Remote::RedundancyGroup>> redundancyGroups;
+
+  /**
+   * @brief state of the run loop, shared with the run thread
+   * @details the run thread only touches this object, never the Client: a
+   * ~Client() on a thread the run thread may be waiting for (a connection's
+   * receive thread) detaches the run thread instead of joining it, and the
+   * loop state stays alive as long as that thread needs it (SECURITY L20)
+   */
+  struct RunLoop {
+    /// @brief guards tasks
+    std::mutex mutex;
+    /// @brief wakes the run thread
+    std::condition_variable wait;
+    /// @brief scheduled tasks
+    std::priority_queue<Task> tasks;
+    /// @brief the run thread keeps running while true
+    std::atomic_bool active{false};
+  };
+
+  /// @brief run loop state, see RunLoop
+  const std::shared_ptr<RunLoop> loop{std::make_shared<RunLoop>()};
 
   /// @brief bounds tasks fed by peer frames (SECURITY)
   Module::TaskLimiter notificationLimiter{
@@ -421,12 +467,21 @@ private:
   /// @brief client thread to execute reconnects
   std::thread *runThread = nullptr;
 
-  /// @brief client thread mutex to not lock thread execution
-  mutable std::mutex runThread_mutex{};
+  /// @brief serializes start() and stop() (run thread ownership). Taken
+  /// without the GIL and before connections_mutex, never from a callback.
+  std::mutex lifecycle_mutex{};
 
-  /// @brief conditional variable to stop client thread without waiting for
-  /// another loop
-  mutable std::condition_variable runThread_wait{};
+  /// @brief key of the marker a receive thread of one of the connections
+  /// sets while it runs a handler, see getReceiveThreadTag()
+  const char receiveThreadTag{0};
+
+  /// @brief whether the calling thread runs a callback of this client (its
+  /// run thread or the receive thread of one of its connections)
+  bool isCallbackThread() const;
+
+  /// @brief lock lifecycle_mutex; from a callback of this client only if it
+  /// is free, otherwise std::runtime_error (stop() may wait for that thread)
+  std::unique_lock<std::mutex> lockLifecycle(const char *name);
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onNewStation{
@@ -444,9 +499,30 @@ private:
       "(client: c104.Client, station: c104.Station, "
       "cause: c104.Coi) -> None"};
 
-  /// @brief client thread function
-  void thread_run();
+  /**
+   * @brief client thread function
+   * @param ownerKey thread owner marker key (the client address, never
+   * dereferenced)
+   * @param loop run loop state, the only object the thread touches
+   */
+  static void thread_run(const void *ownerKey, std::shared_ptr<RunLoop> loop);
 
+public:
+  /**
+   * @brief stop every client that owns a live connection, called by the c104
+   * atexit hook (run threads joined, connections closed while the interpreter
+   * is still fully alive). Must not be called from a callback.
+   */
+  static void stopAllForShutdown();
+
+  /**
+   * @brief key for Module::ScopedThreadOwner: a receive thread of a connection
+   * marks itself with it while it runs a handler, so the client still
+   * recognizes the thread after a callback removed that connection
+   */
+  const void *getReceiveThreadTag() const noexcept { return &receiveThreadTag; }
+
+private:
   /// @brief stop and join the client thread, must not be called from it
   void stopRunThread();
 

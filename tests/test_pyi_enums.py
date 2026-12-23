@@ -48,6 +48,7 @@ STATUS_ENUMS = [
     "Qoi",
     "ResponseState",
     "Rqt",
+    "ServerMode",
     "Step",
     "TlsCipher",
     "TlsEventLevel",

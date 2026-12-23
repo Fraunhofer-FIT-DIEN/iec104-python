@@ -42,9 +42,11 @@ class InformationBaseTest(unittest.TestCase):
 
     def _check_base(self, info):
         self.assertIsInstance(info.is_readonly, bool)
-        self.assertIsInstance(info.processed_at, datetime.datetime)
+        # timestamps are c104.DateTime since 3.0 (value: datetime.datetime)
+        self.assertIsInstance(info.processed_at, c104.DateTime)
+        self.assertIsInstance(info.processed_at.value, datetime.datetime)
         self.assertTrue(info.recorded_at is None or
-                        isinstance(info.recorded_at, datetime.datetime))
+                        isinstance(info.recorded_at, c104.DateTime))
         self.assertIsNotNone(repr(info))
         self.assertIsNotNone(str(info))
 
@@ -95,10 +97,10 @@ class SingleInfoTest(InformationBaseTest):
 
 class DoubleInfoTest(InformationBaseTest):
     def test_ctor_and_props(self):
-        info = c104.DoubleInfo(c104.Double.ON, c104.Quality.Overflow)
+        info = c104.DoubleInfo(c104.Double.ON, c104.Quality.NonTopical)
         self.assertEqual(info.state, c104.Double.ON)
         self.assertEqual(info.value, c104.Double.ON)
-        self.assertEqual(info.quality, c104.Quality.Overflow)
+        self.assertEqual(info.quality, c104.Quality.NonTopical)
         self._check_base(info)
 
     def test_defaults(self):
@@ -252,6 +254,26 @@ class BinaryCounterInfoTest(InformationBaseTest):
         self.assertIsInstance(info.quality.is_any(), bool)
         self.assertIsInstance(info.quality.is_good(), bool)
         self._check_base(info)
+
+    def test_int_value_on_float_and_counter_points(self):
+        # InfoValue tries int before float: counters get an int, float points
+        # still accept an int as in v2
+        server = make_server(24332)
+        station = server.add_station(common_address=1)
+        short = station.add_point(io_address=71, type=c104.Type.M_ME_NC_1)
+        short.value = 5
+        self.assertEqual(short.value, 5.0)
+        self.assertIsInstance(short.value, float)
+        short.value = 1.25
+        self.assertEqual(short.value, 1.25)
+        cmd = station.add_point(io_address=72, type=c104.Type.C_SE_NC_1)
+        cmd.value = 7
+        self.assertEqual(cmd.value, 7.0)
+        counter = station.add_point(io_address=73, type=c104.Type.M_IT_NA_1)
+        counter.value = 123456
+        self.assertEqual(counter.value, 123456)
+        self.assertIsInstance(counter.value, int)
+        server.stop()
 
     def test_point_roundtrip(self):
         server = make_server(24320)

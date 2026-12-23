@@ -35,6 +35,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 /**
@@ -79,10 +80,21 @@ public:
    * reference the owner directly, since `owner` keeps it alive.
    * @param busyMessage human-readable hint appended to the error raised when a
    * write is attempted while `ownerBusy()` is true
+   * @param writeMutex optional owner mutex held (without the GIL) during the
+   * busy check and the write, so neither can interleave with the owner's
+   * start/stop/connect; owned by `owner`
+   * @param sendWindowLocked optional predicate: true once lib60870 sized its
+   * send buffer from k, later k changes would be ignored silently
+   * @param ownerCallbackThread optional predicate: true if the calling thread
+   * runs a callback of the owner. Such a thread must not wait for writeMutex,
+   * the owner may hold it while it waits for that thread (stop)
    */
   ProtocolParameters(CS104_APCIParameters parameters,
                      std::shared_ptr<const void> owner,
-                     std::function<bool()> ownerBusy, std::string busyMessage);
+                     std::function<bool()> ownerBusy, std::string busyMessage,
+                     std::mutex *writeMutex = nullptr,
+                     std::function<bool()> sendWindowLocked = {},
+                     std::function<bool()> ownerCallbackThread = {});
 
   ProtocolParameters(const ProtocolParameters &) = delete;
   ProtocolParameters &operator=(const ProtocolParameters &) = delete;
@@ -90,7 +102,8 @@ public:
   /// @brief send window size k: unconfirmed outgoing I-frames before waiting
   int getSendWindowSize() const;
   /// @throws std::invalid_argument if out of range or below w
-  /// @throws std::runtime_error if the owner is running
+  /// @throws std::runtime_error if the owner is running, or if the connection
+  /// was connected before (lib60870 allocates the send buffer only once)
   void setSendWindowSize(int value) const;
 
   /// @brief receive window size w: unconfirmed incoming I-frames before
@@ -148,6 +161,22 @@ private:
 
   /// @brief hint for the error raised on writes while busy
   std::string busyMessage;
+
+  /// @brief owner mutex serializing writes with start/stop/connect, may be
+  /// null
+  std::mutex *writeMutex;
+
+  /// @brief true once changes of k are ignored by lib60870, may be empty
+  std::function<bool()> sendWindowLocked;
+
+  /// @brief true on a thread that runs a callback of the owner, may be empty
+  std::function<bool()> ownerCallbackThread;
+
+  /**
+   * @brief run a validated write: releases the GIL, takes writeMutex, checks
+   * that the owner is not busy and runs @p write
+   */
+  void guardedWrite(const char *name, const std::function<void()> &write) const;
 
   /**
    * @brief reject writes while the owner is running

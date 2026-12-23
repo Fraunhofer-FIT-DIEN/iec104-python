@@ -10,5 +10,3 @@ Classes
    imessageinterface
    incomingmessage
    outgoingmessage
-   pointcommand
-   pointmessage

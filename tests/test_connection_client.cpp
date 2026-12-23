@@ -42,6 +42,7 @@
 #include <pybind11/eval.h>
 #include <pybind11/pybind11.h>
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -52,7 +53,7 @@
 #include "remote/Helper.h"
 #include "remote/TransportSecurity.h"
 #include "remote/message/IncomingMessage.h"
-#include "remote/message/PointCommand.h"
+#include "remote/message/OutgoingMessage.h"
 #include "types.h"
 
 #include "mock_helpers.h"
@@ -565,7 +566,8 @@ TEST_CASE("Connection send commands return false when not open",
   REQUIRE(conn->counterInterrogation(1) == false);
   REQUIRE(conn->clockSync(1) == false);
   REQUIRE(conn->test(1, true) == false);
-  REQUIRE(conn->test(1, false) == false);
+  // A5: C_TS_NA_1 is not part of IEC 60870-5-104
+  REQUIRE_THROWS_AS(conn->test(1, false), std::invalid_argument);
   REQUIRE(conn->mute() == false);
   REQUIRE(conn->unmute() == false);
 }
@@ -604,7 +606,7 @@ TEST_CASE("Connection command returns false when not open",
   ctrlPoint->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
   REQUIRE(ctrlPoint->getCommandMode() == SELECT_AND_EXECUTE_COMMAND);
 
-  auto msg = Remote::Message::PointCommand::create(ctrlPoint, false);
+  auto msg = Remote::Message::OutgoingMessage::create(ctrlPoint, false);
   REQUIRE(conn->command(msg) == false);
   REQUIRE(conn->command(msg, false) == false);
   REQUIRE(conn->command(msg, true, COMMAND_AWAIT_CON_TERM) == false);
@@ -659,6 +661,32 @@ TEST_CASE("Connection awaitCommandSuccess sees a result delivered before "
   conn->prepareCommandSuccess("7-M_SP_NA_1-503", COMMAND_AWAIT_CON);
   conn->cancelCommandSuccess("7-M_SP_NA_1-503");
   REQUIRE(conn->awaitCommandSuccess("7-M_SP_NA_1-503") == false);
+}
+
+TEST_CASE("SEC-17: awaitCommandSuccess ignores intermediate wake-ups",
+          "[connection][command][security][reaudit]") {
+  // An intermediate ACT_CON of a select-and-execute EXECUTE notifies the
+  // waiter without a final state; that wake-up must neither report success
+  // nor end the wait. The final ACT_TERM then completes it.
+  auto client = Client::create(100, 2000);
+  auto conn = client->addConnection("127.0.0.1", 2404);
+  conn->addStation(7);
+  conn->prepareCommandSuccess("7-M_SP_NA_1-510", COMMAND_AWAIT_CON_TERM);
+
+  std::atomic<int> result{-1};
+  std::thread waiter(
+      [&] { result = conn->awaitCommandSuccess("7-M_SP_NA_1-510") ? 1 : 0; });
+  {
+    py::gil_scoped_release const release;
+    conn->setCommandSuccess(
+        makeSinglePointMessage(7, 510, CS101_COT_ACTIVATION_CON));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(result.load() == -1);
+    conn->setCommandSuccess(
+        makeSinglePointMessage(7, 510, CS101_COT_ACTIVATION_TERMINATION));
+    waiter.join();
+  }
+  REQUIRE(result.load() == 1);
 }
 
 TEST_CASE("Client reconnectAll does not spawn sockets when closed",
@@ -811,8 +839,9 @@ TEST_CASE("Client onEndOfInitialization callback routing",
   py::object eoiCb = cb("_cb_eoi");
   if (!eoiCb.is_none()) {
     client->setOnEndOfInitializationCallback(eoiCb);
-    client->onEndOfInitialization(station,
-                                  CS101_CauseOfInitialization::LOCAL_POWER_ON);
+    client->onEndOfInitialization(
+        station,
+        static_cast<std::uint8_t>(CS101_CauseOfInitialization::LOCAL_POWER_ON));
   }
 }
 
@@ -1328,4 +1357,104 @@ TEST_CASE("Client setOriginatorAddress races add/remove_connection safely",
     REQUIRE(c->getOriginatorAddress() == 42);
   }
   REQUIRE(client->getOriginatorAddress() == 42);
+}
+
+// D8 (DEC-12): an end of initialization repeats the initialization of a
+// started connection through the claim of the initial run, so a burst of
+// M_EI_NA_1 frames queues one task at most. The client thread is not started:
+// tasks stay queued and run on request, without timing dependencies.
+TEST_CASE("D8: end of initialization re-runs the initialization once",
+          "[connection][client][init]") {
+  auto client = Client::create();
+  auto conn = client->addConnection("127.0.0.1", 2404); // INIT_ALL
+  void *key = conn->getCallbackKey();
+  REQUIRE(client->isRunning() == false);
+  REQUIRE(conn->isReinitOnEndOfInitialization());
+
+  // not started: nothing to repeat
+  REQUIRE_FALSE(conn->requestReinitialization());
+
+  // every step fails fast without a socket (see the M13 cases above)
+  const std::string interrogationId =
+      std::to_string(IEC60870_GLOBAL_COMMON_ADDRESS) + "-C_IC_NA_1-0";
+  conn->prepareCommandSuccess(interrogationId, COMMAND_AWAIT_CON_TERM);
+
+  conn->setOpen();
+  Remote::Connection::connectionHandler(key, nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  REQUIRE(conn->isInitializationPending());
+  // the pending initial run absorbs a request
+  REQUIRE_FALSE(conn->requestReinitialization());
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  REQUIRE_FALSE(conn->isInitializationPending());
+
+  // one end of initialization: one queued re-run
+  const std::size_t baseline = client->getPendingTaskCount();
+  REQUIRE(conn->requestReinitialization());
+  REQUIRE(client->getPendingTaskCount() == baseline + 1);
+
+  // a burst: still one
+  for (int i = 0; i < 100; ++i) {
+    REQUIRE_FALSE(conn->requestReinitialization());
+  }
+  REQUIRE(client->getPendingTaskCount() == baseline + 1);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  REQUIRE_FALSE(conn->isInitializationPending());
+
+  // a re-run never lifts a mute the user set meanwhile
+  REQUIRE(conn->requestReinitialization());
+  conn->setMuted(true);
+  REQUIRE(conn->getState() == OPEN_MUTED);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN_MUTED);
+  REQUIRE_FALSE(conn->isInitializationPending());
+  // a stopped connection is not re-initialized
+  REQUIRE_FALSE(conn->requestReinitialization());
+
+  // option off
+  Remote::Connection::connectionHandler(key, nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  client->runPendingTasksForTesting();
+  REQUIRE(conn->getState() == OPEN);
+  conn->setReinitOnEndOfInitialization(false);
+  REQUIRE_FALSE(conn->requestReinitialization());
+  REQUIRE_FALSE(conn->isInitializationPending());
+  conn->cancelCommandSuccess(interrogationId);
+  conn->setClosed();
+
+  // a connection without initialization commands has nothing to repeat
+  auto plain = client->addConnection("127.0.0.1", 2405, INIT_NONE);
+  plain->setOpen();
+  Remote::Connection::connectionHandler(plain->getCallbackKey(), nullptr,
+                                        CS104_CONNECTION_STARTDT_CON_RECEIVED);
+  REQUIRE(plain->getState() == OPEN);
+  REQUIRE_FALSE(plain->requestReinitialization());
+  plain->setClosed();
+}
+
+TEST_CASE("A failure in a lib60870 handler is reported, not thrown",
+          "[remote::helper]") {
+  std::string text;
+  try {
+    throw std::runtime_error("broken");
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "asdu_handler");
+  }
+  REQUIRE(text == "[c104.Server] asdu_handler] Contained failure: broken");
+  // a message of any length is cut, a peer must not flood the log
+  try {
+    throw std::runtime_error(std::string(1000, 'x'));
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "read_handler");
+  }
+  REQUIRE(text.size() < 300);
+  REQUIRE(text.ends_with("..."));
+  try {
+    throw 42;
+  } catch (...) {
+    text = Remote::reportContainedFailure("Server", "raw_message_handler");
+  }
+  REQUIRE(text.ends_with("unknown exception"));
 }

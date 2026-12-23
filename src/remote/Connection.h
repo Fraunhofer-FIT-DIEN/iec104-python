@@ -35,10 +35,31 @@
 #include "ProtocolParameters.h"
 #include "module/Callback.h"
 #include "module/GilAwareMutex.h"
+#include "object/FileInfo.h"
 #include "object/Station.h"
 #include "types.h"
 
+#include <condition_variable>
+#include <deque>
+
 namespace Remote {
+class Connection;
+
+/**
+ * @brief connections of one client to the same process image, of which only
+ * one is started (redundancy group, IEC 60870-5-104 clause 10, V3 plan G2)
+ */
+struct RedundancyGroup {
+  /// @brief guards started
+  std::mutex mutex;
+  /// @brief members in the order given, fixed at creation
+  std::vector<std::weak_ptr<Connection>> members;
+  /// @brief the member chosen to carry user data, empty if none is open
+  std::weak_ptr<Connection> started;
+  /// @brief owner of the members, also after a member was removed from it
+  std::weak_ptr<Client> client;
+};
+
 /**
  * @brief connection model for connections via client component to remote
  * servers
@@ -124,11 +145,121 @@ public:
    */
   std::uint_fast8_t getOriginatorAddress() const;
 
+  /// @brief test if direct commands wait for the activation termination
+  bool isAwaitActivationTermination() const;
+
+  /**
+   * @brief wait for ACT_TERM after ACT_CON for direct commands too (DEC-11);
+   * select-and-execute commands always wait, as in v2
+   */
+  void setAwaitActivationTermination(bool value);
+
+  /// @brief test if set-point commands wait for the activation termination
+  bool isAwaitSetpointTermination() const;
+
+  /// @brief set-point commands wait for ACT_TERM (optional, 101 7.4.7)
+  void setAwaitSetpointTermination(bool value);
+
+  /// @brief test if bitstring commands wait for the activation termination
+  bool isAwaitBitstringTermination() const;
+
+  /// @brief bitstring commands wait for ACT_TERM (direct mode only)
+  void setAwaitBitstringTermination(bool value);
+
+  // ---- file transfer (V3 plan F2, DEC-16) ----
+
+  /// @brief largest file in octets that read_file accepts
+  std::uint_fast32_t getMaxFileSize() const;
+  /// @throws std::invalid_argument outside 1..16777215
+  void setMaxFileSize(std::uint_fast32_t value);
+
+  /**
+   * @brief read the file directory of a station (F_SC_NA_1 with COT 5)
+   * @throws Remote::FileTransferError on refusal or timeout
+   */
+  std::vector<std::shared_ptr<Object::FileInfo>>
+  readDirectory(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief read a file (monitor direction, 101 7.4.11.2.6)
+   * @return the sections of the file
+   * @throws Remote::FileTransferError on refusal, checksum failure, limit,
+   * abort or timeout
+   */
+  std::vector<std::string> readFile(std::uint_fast16_t commonAddress,
+                                    std::uint_fast32_t ioa,
+                                    std::uint_fast16_t nameOfFile,
+                                    std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief write a file (control direction, 104 7.11)
+   * @return true if the server acknowledged the file positively
+   * @throws std::invalid_argument for more than 255 sections, an empty
+   * section or more than 16777215 octets
+   */
+  bool writeFile(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                 std::uint_fast16_t nameOfFile,
+                 const std::vector<std::string> &sections,
+                 std::uint_fast32_t timeout_ms);
+
+  /// @brief delete a file (SCQ 4), true if confirmed positively
+  bool deleteFile(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                  std::uint_fast16_t nameOfFile, std::uint_fast32_t timeout_ms);
+
+  /// @brief QueryLog (F_SC_NB_1), true if confirmed positively
+  bool queryLog(std::uint_fast16_t commonAddress, std::uint_fast32_t ioa,
+                std::uint_fast16_t nameOfFile,
+                const std::optional<Object::DateTime> &start,
+                const std::optional<Object::DateTime> &stop,
+                std::uint_fast32_t timeout_ms);
+
+  /// @throws std::invalid_argument if callable signature does not match
+  void setOnFileDirectoryCallback(py::object &callable);
+
+  /// @brief test if frames with the test bit update stored values (E5)
+  bool isAcceptTestFrames() const;
+
+  /// @brief frames with the test bit update stored values (101 7.2.3)
+  void setAcceptTestFrames(bool value);
+
+  /// @brief test if an end of initialization re-runs the initialization
+  bool isReinitOnEndOfInitialization() const;
+
+  /**
+   * @brief re-run the configured initialization when the server reports the
+   * end of its initialization (M_EI_NA_1, 101 7.4.5, DEC-12)
+   */
+  void setReinitOnEndOfInitialization(bool value);
+
+  /**
+   * @brief handle a received end of initialization (M_EI_NA_1): invoke the
+   * client callback, then request a re-initialization
+   * @param station reporting station
+   * @param coi raw cause of initialization
+   */
+  void handleEndOfInitialization(std::shared_ptr<Object::Station> station,
+                                 std::uint_fast8_t coi);
+
+  /**
+   * @brief schedule a re-run of the configured initialization procedure
+   * (DEC-12)
+   * @details only for started connections with an initialization procedure
+   * that sends commands; shares the claim of the initial run, so a burst of
+   * requests queues at most one initialization
+   * @return true if a re-initialization was scheduled
+   */
+  bool requestReinitialization();
+
   /**
    * @brief getter for client
    * @return shared pointer to the owning client instance, optional
    */
   std::shared_ptr<Client> getClient() const;
+
+  /// @brief Client::getReceiveThreadTag() of the owning client, nullptr
+  /// without client
+  const void *getClientThreadTag() const;
 
   // Station accessors
 
@@ -162,6 +293,17 @@ public:
   bool isMuted() const;
 
   /**
+   * @brief Test if data transfer is started on this connection
+   * @details true once STARTDT was confirmed by the server and until STOPDT is
+   * requested or the connection closes. User data (commands, interrogation,
+   * read, clock sync, test) may only be sent in this state (IEC 60870-5-104
+   * 5.3); the connection state can still be OPEN_MUTED while the
+   * initialization sequence runs after STARTDT_CON.
+   * @return information on started state
+   */
+  bool isStarted() const;
+
+  /**
    * @brief Test if an initialization procedure is still queued for this
    * connection
    * @details exposed for the STARTDT_CON flood regression test of
@@ -192,6 +334,68 @@ public:
    */
   bool unmute() const;
 
+  // REDUNDANCY (IEC 60870-5-104 clause 10, V3 plan G2)
+
+  /**
+   * @brief join a redundancy group, see Client::addRedundancyGroup()
+   */
+  void setRedundancyGroup(std::shared_ptr<RedundancyGroup> group);
+
+  /**
+   * @brief the redundancy group of this connection or nullptr
+   */
+  std::shared_ptr<RedundancyGroup> getRedundancyGroup() const;
+
+  /**
+   * @brief the members of the redundancy group of this connection, empty
+   * outside a group
+   */
+  std::vector<std::shared_ptr<Connection>> getRedundancyMembers() const;
+
+  /**
+   * @brief manual switch-over (104 10.2): STOPDT on the started connection of
+   * the group, wait for STOPDT_CON, then STARTDT on this connection and wait
+   * for STARTDT_CON
+   *
+   * @param timeout_ms how long to wait for each confirmation
+   * @return true if this connection is started
+   * @throws std::invalid_argument the connection is not in a group
+   */
+  bool activate(std::uint_fast32_t timeout_ms);
+
+  /**
+   * @brief connection initialization procedure given at creation
+   */
+  ConnectionInit getInit() const { return init.load(); }
+
+  // LOCAL ADDRESS AND BUFFER (V3 plan G3)
+
+  /**
+   * @brief bind the connection to a local IPv4 address and TCP port; only
+   * for a new connection, see Client::addConnection()
+   * @param local_ip local IPv4 address, "0.0.0.0" for any
+   * @param local_port local TCP port, 0: chosen by the operating system
+   * @throws std::invalid_argument invalid address or port
+   */
+  void setLocalAddress(const std::string &local_ip,
+                       std::uint_fast16_t local_port);
+
+  /**
+   * @brief local IPv4 address given at creation, empty if none
+   */
+  std::string getLocalIP() const { return localIp; }
+
+  /**
+   * @brief local TCP port given at creation, 0 if chosen by the system
+   */
+  std::uint_fast16_t getLocalPort() const { return localPort; }
+
+  /**
+   * @brief whether k I frames wait for their acknowledgement, so the next
+   * one cannot be sent now (IEC 60870-5-104 5.5)
+   */
+  bool isTransmitBufferFull() const;
+
   // Client accessors
 
   /**
@@ -210,6 +414,14 @@ public:
    * state
    */
   void setClosed();
+
+  /**
+   * @brief close the socket of a connection that opened after disconnect()
+   * was requested while it was still connecting (OPEN_AWAIT_CLOSED)
+   * @details runs on a neutral thread started by setOpen(), so it neither
+   * depends on the client's run thread nor self-joins the receive thread
+   */
+  void closePendingOpen();
 
   /**
    * @brief add command id to awaiting command result map
@@ -302,6 +514,30 @@ public:
    * @throws std::invalid_argument if callable signature does not match
    */
   void setOnReceiveRawCallback(py::object &callable);
+
+  /**
+   * @brief set python callback that sees every received ASDU before the
+   * connection handles it and may claim it (V3 plan I5)
+   * @throws std::invalid_argument if callable signature does not match
+   */
+  void setOnReceiveAsduCallback(py::object &callable);
+
+  /**
+   * @brief send the octets of an ASDU without checking their content
+   * @param data octets from the type identification on
+   * @return if the ASDU was sent
+   * @throws std::invalid_argument if the length is not that of an ASDU
+   */
+  bool sendAsdu(const std::string &data);
+
+  /**
+   * @brief write the octets of a frame to the socket as they are (through
+   * TLS if the connection uses it), nothing is checked or counted
+   * @param frame octets of one or more APDUs
+   * @return if all octets were written (or queued, see sendLater)
+   * @throws std::invalid_argument if the frame is empty or too long
+   */
+  bool sendRaw(const std::string &frame);
 
   /**
    * @brief Execute configured callback handlers on receiving raw messages.
@@ -405,10 +641,47 @@ public:
    * @brief send clock synchronization command
    * @param commonAddress station address
    * @param wait_for_response blocking or non-blocking
+   * @param dateTime time to send, the current time if empty (taken when the
+   * command is sent); expressed in the station's timezone, UTC for the global
+   * common address or an unknown station
    * @return success information
+   * @throws std::invalid_argument if the wall clock is outside 2000..2099
    */
   bool clockSync(std::uint_fast16_t commonAddress,
-                 bool wait_for_response = true);
+                 bool wait_for_response = true,
+                 std::optional<Object::DateTime> dateTime = std::nullopt);
+
+  /**
+   * @brief activate or deactivate the periodic transmission of a point at the
+   * server (P_AC_NA_1, QPA 3, 101 7.4.9, V3 plan E3)
+   * @param point client-sided state, measured value or counter point
+   * @param enabled ACTIVATION (true) or DEACTIVATION (false)
+   * @param wait_for_response wait for ACT_CON or DEACT_CON
+   * @return true if confirmed positively (or sent, without waiting)
+   */
+  bool setPeriodicTransmission(std::shared_ptr<Object::DataPoint> point,
+                               bool enabled, bool wait_for_response);
+
+  /**
+   * @brief cancel the selection of a select-and-execute command point
+   * (DEACTIVATION, waits for DEACT_CON, V3 plan D7)
+   * @param point client command point in select-and-execute mode
+   * @return true if the server confirmed the cancel positively
+   * @throws std::invalid_argument for other points
+   */
+  bool cancelSelection(std::shared_ptr<Object::DataPoint> point);
+
+  /**
+   * @brief send reset process command (C_RP_NA_1, V3 plan DEC-13)
+   * @param commonAddress station address
+   * @param qualifier kind of reset
+   * @param wait_for_response blocking or non-blocking, completes on ACT_CON
+   * @return success information
+   */
+  bool resetProcess(std::uint_fast16_t commonAddress,
+                    CS101_QualifierOfResetProcess qualifier =
+                        CS101_QualifierOfResetProcess::GENERAL_RESET,
+                    bool wait_for_response = true);
 
   /**
    * @brief send test command
@@ -424,12 +697,17 @@ public:
    * @brief transmit a command to a remote server
    * @param point control point
    * @param cause reason for transmission
+   * @param timestamp with or without time tag, std::nullopt follows the point
+   * @param originator originator address of this command, 0: that of the
+   * connection
    * @returns if operation was successful
    * @throws std::invalid_argument if point type is not supported for this
    * operation
    */
   bool transmit(std::shared_ptr<Object::DataPoint> point,
-                CS101_CauseOfTransmission cause);
+                CS101_CauseOfTransmission cause,
+                std::optional<bool> timestamp = std::nullopt,
+                std::uint_fast8_t originator = 0);
 
   /**
    * @brief add command id to awaiting command result map
@@ -471,6 +749,9 @@ public:
    * has been deallocated.
    */
   static std::shared_ptr<Connection> getInstance(void *key);
+
+  /// @brief all live connections (c104 atexit hook)
+  static std::vector<std::shared_ptr<Connection>> getAllInstances();
 
   /**
    * @brief Key under which this instance is registered for the static lib60870
@@ -565,6 +846,76 @@ private:
   /// @brief originator address of outgoing messages
   std::atomic_uint_fast8_t originatorAddress{0};
 
+  /// @brief direct commands wait for ACT_TERM (DEC-11, default as v2)
+  std::atomic_bool awaitActivationTermination{false};
+
+  /// @brief M_EI_NA_1 re-runs the initialization (DEC-12)
+  std::atomic_bool reinitOnEndOfInitialization{true};
+
+  /// @brief test frames update stored values (E5)
+  std::atomic_bool acceptTestFrames{false};
+
+  /// @brief a decoded file transfer frame for the waiting caller (F2)
+  struct FileFrame {
+    int type{0};
+    int cot{0};
+    bool negative{false};
+    std::uint16_t ca{0};
+    std::uint32_t ioa{0};
+    std::uint16_t nof{0};
+    std::uint8_t nos{0};
+    /// @brief FRQ, SRQ, SCQ, LSQ or AFQ
+    std::uint8_t qualifier{0};
+    std::uint32_t length{0};
+    std::uint8_t chs{0};
+    std::string data;
+    std::vector<std::shared_ptr<Object::FileInfo>> entries;
+    bool lastEntry{false};
+  };
+
+  std::atomic<std::uint_fast32_t> maxFileSize{1048576};
+
+  /// @brief serializes the file transfer calls of this connection
+  std::mutex file_call_mutex;
+
+  /// @brief guards fileInbox and fileTransferActive
+  std::mutex file_inbox_mutex;
+  std::condition_variable file_cv;
+  std::deque<FileFrame> fileInbox;
+  bool fileTransferActive{false};
+  bool fileInboxOverflow{false};
+
+  /// @brief entries of a spontaneous directory whose last entry (LFD) has
+  /// not arrived yet, per common address; guarded by file_inbox_mutex
+  std::map<std::uint16_t, std::vector<std::shared_ptr<Object::FileInfo>>>
+      spontaneousDirectory;
+
+  /// @brief drop the collected entries of unfinished spontaneous directories
+  void clearSpontaneousDirectory();
+
+  /// @brief route a received file ASDU (types 120..127, receive thread)
+  void handleFileAsdu(CS101_ASDU asdu);
+
+  /// @brief start collecting file frames for the calling thread
+  void beginFileTransfer();
+  /// @brief stop collecting, drop what is left
+  void endFileTransfer();
+
+  /// @brief next collected frame, nullopt on timeout or a lost connection
+  /// @throws Remote::FileTransferError if the inbox overflowed
+  std::optional<FileFrame>
+  awaitFileFrame(std::chrono::steady_clock::time_point deadline);
+
+  /// @brief send one file information object (consumed)
+  bool sendFileObject(CS101_CauseOfTransmission cot, std::uint16_t ca,
+                      InformationObject io);
+
+  /// @brief set-point commands wait for ACT_TERM (DEC-11)
+  std::atomic_bool awaitSetpointTermination{true};
+
+  /// @brief bitstring commands wait for ACT_TERM (DEC-11)
+  std::atomic_bool awaitBitstringTermination{false};
+
   /// @brief connectionString to remote server (ip:port)
   std::string connectionString = "";
 
@@ -574,8 +925,109 @@ private:
   /// @brief how often was a connection opened successfully to remote server
   std::atomic_uint_fast16_t connectionCount{0};
 
+  /// @brief STARTDT confirmed and no STOPDT requested since, see isStarted()
+  mutable std::atomic_bool transferStarted{false};
+
+  /// @brief local IPv4 address, empty if the system chooses (G3)
+  std::string localIp{};
+
+  /// @brief local TCP port, 0 if the system chooses (G3)
+  std::uint_fast16_t localPort{0};
+
+  /// @brief counts STOPDT_CON, see activate()
+  std::atomic_uint_fast32_t stopConfirmations{0};
+
+  /// @brief guards redundancyGroup
+  mutable std::mutex group_mutex{};
+
+  /// @brief redundancy group, nullptr outside a group (G2)
+  std::shared_ptr<RedundancyGroup> redundancyGroup;
+
+  /**
+   * @brief whether this opened connection may send STARTDT: always outside a
+   * group, in a group only if no other open member is the started one (then
+   * this one becomes it)
+   */
+  bool claimStart();
+
+  /**
+   * @brief this connection carries user data now (STARTDT_CON received)
+   */
+  void markStarted();
+
+  /**
+   * @brief the started member of the group closed: start the next open
+   * member (104 10.5, 10.6), or none if no member is open
+   */
+  void failOver();
+
   /// @brief current state of state machine behaviour
   std::atomic<ConnectionState> state{CLOSED};
+
+  /// @brief the user asked for this connection to stay closed: set by
+  /// disconnect(), cleared by connect(); a queued automatic reconnect honours
+  /// it
+  std::atomic_bool keepClosed{false};
+
+  /// @brief incremented by every close that schedules a reconnect, a queued
+  /// reconnect only runs if no newer close superseded it
+  std::atomic_uint_fast64_t closeGeneration{0};
+
+  /// @brief lib60870 sized its send buffer from k (first connect)
+  std::atomic_bool everConnected{false};
+
+  /// @brief serializes protocol parameter writes against the CLOSED ->
+  /// connecting transition in connect(); never held while acquiring the GIL
+  mutable std::mutex parameters_mutex;
+
+  /**
+   * @brief connect without touching keepClosed
+   * @param automatic true for a queued reconnect, which is skipped if the
+   * user asked the connection to stay closed
+   */
+  void connectImpl(bool automatic);
+
+  /**
+   * @brief check if the calling thread runs a handler of this connection
+   * @details true on the receive thread inside a lib60870 handler (and on a
+   * TLS event thread, see Module::ScopedThreadOwner::ANY); closing the
+   * lib60870 connection there would join the calling thread (SECURITY.md M2)
+   */
+  bool isOwnThread() const noexcept;
+
+  /**
+   * @brief run a send once the current callback returned: lib60870 holds the
+   * state lock of the connection while it calls the ASDU handler, a send from
+   * that thread would wait for it forever
+   * @return if the work was queued (the client still exists)
+   */
+  bool sendLater(std::function<void(Connection &)> work);
+
+  /**
+   * @brief a command issued from a callback of this connection: sent once
+   * the callback returned
+   * @throws std::runtime_error if the caller wants to wait for the response,
+   * which the blocked thread itself would have to receive
+   */
+  bool sendFromOwnThread(const char *name, bool wait_for_response,
+                         std::function<void(Connection &)> work);
+
+  /**
+   * @brief run work on a detached neutral thread holding a strong reference
+   * @param work the blocking part of connect/disconnect/detach
+   * @throws std::system_error if the thread cannot be started
+   */
+  void runDetached(void (*work)(Connection &));
+
+  /// @brief close the lib60870 connection and connect asynchronously again
+  void reopenLink();
+
+  /**
+   * @brief close the lib60870 connection, the blocking part of disconnect()
+   * @param awaitingReconnect true if disconnect() interrupted a queued
+   * reconnect, then the state becomes CLOSED once the close returned
+   */
+  void closeLink(bool awaitingReconnect);
 
   /// @brief token of the initialization task claimed by setMuted(), 0 if no
   /// initialization is pending
@@ -605,6 +1057,10 @@ private:
   /// with expectedResponseMap_mutex)
   std::map<std::string, std::uint_fast16_t> expectedResponseMapCount{};
 
+  /// @brief terminations still expected before a command with several
+  /// answering stations succeeds (global interrogation, V3 plan D2)
+  std::map<std::string, std::size_t> expectedTerminations{};
+
   /// @brief Condition to wait for successfully command confirmation and success
   /// information or timeout
   std::condition_variable_any response_wait{};
@@ -630,9 +1086,20 @@ private:
       "(connection: c104.Connection, data: bytes) -> None"};
 
   /// @brief python callback function pointer
+  Module::Callback<bool> py_onReceiveAsdu{
+      "Connection.on_receive_asdu",
+      "(connection: c104.Connection, asdu: bytes) -> bool"};
+
+  /// @brief python callback function pointer
   Module::Callback<void> py_onSendRaw{
       "Connection.on_send_raw",
       "(connection: c104.Connection, data: bytes) -> None"};
+
+  /// @brief python callback function pointer
+  Module::Callback<void> py_onFileDirectory{
+      "Connection.on_file_directory",
+      "(connection: c104.Connection, station: c104.Station, entries: "
+      "tuple[c104.FileInfo, ...]) -> None"};
 
   /// @brief python callback function pointer
   Module::Callback<void> py_onUnexpectedMessage{
@@ -695,8 +1162,11 @@ private:
    * generation is unmuted afterwards even if a step failed
    * @param claim token returned by beginInit() when the task was scheduled
    * @param procedure initialization procedure to run
+   * @param reinit a re-initialization of a started connection (DEC-12): the
+   * state is left untouched, a mute set meanwhile by the user stays
    */
-  void runInit(std::uint_fast64_t claim, ConnectionInit procedure);
+  void runInit(std::uint_fast64_t claim, ConnectionInit procedure,
+               bool reinit = false);
 
 public:
   /**

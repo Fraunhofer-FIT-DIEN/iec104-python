@@ -30,10 +30,115 @@
  */
 
 #include "TransportSecurity.h"
+
 #include "Helper.h"
 #include "module/ThreadOwner.h"
 
+#include "module/Shutdown.h"
+
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
+
 using namespace Remote;
+
+namespace {
+
+/**
+ * @brief calls TransportSecurity.on_event on a thread of its own
+ *
+ * lib60870 raises TLS events inside the handshake (server: on the thread that
+ * accepts connections, with the lock of the open connections held; client:
+ * with the state lock of the connection held) and inside a write (state lock
+ * held). Python code that sends or closes from there would wait for a lock
+ * its own thread holds, and a slow handler would stall the handshake of every
+ * client. The events are queued and delivered from one worker thread, in the
+ * order they were raised.
+ */
+class EventDispatcher {
+public:
+  void post(std::function<void()> event) {
+    {
+      std::lock_guard<std::mutex> const lock(mutex);
+      if (queue.size() >= MAX_PENDING) {
+        // a handler that does not return must not grow the queue forever
+        ++dropped;
+        return;
+      }
+      queue.push_back(std::move(event));
+      if (!started) {
+        started = true;
+        std::thread([this]() { run(); }).detach();
+      }
+    }
+    wake.notify_one();
+  }
+
+  bool flush(const std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(mutex);
+    return idle.wait_for(lock, timeout,
+                         [this]() { return queue.empty() && !busy; });
+  }
+
+private:
+  static constexpr std::size_t MAX_PENDING = 1024;
+
+  void run() {
+    std::unique_lock<std::mutex> lock(mutex);
+    for (;;) {
+      wake.wait(lock, [this]() { return !queue.empty(); });
+      auto event = std::move(queue.front());
+      queue.pop_front();
+      busy = true;
+      lock.unlock();
+      try {
+        event();
+      } catch (const std::exception &) {
+        // the callback wrapper reports python errors itself. No catch-all:
+        // python ends a thread that asks for the GIL during finalization by a
+        // forced unwind, which must pass
+      }
+      // may drop the last reference of a TransportSecurity: not under the lock
+      event = nullptr;
+      lock.lock();
+      busy = false;
+      if (queue.empty()) {
+        idle.notify_all();
+      }
+    }
+  }
+
+  std::mutex mutex;
+  std::condition_variable wake;
+  std::condition_variable idle;
+  std::deque<std::function<void()>> queue;
+  std::size_t dropped{0};
+  bool started{false};
+  bool busy{false};
+};
+
+EventDispatcher &eventDispatcher() {
+  // never destroyed: the worker thread is detached and outlives static
+  // destruction
+  static auto *const instance = new EventDispatcher();
+  return *instance;
+}
+
+} // namespace
+
+bool TransportSecurity::flushEvents(const std::chrono::milliseconds timeout) {
+  // the worker needs the GIL for the callback
+  Module::ScopedGilRelease const scoped("TransportSecurity.flushEvents");
+  return eventDispatcher().flush(timeout);
+}
+
+void TransportSecurity::flushEventsForShutdown() {
+  // Module::beginShutdown() was called: queued events are dropped, only a
+  // handler that already runs is waited for, so that the worker thread does
+  // not ask for the GIL of an interpreter that is being finalized
+  flushEvents(std::chrono::seconds(5));
+}
 
 static void debug_handler(void *ctx, int level, const char *file, int line,
                           const char *str) {
@@ -65,6 +170,10 @@ bool TransportSecurity::isNullCipherSuite(const TLSCipherSuite cipher) {
   default:
     return false;
   }
+}
+
+bool TransportSecurity::isKnownCipherSuite(const TLSCipherSuite cipher) {
+  return TLSCipherSuite_toString(cipher) != "UNKNOWN";
 }
 
 void TransportSecurity::eventHandler(void *parameter, TLSEventLevel eventLevel,
@@ -111,14 +220,27 @@ void TransportSecurity::eventHandler(void *parameter, TLSEventLevel eventLevel,
            msg, eventLevel, eventCode, tlsVersion, peerAddr);
   }
 
+  // no python once the shutdown began: PyGILState_Ensure() would block this
+  // lib60870 thread forever during finalization while the interpreter (or a
+  // destructor) joins it
+  if (Module::isShuttingDown()) {
+    return;
+  }
+
   if (instance->py_onEvent.is_set()) {
-    DEBUG_PRINT(Debug::Callback, "CALLBACK TransportSecurity.on_event");
-    Module::ScopedGilAcquire const scoped("TransportSecurity.on_event");
-    std::string const message(msg);
-    std::string const peer(peerAddr);
-    // a raising handler is reported via sys.unraisablehook and stays
-    // registered; the TLS decision itself is made by lib60870 and unaffected
-    instance->py_onEvent.call(instance, eventLevel, eventCode, message, peer);
+    // not on this thread: lib60870 holds a lock here, see EventDispatcher
+    eventDispatcher().post([instance, eventLevel, eventCode,
+                            message = std::string(msg),
+                            peer = std::string(peerAddr)]() {
+      if (Module::isShuttingDown() || !instance->py_onEvent.is_set()) {
+        return;
+      }
+      DEBUG_PRINT(Debug::Callback, "CALLBACK TransportSecurity.on_event");
+      Module::ScopedGilAcquire const scoped("TransportSecurity.on_event");
+      // a raising handler is reported via sys.unraisablehook and stays
+      // registered; the TLS decision itself is made by lib60870 and unaffected
+      instance->py_onEvent.call(instance, eventLevel, eventCode, message, peer);
+    });
   }
 }
 
@@ -242,7 +364,14 @@ void TransportSecurity::setCipherSuites(
   if (ciphers.empty()) {
     throw std::invalid_argument("Missing value for allowed ciphers");
   }
+  // validate the complete list before touching the configuration
   for (const auto &cipher : ciphers) {
+    if (!isKnownCipherSuite(cipher)) {
+      // 0 would terminate lib60870's list and silently drop later suites
+      throw std::invalid_argument("Unknown cipher suite " +
+                                  std::to_string(static_cast<int>(cipher)) +
+                                  ", use a member of c104.TlsCipher");
+    }
     if (isNullCipherSuite(cipher)) {
       throw std::invalid_argument(
           "Cipher suites without encryption (*_WITH_NULL_*) are not allowed");
@@ -316,6 +445,16 @@ void TransportSecurity::setHostnameVerification(
       throw std::invalid_argument("Provided hostname is empty, please provide "
                                   "explicitly None to disable verification");
     }
+    // c_str() would truncate at an embedded NUL and verify a different name
+    if (hostname.value().find('\0') != std::string::npos) {
+      throw std::invalid_argument("Provided hostname contains a NUL character");
+    }
+    // DNS limit: mbedtls_ssl_set_hostname() rejects longer names and lib60870
+    // ignores that failure (the handshake then reports WITHOUT_HOSTNAME)
+    if (hostname.value().size() > 255) {
+      throw std::invalid_argument(
+          "Provided hostname is longer than 255 bytes (UTF-8)");
+    }
     if (!TLSConfiguration_setHostnameVerification(config,
                                                   hostname.value().c_str())) {
       throw std::invalid_argument(
@@ -326,14 +465,34 @@ void TransportSecurity::setHostnameVerification(
   }
 }
 
+TLSConfigVersion TransportSecurity::versionFromInt(const long long value) {
+  // pybind11 enums accept any integer: as minimum an unknown value removed
+  // the version floor in lib60870, as maximum it broke every handshake.
+  // TLSConfigVersion has no fixed underlying type, holding a value outside
+  // its range is undefined behaviour, so the integer is checked first
+  switch (value) {
+  case TLS_VERSION_NOT_SELECTED:
+  case TLS_VERSION_SSL_3_0:
+  case TLS_VERSION_TLS_1_0:
+  case TLS_VERSION_TLS_1_1:
+  case TLS_VERSION_TLS_1_2:
+  case TLS_VERSION_TLS_1_3:
+    return static_cast<TLSConfigVersion>(value);
+  default:
+    throw std::invalid_argument("Unknown TLS version " + std::to_string(value) +
+                                ", use a member of c104.TlsVersion");
+  }
+}
+
 void TransportSecurity::setVersion(const TLSConfigVersion min,
                                    const TLSConfigVersion max) {
   std::lock_guard<std::mutex> const lock(config_mutex);
   assertWritable();
   // SSL 3.0, TLS 1.0 and TLS 1.1 do not exist in mbedtls 3.x, such a config
   // can never complete a handshake
-  for (const auto version : {min, max}) {
-    if (version != TLS_VERSION_NOT_SELECTED && version < TLS_VERSION_TLS_1_2) {
+  for (const auto value : {min, max}) {
+    // unknown values are rejected by versionFromInt() at the python boundary
+    if (value != TLS_VERSION_NOT_SELECTED && value < TLS_VERSION_TLS_1_2) {
       throw std::invalid_argument(
           "TLS versions below 1.2 are not supported, use TLS_1_2 or TLS_1_3");
     }
@@ -350,7 +509,7 @@ void TransportSecurity::setVersion(const TLSConfigVersion min,
   TLSConfiguration_setMaxTlsVersion(config, max);
 }
 
-TLSConfiguration TransportSecurity::get() {
+TLSConfiguration TransportSecurity::get(const Role role) {
   {
     std::lock_guard<std::mutex> const lock(config_mutex);
     if (ownCertificateState == OwnCertificateState::FAILED) {
@@ -358,6 +517,17 @@ TLSConfiguration TransportSecurity::get() {
           "Loading the own certificate failed, the TransportSecurity "
           "configuration is unusable.");
     }
+    // checked before anything touches the native configuration: a client
+    // connection switches it to client mode for every server handshake too
+    if (boundRole.has_value() && boundRole.value() != role) {
+      throw std::invalid_argument(
+          role == Role::SERVER
+              ? "This TransportSecurity is already used by a Client, create a "
+                "separate instance for the Server"
+              : "This TransportSecurity is already used by a Server, create a "
+                "separate instance for the Client");
+    }
+    boundRole = role;
     readonly.store(true);
   }
   // set the debug handler for the whole lifetime of this configuration

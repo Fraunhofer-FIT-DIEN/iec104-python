@@ -33,6 +33,7 @@
 #define C104_REMOTE_MESSAGE_OUTGOINGMESSAGE_H
 
 #include "IMessageInterface.h"
+#include "object/DateTime.h"
 
 namespace Remote {
 namespace Message {
@@ -48,7 +49,24 @@ public:
   OutgoingMessage(const OutgoingMessage &) = delete;
   OutgoingMessage &operator=(const OutgoingMessage &) = delete;
 
-  // destructor
+  /**
+   * @brief Create the message that reports or commands the information of a
+   * point, type identification of the point
+   * @param point point whose information is sent
+   * @param select select flag of a command in select-and-execute mode
+   * @throws std::invalid_argument if point reference, point type or station
+   * reference is invalid, or the information cannot be encoded
+   */
+  [[nodiscard]] static std::shared_ptr<OutgoingMessage>
+  create(const std::shared_ptr<Object::DataPoint> &point,
+         const bool select = false,
+         const std::optional<bool> timestamp = std::nullopt) {
+    // Not using std::make_shared because the constructor is protected.
+    return std::shared_ptr<OutgoingMessage>(
+        new OutgoingMessage(point, select, timestamp));
+  }
+
+  // destructor, releases the information object
   ~OutgoingMessage() override;
 
   /**
@@ -65,6 +83,13 @@ public:
    */
   void setCauseOfTransmission(CS101_CauseOfTransmission cause);
 
+  /// @brief set the P/N bit (negative confirmation)
+  void setNegative(bool value) { negative.store(value); }
+
+  /// @brief set the T bit: the message was generated during a test
+  /// (101 7.2.3)
+  void setTest(bool value) { test.store(value); }
+
 protected:
   OutgoingMessage();
   /**
@@ -72,10 +97,15 @@ protected:
    * to a given DataPoint
    * @param point point that defines the receiver and related information of the
    * outgoing message
+   * @param select select flag of a command
    * @throws std::invalid_argument if point reference or station reference is
-   * invalid
+   * invalid, or the information cannot be encoded
    */
-  explicit OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point);
+  OutgoingMessage(const std::shared_ptr<Object::DataPoint> &point, bool select,
+                  std::optional<bool> timestamp);
+
+  /// @brief time settings of the receiving station, taken at creation
+  Object::StationTime stationTime{};
 };
 
 } // namespace Message

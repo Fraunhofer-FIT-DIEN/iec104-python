@@ -30,7 +30,9 @@
 #include <pybind11/pybind11.h>
 
 #include <algorithm>
+#include <chrono>
 #include <future>
+#include <thread>
 
 #include "Server.h"
 #include "mock_helpers.h"
@@ -39,8 +41,6 @@
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
 #include "types.h"
 
 namespace py = pybind11;
@@ -60,7 +60,7 @@ import c104
 from datetime import datetime
 def _srv_void(server: c104.Server, data: bytes) -> None:
     pass
-def _srv_clock(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     return c104.ResponseState.SUCCESS
 def _srv_unexpected(server: c104.Server, message: c104.IncomingMessage, cause: c104.Umc) -> None:
     pass
@@ -584,7 +584,7 @@ TEST_CASE("Server: send not enabled returns false", "[server][send]") {
   auto station = server->addStation(1);
   auto point = station->addPoint(11, IEC60870_5_TypeID::M_SP_NA_1);
 
-  auto message = Remote::Message::PointMessage::create(point);
+  auto message = Remote::Message::OutgoingMessage::create(point);
   // not enabled -> false
   REQUIRE(server->send(message) == false);
 }
@@ -612,7 +612,7 @@ TEST_CASE("Server: transmit monitoring + control + high-priority send",
 
   // send high priority via mock connection (non-periodic, non-spontaneous)
   {
-    auto msg = Remote::Message::PointMessage::create(mpoint);
+    auto msg = Remote::Message::OutgoingMessage::create(mpoint);
     msg->setCauseOfTransmission(CS101_COT_REQUEST);
     REQUIRE(server->send(msg, mock) == true);
     REQUIRE(state.sendASDU_count == 1);
@@ -620,7 +620,7 @@ TEST_CASE("Server: transmit monitoring + control + high-priority send",
 
   server->stop();
   // after stop -> enabled false, send returns false
-  auto msg2 = Remote::Message::PointMessage::create(mpoint);
+  auto msg2 = Remote::Message::OutgoingMessage::create(mpoint);
   REQUIRE(server->send(msg2) == false);
   REQUIRE(server->send(msg2, mock) == false);
 }
@@ -875,11 +875,12 @@ TEST_CASE("Server: counterInterrogationHandler branches", "[server][counter]") {
   // GENERAL request (qcc rqt=GENERAL, frz=READ) -> confirm + batch + term
   CS101_ASDU b = Test::makeASDU(IEC60870_5_TypeID::C_CI_NA_1, 11,
                                 CS101_COT_ACTIVATION, 3, 1);
-  InformationObject io =
-      (InformationObject)CounterInterrogationCommand_create(nullptr, 11, 0);
+  InformationObject io = (InformationObject)CounterInterrogationCommand_create(
+      nullptr, 11, IEC60870_QCC_RQT_GENERAL);
   CS101_ASDU_addInformationObject(b, io);
   REQUIRE(Server::counterInterrogationHandler(server->getCallbackKey(), mock, b,
-                                              0) == true);
+                                              IEC60870_QCC_RQT_GENERAL) ==
+          true);
   REQUIRE(state.sendASDU_count >= 1);
   CS101_ASDU_destroy(b);
 }
@@ -1844,10 +1845,10 @@ def _srv_connect_raising(server: c104.Server, ip: str) -> bool:
 def _srv_connect_bad_return(server: c104.Server, ip: str) -> bool:
     return object()
 
-def _srv_clock_raising(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock_raising(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     raise ValueError("clock rejected")
 
-def _srv_clock_none(server: c104.Server, ip: str, date_time: datetime) -> c104.ResponseState:
+def _srv_clock_none(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
     return None
 )");
 }
@@ -1891,8 +1892,8 @@ TEST_CASE("Server: on_clock_sync raising or ill-typed handler fails closed",
   auto server = Server::create("127.0.0.1", 2404);
   auto const now = std::chrono::system_clock::now();
 
-  // no handler -> success (unchanged default)
-  REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_SUCCESS);
+  // no handler -> failure: nothing synchronizes the clock (B4)
+  REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_FAILURE);
 
   // raising handler -> failure, twice (handler kept)
   auto raising = getCallable("_srv_clock_raising");
@@ -1910,4 +1911,183 @@ TEST_CASE("Server: on_clock_sync raising or ill-typed handler fails closed",
   auto good = getCallable("_srv_clock");
   server->setOnClockSyncCallback(good);
   REQUIRE(server->onClockSync("127.0.0.1", now) == RESPONSE_STATE_SUCCESS);
+}
+
+TEST_CASE("SEC-14: EXECUTE consumes the selection synchronously",
+          "[server][asdu][security][reaudit]") {
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+
+  auto server = Server::create("127.0.0.1", 2531);
+  auto station = server->addStation(1);
+  auto point = station->addPoint(11, IEC60870_5_TypeID::C_SC_NA_1);
+  point->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  auto send = [&](const bool select) {
+    CS101_ASDU asdu = makeCommandAsdu(params, IEC60870_5_TypeID::C_SC_NA_1, 11,
+                                      1, CS101_COT_ACTIVATION, 1, select);
+    REQUIRE(Server::asduHandler(server->getCallbackKey(), mock, asdu));
+    CS101_ASDU_destroy(asdu);
+  };
+
+  // SELECT + pipelined EXECUTE, EXECUTE, EXECUTE before the run thread ran:
+  // only the first EXECUTE may pass
+  send(true);
+  REQUIRE(server->getSelector(1, 11).has_value());
+  send(false);
+  REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+  REQUIRE_FALSE(state.negative.back());
+  REQUIRE_FALSE(server->getSelector(1, 11).has_value());
+  for (int i = 0; i < 2; ++i) {
+    send(false);
+    REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+    REQUIRE(state.negative.back());
+  }
+
+  // the owner re-selects before the delayed termination of the first EXECUTE
+  // ran; that termination must not delete the fresh selection
+  send(true);
+  REQUIRE(server->getSelector(1, 11).has_value());
+  server->start();
+  {
+    py::gil_scoped_release const release;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  REQUIRE(server->getSelector(1, 11).has_value());
+  server->stop();
+}
+
+TEST_CASE("L15: EXECUTE must repeat the selected command",
+          "[server][asdu][security][reaudit]") {
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+
+  auto server = Server::create("127.0.0.1", 2545);
+  auto station = server->addStation(1);
+  station->addPoint(11, IEC60870_5_TypeID::C_SC_NA_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(12, IEC60870_5_TypeID::C_SE_NC_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+  station->addPoint(13, IEC60870_5_TypeID::C_SC_TA_1)
+      ->setCommandMode(SELECT_AND_EXECUTE_COMMAND);
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  auto send = [&](const IEC60870_5_TypeID type, InformationObject io) {
+    CS101_ASDU asdu = CS101_ASDU_create(&params, false, CS101_COT_ACTIVATION, 1,
+                                        1, false, false);
+    CS101_ASDU_setTypeID(asdu, type);
+    CS101_ASDU_addInformationObject(asdu, io);
+    InformationObject_destroy(io);
+    REQUIRE(Server::asduHandler(server->getCallbackKey(), mock, asdu));
+    CS101_ASDU_destroy(asdu);
+    REQUIRE(state.cot.back() == CS101_COT_ACTIVATION_CON);
+    return !state.negative.back();
+  };
+  auto single = [](const bool on, const bool select, const int qu) {
+    return (InformationObject)SingleCommand_create(nullptr, 11, on, select, qu);
+  };
+  auto setpoint = [](const float value, const bool select) {
+    return (InformationObject)SetpointCommandShort_create(nullptr, 12, value,
+                                                          select, 0);
+  };
+
+  SECTION("a different value is refused, the selection survives") {
+    REQUIRE(send(C_SE_NC_1, setpoint(0.5f, true)));
+    REQUIRE_FALSE(send(C_SE_NC_1, setpoint(0.75f, false)));
+    REQUIRE(server->getSelector(1, 12).has_value());
+    REQUIRE(send(C_SE_NC_1, setpoint(0.5f, false)));
+    REQUIRE_FALSE(server->getSelector(1, 12).has_value());
+  }
+
+  SECTION("a different state or qualifier is refused") {
+    REQUIRE(send(C_SC_NA_1, single(true, true, 0)));
+    REQUIRE_FALSE(send(C_SC_NA_1, single(false, false, 0)));
+    REQUIRE_FALSE(send(C_SC_NA_1, single(true, false, 1)));
+    REQUIRE(server->getSelector(1, 11).has_value());
+    REQUIRE(send(C_SC_NA_1, single(true, false, 0)));
+    REQUIRE_FALSE(server->getSelector(1, 11).has_value());
+  }
+
+  SECTION("the time tag of a timed command may differ") {
+    auto timed = [](const bool on, const bool select, const uint64_t ms) {
+      sCP56Time2a time{};
+      CP56Time2a_createFromMsTimestamp(&time, ms);
+      return (InformationObject)SingleCommandWithCP56Time2a_create(
+          nullptr, 13, on, select, 0, &time);
+    };
+    auto const now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    REQUIRE(send(C_SC_TA_1, timed(true, true, now)));
+    REQUIRE_FALSE(send(C_SC_TA_1, timed(false, false, now + 10)));
+    REQUIRE(send(C_SC_TA_1, timed(true, false, now + 20)));
+    REQUIRE_FALSE(server->getSelector(1, 13).has_value());
+  }
+}
+
+TEST_CASE("A3: read command is answered without a confirmation",
+          "[server][read][conformance]") {
+  // IEC 60870-5-101 7.3.4.3 / 7.4.14: the answer to C_RD_NA_1 is the object
+  // with COT 5; a rejected read gets exactly one mirror with P/N=1 and COT
+  // 44..47. There is no ACT_CON (COT 7) for C_RD.
+  auto server = Server::create("127.0.0.1", 2546, 50);
+  auto station = server->addStation(1);
+  station->addPoint(11, IEC60870_5_TypeID::M_ME_NC_1);
+  station->addPoint(12, IEC60870_5_TypeID::M_IT_NA_1); // not readable
+
+  Test::MockPeerState state;
+  sIPeerConnection peer = Test::makeMockPeer(state);
+  IMasterConnection mock = &peer;
+  server->start();
+  Server::connectionEventHandler(server->getCallbackKey(), mock,
+                                 CS104_CON_EVENT_ACTIVATED);
+
+  // the ASDU keeps a pointer to the parameters, see Test::makeASDU
+  static sCS101_AppLayerParameters params = Test::defaultAppLayerParameters();
+  auto read = [&](const uint16_t ca, const int ioa) {
+    state.cot.clear();
+    state.negative.clear();
+    CS101_ASDU asdu = CS101_ASDU_create(&params, false, CS101_COT_REQUEST, 0,
+                                        ca, false, false);
+    CS101_ASDU_setTypeID(asdu, C_RD_NA_1);
+    InformationObject io = (InformationObject)ReadCommand_create(nullptr, ioa);
+    CS101_ASDU_addInformationObject(asdu, io);
+    InformationObject_destroy(io);
+    REQUIRE(Server::readHandler(server->getCallbackKey(), mock, asdu, ioa));
+    CS101_ASDU_destroy(asdu);
+  };
+
+  SECTION("known point: only the object with COT 5") {
+    read(1, 11);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_REQUEST});
+    REQUIRE(state.negative == std::vector<bool>{false});
+  }
+  SECTION("type that cannot be read: one mirror, COT 44") {
+    read(1, 12);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_TYPE_ID});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  SECTION("unknown IOA: one mirror, COT 47") {
+    read(1, 999);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_IOA});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  SECTION("unknown CA: one mirror, COT 46") {
+    read(7, 11);
+    REQUIRE(state.cot == std::vector<int>{CS101_COT_UNKNOWN_CA});
+    REQUIRE(state.negative == std::vector<bool>{true});
+  }
+  server->stop();
 }

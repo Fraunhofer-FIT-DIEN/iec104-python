@@ -265,20 +265,36 @@ std::string FieldSet16_toString(const FieldSet16 &infos) {
          " }";
 }
 
-std::string
-QualifierOfCommand_toString(const CS101_QualifierOfCommand &qualifier) {
+std::string QualifierOfCommand_toString(const int qualifier) {
+  // QU is 5 bits: 4..31 are reserved, kept as integer (V3 plan C5)
   switch (qualifier) {
-  case CS101_QualifierOfCommand::NONE:
+  case 0:
     return "NONE";
-  case CS101_QualifierOfCommand::SHORT_PULSE:
+  case 1:
     return "SHORT_PULSE";
-  case CS101_QualifierOfCommand::LONG_PULSE:
+  case 2:
     return "LONG_PULSE";
-  case CS101_QualifierOfCommand::PERSISTENT:
+  case 3:
     return "PERSISTENT";
   default:
-    return "UNKNOWN";
+    return std::to_string(qualifier);
   }
+}
+
+std::string KindOfParameter_toString(const CS101_KindOfParameter kind) {
+  switch (kind) {
+  case CS101_KindOfParameter::NOT_USED:
+    return "NOT_USED";
+  case CS101_KindOfParameter::THRESHOLD:
+    return "THRESHOLD";
+  case CS101_KindOfParameter::SMOOTHING_FACTOR:
+    return "SMOOTHING_FACTOR";
+  case CS101_KindOfParameter::LOW_LIMIT:
+    return "LOW_LIMIT";
+  case CS101_KindOfParameter::HIGH_LIMIT:
+    return "HIGH_LIMIT";
+  }
+  return std::to_string(static_cast<int>(kind));
 }
 
 std::string ConnectionState_toString(const ConnectionState &state) {
@@ -474,6 +490,8 @@ std::string CommandProcessState_toString(const CommandProcessState &state) {
     return "COMMAND_AWAIT_CON_TERM";
   case CommandProcessState::COMMAND_AWAIT_REQUEST:
     return "COMMAND_AWAIT_REQUEST";
+  case CommandProcessState::COMMAND_AWAIT_DEACT_CON:
+    return "COMMAND_AWAIT_DEACT_CON";
   default:
     return "UNKNOWN";
   }

@@ -16,7 +16,7 @@ import c104
 client = c104.Client()
 connection = client.add_connection(ip="127.0.0.1", port=2404, init=c104.Init.INTERROGATION)
 station = connection.add_station(common_address=47)
-point = station.add_point(io_address=11, type=c104.Type.M_ME_NC_1)
+point = station.add_point(io_address=11, info=c104.ShortInfo(0.0))
 client.start()
 ```
 
@@ -25,10 +25,10 @@ client.start()
 import c104
 server = c104.Server(ip="0.0.0.0", port=2404)
 station = server.add_station(common_address=47)
-station.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=5000)
+station.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=5000)
 server.start()
 ```
-See the [examples](https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples) folder for more detailed scenarios.
+The [tutorials](https://iec104-python.readthedocs.io/latest/tutorials/index.html) explain step by step how to use c104, up to a gateway for a Modbus plant, asyncio, TLS and a proxy. See the [examples](https://github.com/Fraunhofer-FIT-DIEN/iec104-python/tree/main/examples) folder for more detailed scenarios.
 
 ## 🛠 Installation & Build
 

@@ -45,8 +45,7 @@
 #include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
 #include "remote/message/OutgoingMessage.h"
-#include "remote/message/PointCommand.h"
-#include "remote/message/PointMessage.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 #include <pybind11/pybind11.h> // GIL footgun: do not create a second interpreter
@@ -159,7 +158,10 @@ TEST_CASE("IncomingMessage metadata getters and single-object extraction",
   REQUIRE(m->getAsdu() != nullptr);
   REQUIRE(m->getInfo() != nullptr);
   REQUIRE(m->getInformationObject() != nullptr);
-  REQUIRE(m->getRawBytes() != nullptr);
+  // getRawBytes() hands out a new[] buffer owned by the caller
+  const unsigned char *raw = m->getRawBytes();
+  REQUIRE(raw != nullptr);
+  delete[] raw;
   REQUIRE(m->toString().find("M_SP_NA_1") != std::string::npos);
   REQUIRE(m->getRawMessageString().find("I-Format") != std::string::npos);
 }
@@ -940,7 +942,7 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
     // Some classifier branches only ever return true (their range checks are
     // structurally empty), so a "bad" COT cannot reach the false path there.
     // Pass the sentinel to skip the false assertion for those types.
-    if (bad != static_cast<CS101_CauseOfTransmission>(-1)) {
+    if (bad != static_cast<CS101_CauseOfTransmission>(63)) {
       auto invalid = makeIncoming(t, 1, bad, 1, [t, &makeCompatibleIO]() {
         return makeCompatibleIO(t);
       });
@@ -950,7 +952,9 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
 
   // Sentinel: skips the "invalid" assertion for types whose classifier branch
   // can never return false.
-  const auto NO_BAD = static_cast<CS101_CauseOfTransmission>(-1);
+  // 63: largest value of the 6-bit COT range without enumerator (-1 would be
+  // outside the enum's range, undefined behaviour)
+  const auto NO_BAD = static_cast<CS101_CauseOfTransmission>(63);
 
   // M_SP_NA_1 / M_DP_NA_1 / M_ST_NA_1 group (never returns false)
   eval(M_SP_NA_1, CS101_COT_SPONTANEOUS, NO_BAD);
@@ -994,8 +998,8 @@ TEST_CASE("IncomingMessage cause of transmission classifier",
   eval(C_CI_NA_1, CS101_COT_ACTIVATION, NO_BAD);
   // M_EI_NA_1 (only initialized valid)
   eval(M_EI_NA_1, CS101_COT_INITIALIZED, CS101_COT_ACTIVATION);
-  // C_RD_NA_1 (request) (never returns false)
-  eval(C_RD_NA_1, CS101_COT_REQUEST, NO_BAD);
+  // C_RD_NA_1: request, mirrors 44..47; no confirmation (101 7.3.4.3)
+  eval(C_RD_NA_1, CS101_COT_REQUEST, CS101_COT_ACTIVATION_CON);
   // C_CS_NA_1 (never returns false)
   eval(C_CS_NA_1, CS101_COT_ACTIVATION, NO_BAD);
   // C_RP_NA_1 / C_TS_TA_1 (never returns false)
@@ -1181,8 +1185,9 @@ TEST_CASE("PointMessage over monitoring types",
        }},
       {M_ME_ND_1,
        [](auto p) {
-         p->setInfo(Object::NormalizedInfo::create(NormalizedFloat(0.25f),
-                                                   Quality::None));
+         // C3: a M_ME_ND_1 point holds a NormalizedValueInfo
+         p->setInfo(
+             Object::NormalizedValueInfo::create(NormalizedFloat(0.25f)));
        }},
   };
 
@@ -1190,7 +1195,7 @@ TEST_CASE("PointMessage over monitoring types",
   for (const auto &c : cases) {
     auto point = makeAttachedPoint(c.type, 10, ioa);
     c.setup(point);
-    auto msg = PointMessage::create(point);
+    auto msg = OutgoingMessage::create(point);
     REQUIRE(msg->getType() == c.type);
     REQUIRE(msg->getCommonAddress() == 10);
     REQUIRE(msg->getIOA() == ioa);
@@ -1201,11 +1206,13 @@ TEST_CASE("PointMessage over monitoring types",
   }
 }
 
-TEST_CASE("PointMessage throws for unsupported types",
-          "[remote::message::pointmessage]") {
-  // A control point is not a monitoring point -> default throw
+TEST_CASE("OutgoingMessage of a control point is an activation",
+          "[remote::message::outgoing]") {
+  // one codec for both directions (C2): a control point yields a command
   auto point = makeAttachedPoint(C_SC_NA_1, 10, 1);
-  REQUIRE_THROWS_AS(PointMessage::create(point), std::invalid_argument);
+  auto msg = OutgoingMessage::create(point);
+  REQUIRE(msg->getCauseOfTransmission() == CS101_COT_ACTIVATION);
+  REQUIRE(msg->getInformationObject() != nullptr);
 }
 
 TEST_CASE("PointMessage counter objects keep their binary counter reading",
@@ -1237,7 +1244,7 @@ TEST_CASE("PointMessage counter objects keep their binary counter reading",
 
   for (int i = 0; i < 500; i++) {
     {
-      auto msg = PointMessage::create(withoutTime);
+      auto msg = OutgoingMessage::create(withoutTime);
       auto totals =
           reinterpret_cast<IntegratedTotals>(msg->getInformationObject());
       REQUIRE(totals != nullptr);
@@ -1249,7 +1256,7 @@ TEST_CASE("PointMessage counter objects keep their binary counter reading",
       REQUIRE(BinaryCounterReading_isInvalid(bcr));
     }
     {
-      auto msg = PointMessage::create(withTime);
+      auto msg = OutgoingMessage::create(withTime);
       auto totals = reinterpret_cast<IntegratedTotalsWithCP56Time2a>(
           msg->getInformationObject());
       REQUIRE(totals != nullptr);
@@ -1368,7 +1375,7 @@ TEST_CASE("PointCommand over control types (select and execute)",
     for (const auto &c : cases) {
       auto point = makeAttachedPoint(c.type, 20, ioa);
       c.setup(point);
-      auto msg = PointCommand::create(point, select);
+      auto msg = OutgoingMessage::create(point, select);
       REQUIRE(msg->getType() == c.type);
       REQUIRE(msg->getCommonAddress() == 20);
       REQUIRE(msg->getIOA() == ioa);
@@ -1385,10 +1392,12 @@ TEST_CASE("PointCommand over control types (select and execute)",
   }
 }
 
-TEST_CASE("PointCommand throws for non-command point",
-          "[remote::message::pointcommand]") {
+TEST_CASE("OutgoingMessage of a monitoring point is spontaneous",
+          "[remote::message::outgoing]") {
   auto point = makeAttachedPoint(M_SP_NA_1, 20, 1);
-  REQUIRE_THROWS_AS(PointCommand::create(point), std::invalid_argument);
+  auto msg = OutgoingMessage::create(point);
+  REQUIRE(msg->getCauseOfTransmission() == CS101_COT_SPONTANEOUS);
+  REQUIRE(msg->getInformationObject() != nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -1400,7 +1409,7 @@ TEST_CASE("OutgoingMessage with attached point drives base methods",
   auto point = makeAttachedPoint(M_ME_NC_1, 30, 77);
   REQUIRE(point->getStation() != nullptr);
 
-  auto msg = PointMessage::create(point);
+  auto msg = OutgoingMessage::create(point);
   // base setters
   msg->setOriginatorAddress(9);
   REQUIRE(msg->getOriginatorAddress() == 9);
@@ -1417,7 +1426,7 @@ TEST_CASE("OutgoingMessage with attached point drives base methods",
 
 TEST_CASE("OutgoingMessage throws without a point",
           "[remote::message::outgoing]") {
-  REQUIRE_THROWS_AS(PointMessage::create(nullptr), std::invalid_argument);
+  REQUIRE_THROWS_AS(OutgoingMessage::create(nullptr), std::invalid_argument);
 }
 
 // ---------------------------------------------------------------------------
@@ -1442,7 +1451,7 @@ TEST_CASE("Batch create/add/get/has / sequence / toString",
   REQUIRE(batch->hasPoints() == true);
   REQUIRE(batch->getNumberOfObjects() == 1);
   REQUIRE(batch->getType() == M_ME_NC_1);
-  REQUIRE(batch->isSequence() == true); // single element
+  REQUIRE(batch->isSequence() == false); // single element: SQ = 0 (E1)
 
   batch->addPoint(p2);
   batch->addPoint(p3);
@@ -1557,11 +1566,360 @@ TEST_CASE("Batch isSequence stays sequential after expiry",
     auto p3 = station->addPoint(3, M_ME_NC_1);
     auto b = Batch::create(CS101_COT_SPONTANEOUS);
     b->addPoint(p1);
-    REQUIRE(b->isSequence() == true); // single live element
+    REQUIRE(b->isSequence() == false); // single live element: SQ = 0 (E1)
     batch = b;
   }
   server->removeStation(40);
-  // All pointers expired -> isSequence returns true (the "<2" / all-expired
-  // branches) without crashing.
-  REQUIRE_NOTHROW(batch->isSequence());
+  // All pointers expired -> isSequence returns false without crashing.
+  REQUIRE(batch->isSequence() == false);
+}
+
+TEST_CASE("A2: counter quality flags map to the BCR bits of IEC 60870-5-101",
+          "[remote::message::incoming][remote::message::pointmessage]") {
+  // 101 7.2.6.9: CY is bit 6 (0x20), CA is bit 7 (0x40), IV is bit 8 (0x80)
+  // of the sequence octet; lib60870 sets them via hasCarry / isAdjusted /
+  // isInvalid. Each flag must survive decode and encode on its own.
+  struct FlagCase {
+    bool carry, adjusted, invalid;
+    BinaryCounterQuality expected;
+    uint8_t bit;
+  };
+  const FlagCase cases[] = {
+      {true, false, false, BinaryCounterQuality::Carry, 0x20},
+      {false, true, false, BinaryCounterQuality::Adjusted, 0x40},
+      {false, false, true, BinaryCounterQuality::Invalid, 0x80},
+  };
+  for (const auto &c : cases) {
+    INFO("bit " << static_cast<int>(c.bit));
+    REQUIRE(static_cast<uint8_t>(c.expected) == c.bit);
+
+    // decode: a frame built by lib60870 with exactly one flag
+    auto m = makeIncoming(M_IT_NA_1, 1, CS101_COT_SPONTANEOUS, 1, [&c] {
+      BinaryCounterReading bcr = BinaryCounterReading_create(
+          nullptr, 77, 3, c.carry, c.adjusted, c.invalid);
+      auto io = (InformationObject)IntegratedTotals_create(nullptr, 1, bcr);
+      BinaryCounterReading_destroy(bcr);
+      return io;
+    });
+    m->first();
+    auto info =
+        std::dynamic_pointer_cast<Object::BinaryCounterInfo>(m->getInfo());
+    REQUIRE(info != nullptr);
+    REQUIRE(std::get<BinaryCounterQuality>(info->getQuality()) == c.expected);
+    REQUIRE(info->getSequence().get() == 3);
+
+    // encode: a point with exactly one flag produces exactly that bit
+    auto point = makeAttachedPoint(M_IT_NA_1, 10, 300 + c.bit);
+    point->setInfo(
+        Object::BinaryCounterInfo::create(77, LimitedUInt5(3), c.expected));
+    auto msg = OutgoingMessage::create(point);
+    auto bcr = IntegratedTotals_getBCR(
+        reinterpret_cast<IntegratedTotals>(msg->getInformationObject()));
+    REQUIRE(BinaryCounterReading_hasCarry(bcr) == c.carry);
+    REQUIRE(BinaryCounterReading_isAdjusted(bcr) == c.adjusted);
+    REQUIRE(BinaryCounterReading_isInvalid(bcr) == c.invalid);
+    REQUIRE((bcr->encodedValue[4] & 0xe0) == c.bit);
+  }
+}
+
+TEST_CASE("B2: CP56Time2a flags survive decode and encode",
+          "[remote::message::incoming][remote::message::pointmessage]") {
+  // IEC 60870-5-101 7.2.6.18: IV, SU and RES1 (substituted) belong to the
+  // time tag. They used to be dropped on decode and written as 0 on encode.
+  using namespace std::chrono_literals;
+  const auto instant = std::chrono::system_clock::time_point(
+      std::chrono::milliseconds(1711111111000));
+  sCP56Time2a flagged{};
+  CP56Time2a_createFromMsTimestamp(&flagged, 1711111111000);
+  CP56Time2a_setInvalid(&flagged, true);
+  CP56Time2a_setSubstituted(&flagged, true);
+  CP56Time2a_setSummerTime(&flagged, true);
+
+  auto requireFlags = [](const std::shared_ptr<Object::Information> &info) {
+    REQUIRE(info != nullptr);
+    REQUIRE(info->isReadonly());
+    const auto dt = info->getRecordedAtDateTime();
+    REQUIRE(dt.has_value());
+    REQUIRE(dt->isInvalid());
+    REQUIRE(dt->isSubstituted());
+    REQUIRE(dt->isDaylightSavingTime());
+    REQUIRE(dt->isReadonly());
+  };
+
+  SECTION("decode: one type of every time-tagged family") {
+    auto sp = makeIncoming(M_SP_TB_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      return (InformationObject)SinglePointWithCP56Time2a_create(
+          nullptr, 1, true, IEC60870_QUALITY_GOOD, &flagged);
+    });
+    sp->first();
+    requireFlags(sp->getInfo());
+
+    auto me = makeIncoming(M_ME_TF_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      return (InformationObject)MeasuredValueShortWithCP56Time2a_create(
+          nullptr, 1, 1.5f, IEC60870_QUALITY_GOOD, &flagged);
+    });
+    me->first();
+    requireFlags(me->getInfo());
+
+    auto it = makeIncoming(M_IT_TB_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      BinaryCounterReading bcr =
+          BinaryCounterReading_create(nullptr, 5, 1, false, false, false);
+      auto io = (InformationObject)IntegratedTotalsWithCP56Time2a_create(
+          nullptr, 1, bcr, &flagged);
+      BinaryCounterReading_destroy(bcr);
+      return io;
+    });
+    it->first();
+    requireFlags(it->getInfo());
+
+    auto ep = makeIncoming(M_EP_TD_1, 1, CS101_COT_SPONTANEOUS, 1, [&] {
+      sCP16Time2a elapsed{};
+      CP16Time2a_setEplapsedTimeInMs(&elapsed, 50);
+      tSingleEvent event{0b00000001};
+      return (InformationObject)EventOfProtectionEquipmentWithCP56Time2a_create(
+          nullptr, 1, &event, &elapsed, &flagged);
+    });
+    ep->first();
+    requireFlags(ep->getInfo());
+
+    auto sc = makeIncoming(C_SC_TA_1, 1, CS101_COT_ACTIVATION, 1, [&] {
+      return (InformationObject)SingleCommandWithCP56Time2a_create(
+          nullptr, 1, true, false, 0, &flagged);
+    });
+    sc->first();
+    requireFlags(sc->getInfo());
+    // SU: the wall clock on the wire is one hour ahead of the UTC instant
+    REQUIRE(sc->getInfo()->getRecordedAt().value() == instant - 1h);
+  }
+
+  SECTION("encode: monitor direction and command direction") {
+    const Object::DateTime tag(instant, true, true, true);
+
+    // the station's time settings decide the timezone and the SU bit (V3 plan
+    // DEC-5); the defaults send UTC without SU bit, the flags IV and RES1 stay
+    auto sp = makeAttachedPoint(M_SP_TB_1, 10, 401);
+    sp->setInfo(Object::SingleInfo::create(true, Quality::None, tag));
+    auto msg = OutgoingMessage::create(sp);
+    auto tm = SinglePointWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SinglePointWithCP56Time2a>(
+            msg->getInformationObject()));
+    REQUIRE(CP56Time2a_isInvalid(tm));
+    REQUIRE(CP56Time2a_isSubstituted(tm));
+    REQUIRE_FALSE(CP56Time2a_isSummerTime(tm));
+    REQUIRE(CP56Time2a_toMsTimestamp(tm) == 1711111111000);
+
+    // summer time with the SU bit option: SU set, wall clock one hour ahead
+    sp->getStation()->setDaylightSavingTime(true);
+    sp->getStation()->setTimeSummerBit(true);
+    msg = OutgoingMessage::create(sp);
+    tm = SinglePointWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SinglePointWithCP56Time2a>(
+            msg->getInformationObject()));
+    REQUIRE(CP56Time2a_isSummerTime(tm));
+    REQUIRE(CP56Time2a_toMsTimestamp(tm) == 1711111111000 + 3600000);
+
+    auto sc = makeAttachedPoint(C_SC_TA_1, 10, 402);
+    sc->getStation()->setDaylightSavingTime(true);
+    sc->getStation()->setTimeSummerBit(true);
+    sc->setInfo(
+        Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, tag));
+    auto cmd = OutgoingMessage::create(sc);
+    auto ct = SingleCommandWithCP56Time2a_getTimestamp(
+        reinterpret_cast<SingleCommandWithCP56Time2a>(
+            cmd->getInformationObject()));
+    REQUIRE(CP56Time2a_isInvalid(ct));
+    REQUIRE(CP56Time2a_isSubstituted(ct));
+    REQUIRE(CP56Time2a_isSummerTime(ct));
+  }
+}
+
+TEST_CASE("IncomingMessage rejects a type octet above 127 (C4)",
+          "[remote::message::incoming]") {
+  sCS101_AppLayerParameters params{.sizeOfTypeId = 1,
+                                   .sizeOfVSQ = 1,
+                                   .sizeOfCOT = 2,
+                                   .originatorAddress = 0,
+                                   .sizeOfCA = 2,
+                                   .sizeOfIOA = 3,
+                                   .maxSizeOfASDU = 249};
+  // type 200, one object, COT 3, CA 1, IOA 1, SIQ 1
+  for (const uint8_t typeOctet : {uint8_t{200}, uint8_t{128}, uint8_t{1}}) {
+    uint8_t frame[] = {typeOctet, 0x01, 0x03, 0x00, 0x01,
+                       0x00,      0x01, 0x00, 0x00, 0x01};
+    CS101_ASDU asdu =
+        CS101_ASDU_createFromBuffer(&params, frame, sizeof(frame));
+    REQUIRE(asdu != nullptr);
+    REQUIRE(Remote::rawTypeId(asdu, &params) == typeOctet);
+    if (typeOctet > 127) {
+      REQUIRE_THROWS_AS(Remote::typeIdOf(asdu, &params), std::invalid_argument);
+      REQUIRE_THROWS_AS(Remote::Message::IncomingMessage::create(asdu, &params),
+                        std::invalid_argument);
+      // the clone keeps the octet unchanged
+      CS101_ASDU copy = Remote::cloneAsdu(asdu, &params);
+      REQUIRE(Remote::rawTypeId(copy, &params) == typeOctet);
+      CS101_ASDU_destroy(copy);
+    } else {
+      REQUIRE(Remote::typeIdOf(asdu, &params) == M_SP_NA_1);
+      REQUIRE(
+          Remote::Message::IncomingMessage::create(asdu, &params)->getType() ==
+          M_SP_NA_1);
+    }
+    CS101_ASDU_destroy(asdu);
+  }
+}
+
+TEST_CASE("E1: sequence flag only for the types that define it",
+          "[remote::message::batch]") {
+  auto server = Server::create();
+  auto station = server->addStation(41);
+
+  // single points 1..2: SQ = 1
+  auto sequence = Batch::create(CS101_COT_SPONTANEOUS);
+  sequence->addPoint(station->addPoint(1, M_SP_NA_1));
+  sequence->addPoint(station->addPoint(2, M_SP_NA_1));
+  REQUIRE(sequence->isSequence());
+
+  // the same with time tag: time-tagged types exist only with SQ = 0
+  auto tagged = Batch::create(CS101_COT_SPONTANEOUS);
+  tagged->addPoint(station->addPoint(3, M_SP_TB_1));
+  tagged->addPoint(station->addPoint(4, M_SP_TB_1));
+  REQUIRE(tagged->getType() == M_SP_TB_1);
+  REQUIRE_FALSE(tagged->isSequence());
+
+  // types 39 and 40 carry a single information object
+  for (const auto type : {M_EP_TE_1, M_EP_TF_1}) {
+    auto single = Batch::create(CS101_COT_SPONTANEOUS);
+    const auto base = type == M_EP_TE_1 ? 10 : 20;
+    single->addPoint(station->addPoint(base, type));
+    REQUIRE_THROWS_AS(single->addPoint(station->addPoint(base + 1, type)),
+                      std::invalid_argument);
+    REQUIRE(single->getNumberOfObjects() == 1);
+    REQUIRE_FALSE(single->isSequence());
+  }
+
+  // every type that defines SQ = 1
+  for (const auto type :
+       {M_SP_NA_1, M_DP_NA_1, M_ST_NA_1, M_BO_NA_1, M_ME_NA_1, M_ME_NB_1,
+        M_ME_NC_1, M_IT_NA_1, M_PS_NA_1, M_ME_ND_1}) {
+    REQUIRE(Transformer::sequenceAllowed(type));
+  }
+  for (const auto type : {M_SP_TB_1, M_DP_TB_1, M_ME_TF_1, M_IT_TB_1, M_EP_TD_1,
+                          M_EP_TE_1, M_EP_TF_1, M_EI_NA_1, C_SC_NA_1}) {
+    REQUIRE_FALSE(Transformer::sequenceAllowed(type));
+  }
+}
+
+TEST_CASE("IncomingMessage flags and types outside IEC 60870-5-104",
+          "[remote::message::incoming]") {
+  const auto single = []() {
+    return reinterpret_cast<InformationObject>(
+        SinglePointInformation_create(nullptr, 11, true, 0));
+  };
+  // sequence, test and negative end up in the raw frame
+  auto flagged = makeIncomingFlags(M_SP_NA_1, 11, CS101_COT_SPONTANEOUS, 7,
+                                   true, true, true, single);
+  REQUIRE(flagged->isSequence());
+  REQUIRE(flagged->isTest());
+  REQUIRE(flagged->isNegative());
+  const unsigned char *raw = flagged->getRawBytes();
+  REQUIRE(raw != nullptr);
+  const bool sq = (raw[7] & 0x80) != 0;
+  const bool flags = (raw[8] & 0xC0) == 0xC0; // T and P/N
+  delete[] raw;
+  REQUIRE(sq);
+  REQUIRE(flags);
+  // a command is never a sequence
+  REQUIRE_THROWS_AS(
+      makeIncomingFlags(
+          C_SC_NA_1, 11, CS101_COT_ACTIVATION, 7, false, false, true,
+          []() {
+            return reinterpret_cast<InformationObject>(
+                SingleCommand_create(nullptr, 11, true, false, 0));
+          }),
+      std::invalid_argument);
+  // CP24Time2a types exist in 101 only
+  sCP24Time2a time{};
+  REQUIRE_THROWS_AS(
+      makeIncomingFlags(
+          M_SP_TA_1, 11, CS101_COT_SPONTANEOUS, 7, false, false, false,
+          [&time]() {
+            return reinterpret_cast<InformationObject>(
+                SinglePointWithCP24Time2a_create(nullptr, 11, true, 0, &time));
+          }),
+      std::invalid_argument);
+}
+
+TEST_CASE("ASDU octets pass unchanged in both directions", "[remote::helper]") {
+  sCS101_AppLayerParameters params{.sizeOfTypeId = 1,
+                                   .sizeOfVSQ = 1,
+                                   .sizeOfCOT = 2,
+                                   .originatorAddress = 0,
+                                   .sizeOfCA = 2,
+                                   .sizeOfIOA = 3,
+                                   .maxSizeOfASDU = 249};
+  // type 200 (private range), one object, spontaneous, CA 1, four octets
+  const std::string octets{"\xC8\x01\x03\x00\x01\x00\xAA\xBB\xCC\xDD", 10};
+
+  sCS101_StaticASDU storage;
+  CS101_ASDU asdu = Remote::asduFromBytes(storage, &params, octets);
+  REQUIRE(asdu != nullptr);
+  REQUIRE(Remote::rawTypeId(asdu, &params) == 200);
+  REQUIRE(CS101_ASDU_getCA(asdu) == 1);
+  REQUIRE(CS101_ASDU_getCOT(asdu) == CS101_COT_SPONTANEOUS);
+  REQUIRE(CS101_ASDU_getPayloadSize(asdu) == 4);
+  REQUIRE(Remote::asduBytes(asdu, &params) == octets);
+
+  // a payload that is too short for its type is not refused here
+  const std::string truncated{"\x0D\x02\x03\x00\x01\x00\x0B\x00\x00", 9};
+  REQUIRE(CS101_ASDU_createFromBuffer(
+              &params,
+              reinterpret_cast<uint8_t *>(const_cast<char *>(truncated.data())),
+              static_cast<int>(truncated.size())) == nullptr);
+  asdu = Remote::asduFromBytes(storage, &params, truncated);
+  REQUIRE(Remote::asduBytes(asdu, &params) == truncated);
+
+  // header only, and the largest ASDU
+  REQUIRE(Remote::asduBytes(
+              Remote::asduFromBytes(storage, &params, octets.substr(0, 6)),
+              &params) == octets.substr(0, 6));
+  const std::string largest = octets.substr(0, 6) + std::string(243, '\x55');
+  REQUIRE(Remote::asduBytes(Remote::asduFromBytes(storage, &params, largest),
+                            &params) == largest);
+
+  REQUIRE_THROWS_AS(Remote::asduFromBytes(storage, &params, ""),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(
+      Remote::asduFromBytes(storage, &params, octets.substr(0, 5)),
+      std::invalid_argument);
+  REQUIRE_THROWS_AS(Remote::asduFromBytes(storage, &params, largest + "x"),
+                    std::invalid_argument);
+  // a smaller limit of the application layer applies
+  params.maxSizeOfASDU = 100;
+  REQUIRE_THROWS_AS(
+      Remote::asduFromBytes(storage, &params,
+                            octets.substr(0, 6) + std::string(95, '\x55')),
+      std::invalid_argument);
+  REQUIRE_NOTHROW(Remote::asduFromBytes(
+      storage, &params, octets.substr(0, 6) + std::string(94, '\x55')));
+}
+
+TEST_CASE("Peer splits the address of a connection", "[remote::peer]") {
+  Remote::Peer const v4(nullptr, 7, "192.168.1.5:2404");
+  REQUIRE(v4.getIp() == "192.168.1.5");
+  REQUIRE(v4.getPort() == 2404);
+  REQUIRE(v4.getId() == 7);
+  REQUIRE(v4.isOpen());
+  REQUIRE(v4.toString() ==
+          "<104.Peer ip=192.168.1.5, port=2404, is_open=True>");
+
+  Remote::Peer v6(nullptr, 8, "[::1]:50000");
+  REQUIRE(v6.getIp() == "::1");
+  REQUIRE(v6.getPort() == 50000);
+  v6.markClosed();
+  REQUIRE_FALSE(v6.isOpen());
+
+  REQUIRE(Remote::Peer(nullptr, 9, "localhost").getIp() == "localhost");
+  REQUIRE(Remote::Peer(nullptr, 9, "localhost").getPort() == 0);
+  REQUIRE(Remote::Peer(nullptr, 9, "10.0.0.1:x").getPort() == 0);
+  REQUIRE(Remote::Peer(nullptr, 9, "10.0.0.1:70000").getPort() == 0);
 }

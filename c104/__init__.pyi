@@ -2,12 +2,12 @@ from __future__ import annotations
 import collections.abc
 import datetime
 import typing
-__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
+__all__ = ['Batch', 'BinaryCmd', 'BinaryCounterInfo', 'BinaryCounterQuality', 'BinaryInfo', 'Byte32', 'Client', 'Coi', 'CommandMode', 'Connection', 'ConnectionState', 'Cot', 'DateTime', 'Debug', 'Double', 'DoubleCmd', 'DoubleInfo', 'EventState', 'Frz', 'IncomingMessage', 'InfoCategory', 'Information', 'Init', 'Int16', 'Int7', 'NormalizedCmd', 'NormalizedFloat', 'NormalizedInfo', 'OutputCircuits', 'PackedSingle', 'Peer', 'Point', 'ProtectionCircuitInfo', 'ProtectionEventInfo', 'ProtectionStartInfo', 'ProtocolParameters', 'Qoc', 'Qoi', 'Quality', 'ResponseState', 'Rqt', 'ScaledCmd', 'ScaledInfo', 'Server', 'ShortCmd', 'ShortInfo', 'SingleCmd', 'SingleInfo', 'StartEvents', 'Station', 'StatusAndChanged', 'Step', 'StepCmd', 'StepInfo', 'TlsCipher', 'TlsEventLevel', 'TlsVersion', 'TransportSecurity', 'Type', 'UInt16', 'UInt5', 'UInt7', 'Umc', 'disable_debug', 'enable_debug', 'explain_bytes', 'explain_bytes_dict', 'get_debug_mode', 'set_debug_mode']
 class Batch:
     """
     This class represents a batch of outgoing monitoring messages of the same station and type
     """
-    def __init__(self, cause: Cot, points: list[Point] | None = None) -> None:
+    def __init__(self, cause: Cot, points: list[Point] | None = None, strict: bool = True, test: bool = False) -> None:
         """
         create a batch of monitoring messages of the same station and the same type
 
@@ -17,11 +17,15 @@ class Batch:
             what caused the transmission of the monitoring data
         points: list[c104.Point], optional
             initial list of points
+        strict: bool
+            reject points whose type does not allow the cause (IEC 60870-5-104 clause 9), False only for test tools
+        test: bool
+            set the test bit (T): the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
         Raises
         ------
         ValueError
-            if one point in the list is not compatible with the others
+            if one point in the list is not compatible with the others or with the cause
 
         Example
         -------
@@ -72,7 +76,7 @@ class Batch:
     @property
     def is_sequence(self) -> bool:
         """
-        test if the sequence flag is set
+        the batch is sent with the sequence flag (SQ = 1): two or more objects with consecutive information object addresses of a type that defines the sequence form (IEC 60870-5-101 7.3.1: types 1, 3, 5, 7, 9, 11, 13, 15, 20, 21), never for time-tagged types (read-only)
         """
     @property
     def is_test(self) -> bool:
@@ -90,9 +94,9 @@ class Batch:
         originator address (0-255)
         """
     @property
-    def points(self) -> list[Point]:
+    def points(self) -> tuple[Point, ...]:
         """
-        get a list of contained points
+        contained points
         """
     @property
     def type(self) -> Type:
@@ -103,7 +107,7 @@ class BinaryCmd(Information):
     """
     This class represents all specific binary command information
     """
-    def __init__(self, blob: Byte32, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a binary command
 
@@ -111,7 +115,7 @@ class BinaryCmd(Information):
         ----------
         blob: c104.Byte32
             Binary command value
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -139,7 +143,7 @@ class BinaryCounterInfo(Information):
     """
     This class represents all specific integrated totals of binary counter information point
     """
-    def __init__(self, counter: int, sequence: UInt5, quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, counter: int, sequence: UInt5 | int = UInt5(0), quality: BinaryCounterQuality = BinaryCounterQuality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary counter information
 
@@ -151,17 +155,22 @@ class BinaryCounterInfo(Information):
             Counter info sequence number
         quality: c104.BinaryCounterQuality
             Binary counter quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
         -------
-        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
     def counter(self) -> int:
         """
         the value
+        """
+    @property
+    def frozen_value(self) -> int | None:
+        """
+        counter value of the last freeze, None until the counter is frozen. Once frozen, the frozen reading is transmitted instead of the running value.
         """
     @property
     def quality(self) -> BinaryCounterQuality:
@@ -208,7 +217,7 @@ class BinaryInfo(Information):
     """
     This class represents all specific binary point information
     """
-    def __init__(self, blob: Byte32, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary information
 
@@ -218,7 +227,7 @@ class BinaryInfo(Information):
             Binary status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -252,6 +261,14 @@ class Byte32:
         """
         convert to native bytes (little-endian, least significant byte first) matching the IEC 60870-5-4 wire format
         """
+    def __eq__(self, other: object) -> bool:
+        ...
+    def __ne__(self, other: object) -> bool:
+        ...
+    def __hash__(self) -> int:
+        ...
+    def __int__(self) -> int:
+        ...
     def __init__(self, value: bytes | int) -> None:
         """
         create a fixed-length bytes representation
@@ -296,7 +313,7 @@ class Client:
         -------
         >>> my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=10000)
         """
-    def add_connection(self, ip: str, port: int = 2404, init: Init | None = Init.ALL) -> Connection | None:
+    def add_connection(self, ip: str, port: int = 2404, init: Init | None = Init.ALL, local_ip: str | None = None, local_port: int = 0) -> Connection | None:
         """
         add a remote server connection to this client and return the connection object
 
@@ -308,6 +325,11 @@ class Client:
             remote terminal units port
         init: c104.Init
             communication initiation commands
+        local_ip: str, optional
+            local IPv4 address the connection binds to before connecting, None: chosen by the operating system
+        local_port: int
+            local TCP port the connection binds to, 0: chosen by the operating system; a fixed port can delay reconnects
+            while the operating system keeps the previous connection in TIME_WAIT
 
         Returns
         -------
@@ -317,11 +339,12 @@ class Client:
         Raises
         ------
         ValueError
-            ip or port are invalid
+            ip, port, local_ip or local_port are invalid
 
         Example
         -------
         >>> con = my_client.add_connection(ip="192.168.50.3", port=2406, init=c104.Init.ALL)
+        >>> backup = my_client.add_connection(ip="192.168.51.3", port=2406, local_ip="192.168.51.10")
         """
     def disconnect_all(self) -> None:
         """
@@ -389,9 +412,11 @@ class Client:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -434,9 +459,11 @@ class Client:
         -----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -449,6 +476,8 @@ class Client:
     def on_station_initialized(self, callable: collections.abc.Callable[[Client, Station, Coi], None]) -> None:
         """
         set python callback that will be executed on incoming end-of-initialization messages from stations
+
+        The cause is a c104.Coi, or an int for values without a name (reserved values and bit 8, initialization after a change of local parameters).
 
         Parameters
         ----------
@@ -479,9 +508,11 @@ class Client:
         -----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -497,6 +528,40 @@ class Client:
         Example
         -------
         >>> my_client.reconnect_all()
+        """
+    def add_redundancy_group(self, connections: list[Connection]) -> None:
+        """
+        form a redundancy group of connections to the same process image of a server (IEC 60870-5-104 clause 10), only while the client is stopped
+
+        Exactly one connection of the group is started and carries user data; the others are opened as well, stay stopped and are supervised with test frames. When the started connection closes (connection loss, or t1 expired) the next open connection of the group is started and runs its Init procedure, an interrogation for Init.ALL and Init.INTERROGATION. A connection that reopens stays stopped: there is no automatic switch-back. Connection.activate() switches over manually.
+
+        Parameters
+        ----------
+        connections: list[c104.Connection]
+            at least two closed connections of this client that are in no group yet and do not use Init.MUTED; their order decides which connection takes over next
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            fewer than two connections, a connection of another client, listed twice, already in a group, Init.MUTED or not closed
+        RuntimeError
+            the client is running
+
+        Example
+        -------
+        >>> primary = my_client.add_connection(ip="192.168.50.3", port=2404, init=c104.Init.ALL)
+        >>> backup = my_client.add_connection(ip="192.168.51.3", port=2404, init=c104.Init.ALL)
+        >>> my_client.add_redundancy_group(connections=[primary, backup])
+        >>> my_client.start()
+        """
+    @property
+    def redundancy_groups(self) -> list[tuple[Connection, ...]]:
+        """
+        the redundancy groups of this client (read-only)
         """
     def remove_connection(self, ip: str, port: int = 2404) -> bool:
         """
@@ -532,6 +597,11 @@ class Client:
         """
         disconnect all connections and stop client
 
+        Raises
+        ------
+        RuntimeError
+            if called from a callback of this client, stop() would wait for the thread the callback is running on
+
         Example
         -------
         >>> my_client.stop()
@@ -542,9 +612,9 @@ class Client:
         get number of active (open and not muted) connections to servers
         """
     @property
-    def connections(self) -> list[Connection]:
+    def connections(self) -> tuple[Connection, ...]:
         """
-        list of all remote terminal unit (server) Connection objects
+        all remote terminal unit (server) Connection objects
         """
     @property
     def has_active_connections(self) -> bool:
@@ -600,6 +670,11 @@ class Client:
         """
         the client's tick rate in milliseconds
         """
+    @property
+    def command_timeout_ms(self) -> int:
+        """
+        how long a connection of this client waits for the answer to a command, in milliseconds, fixed at construction (read-only)
+        """
 class Coi:
     """
     This enum contains all valid IEC60870 cause of initialization values.
@@ -643,28 +718,42 @@ class Connection:
         Returns
         -------
         c104.Station, optional
-            station object, if station was added, else None
+            station object, if station was added, else None (a station with this common address exists)
+
+        Raises
+        ------
+        ValueError
+            common address 0 (not used) or 65535 (global address)
 
         Example
         -------
         >>> station = my_connection.add_station(common_address=15)
         """
-    def clock_sync(self, common_address: int, wait_for_response: bool = True) -> bool:
+    def clock_sync(self, common_address: int, wait_for_response: bool = True, date_time: DateTime | datetime.datetime | None = None) -> bool:
         """
         send a clock synchronization command to the remote terminal unit (server)
-        the client's OS time is used
+
+        The time is expressed in the timezone of the station (Station.timezone_offset, Station.daylight_saving_time) and encoded
+        with its options; for the global common address or an unknown station it is sent as UTC.
 
         Parameters
         ----------
         common_address: int
             station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+        date_time: c104.DateTime | datetime.datetime, optional
+            time to send; the client's current OS time (taken when the command is sent) if None. A naive datetime is local time.
 
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+        Raises
+        ------
+        ValueError
+            date_time cannot be represented as CP56Time2a (years 2000 to 2099 in the station's timezone)
 
         Example
         -------
@@ -694,7 +783,7 @@ class Connection:
         freeze: c104.Frz
             counter behaviour
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -745,7 +834,7 @@ class Connection:
         qualifier: c104.Qoi
             qualifier of interrogation
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
@@ -765,6 +854,9 @@ class Connection:
     def mute(self) -> bool:
         """
         tell the remote terminal unit (server) that this connection is muted, prohibit monitoring messages
+
+        From this call on no user data is sent on this connection (IEC 60870-5-104 5.3): commands, interrogation, read, clock sync and
+        test requests return False until **unmute()** was confirmed by the server.
 
         Returns
         -------
@@ -807,9 +899,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -821,6 +915,126 @@ class Connection:
         >>>     print("-->| {1} [{0}] | CON {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), connection.ip, connection.port))
         >>>
         >>> my_connection.on_receive_raw(callable=con_on_receive_raw)
+        """
+    def on_receive_asdu(self, callable: collections.abc.Callable[[Connection, bytes], bool]) -> None:
+        """
+        set python callback that sees every received ASDU before the connection handles it
+
+        The callable gets the octets of the ASDU, from the type identification to the last information object. If it returns
+        True it claims the ASDU: no point is updated, no point callback and no **on_unexpected_message** is called, and a
+        command that waits for this ASDU as its confirmation runs into its timeout. If it returns False, raises or returns
+        anything else, the connection handles the ASDU as without callback.
+
+        Frames without ASDU (S and U format) are not shown, see **on_receive_raw**.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Connection, bytes], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        connection: c104.Connection
+            connection instance
+        asdu: bytes
+            octets of the ASDU
+
+        Callable Returns
+        ----------------
+        bool
+            True claims the ASDU, False leaves it to the connection
+
+        The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+        of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+        thread and raise a **RuntimeError** when called from within the callable.
+
+        Example
+        -------
+        >>> def con_on_receive_asdu(connection: c104.Connection, asdu: bytes) -> bool:
+        >>>     print("-->| {0} | CON {1}:{2}".format(asdu.hex(), connection.ip, connection.port))
+        >>>     return False
+        >>>
+        >>> my_connection.on_receive_asdu(callable=con_on_receive_asdu)
+        """
+    def send_asdu(self, asdu: bytes) -> bool:
+        """
+        send the octets of an ASDU as they are
+
+        Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+        information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+        gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
+
+        Called from a callback of this connection, the ASDU is sent after the callback returned and the return value only
+        says that it is queued.
+
+        Parameters
+        ----------
+        asdu: bytes
+            octets of the ASDU, from the type identification on
+
+        Returns
+        -------
+        bool
+            True if the ASDU was sent; False if the connection is not open or not started or the transmit window is full
+
+        Raises
+        ------
+        ValueError
+            the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+        Example
+        -------
+        >>> # station interrogation for common address 47
+        >>> my_connection.send_asdu(asdu=bytes.fromhex("64 01 06 00 2f 00 00 00 00 14"))
+        """
+    def send_raw(self, frame: bytes) -> bool:
+        """
+        write octets to the socket of the connection as they are
+
+        Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+        the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+        shown by **on_send_raw**. The connection only has to be open, also before the data transfer is started. This is a
+        tool for conformance and security tests.
+
+        Warning
+        -------
+        The connection does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+        server then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the
+        connection never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+        Called from a callback of this connection, the octets are written after the callback returned and the return value
+        only says that they are queued.
+
+        Parameters
+        ----------
+        frame: bytes
+            octets to write, 1 to 65535
+
+        Returns
+        -------
+        bool
+            True if all octets were written; False if the connection is not open
+
+        Raises
+        ------
+        ValueError
+            the frame is empty or longer than 65535 octets
+
+        Example
+        -------
+        >>> # test frame activation (U format, TESTFR act)
+        >>> my_connection.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"))
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Connection, bytes], None]) -> None:
         """
@@ -853,9 +1067,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -899,9 +1115,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -943,9 +1161,11 @@ class Connection:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
@@ -976,6 +1196,231 @@ class Connection:
         -------
         >>> my_connection.remove_station(common_address=12)
         """
+    def read_directory(self, common_address: int, io_address: int = 0, timeout_ms: int = 10000) -> tuple[FileInfo, ...]:
+        """
+        read the file directory of a station (F_SC_NA_1 with cause REQUEST, F_DR_TA_1, IEC 60870-5-101 7.4.11.1)
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the directory call
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        tuple[c104.FileInfo, ...]
+            the entries of the directory
+
+        Raises
+        ------
+        c104.FileTransferError
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+        Example
+        -------
+        >>> for entry in my_connection.read_directory(common_address=47):
+        >>>     print(entry.io_address, entry.name_of_file, entry.length)
+        """
+    def read_file(self, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> list[bytes]:
+        """
+        read a file from the server (monitor direction, IEC 60870-5-101 7.4.11.2.6): select, call the file, call and acknowledge every section, acknowledge the file
+
+        The module checks every section and the file against their checksums and requests a failed section once more before it aborts. A file longer than ``max_file_size`` is not read. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        list[bytes]
+            the sections of the file (empty for an empty file)
+
+        Raises
+        ------
+        c104.FileTransferError
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+
+        Example
+        -------
+        >>> sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=1)
+        >>> data = b"".join(sections)
+        """
+    def write_file(self, common_address: int, io_address: int, name_of_file: int, sections: list[bytes] | bytes, timeout_ms: int = 10000) -> bool:
+        """
+        write a file to the server (control direction, IEC 60870-5-104 7.11): announce the file, send every section with its checksum, send the file checksum
+
+        A section the server acknowledges negatively is sent once more before the transfer is aborted. The call blocks without holding the GIL; one file transfer per connection at a time.
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        sections: list[bytes] | bytes
+            the file as sections (at most 255, none empty, together at most 16777215 octets); bytes is one section, empty bytes an empty file
+        timeout_ms: int
+            supervision time of every step in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server acknowledged the file positively
+
+        Raises
+        ------
+        ValueError
+            more than 255 sections, an empty section or more than 16777215 octets
+        c104.FileTransferError
+            another file transfer of this connection runs
+
+        Example
+        -------
+        >>> my_connection.write_file(common_address=47, io_address=100, name_of_file=1, sections=[b"first", b"second"])
+        """
+    def delete_file(self, common_address: int, io_address: int, name_of_file: int, timeout_ms: int = 10000) -> bool:
+        """
+        delete a file on the server (F_SC_NA_1 with SCQ 4, confirmed by file ready)
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        timeout_ms: int
+            supervision time in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the deletion
+
+        Example
+        -------
+        >>> my_connection.delete_file(common_address=47, io_address=100, name_of_file=1)
+        """
+    def query_log(self, common_address: int, io_address: int, name_of_file: int, start: DateTime | datetime.datetime | None = None, stop: DateTime | datetime.datetime | None = None, timeout_ms: int = 10000) -> bool:
+        """
+        select the time range of an archive file (QueryLog, F_SC_NB_1, IEC 60870-5-104 8.9); read the file afterwards with read_file
+
+        Parameters
+        ----------
+        common_address: int
+            station common address
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+        start: c104.DateTime | datetime.datetime, optional
+            start of the range, None for the beginning
+        stop: c104.DateTime | datetime.datetime, optional
+            stop of the range, None for the end
+        timeout_ms: int
+            supervision time in milliseconds
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the range
+
+        Example
+        -------
+        >>> if my_connection.query_log(common_address=47, io_address=100, name_of_file=3, start=yesterday):
+        >>>     sections = my_connection.read_file(common_address=47, io_address=100, name_of_file=3)
+        """
+    def on_file_directory(self, callable: collections.abc.Callable[[Connection, Station, tuple[FileInfo, ...]], None]) -> None:
+        """
+        set python callback that receives a file directory the server sends spontaneously (F_DR_TA_1 with cause SPONTANEOUS, IEC 60870-5-101 7.4.11.1.2)
+
+        The callable gets the whole directory: a directory that arrives in several messages (entries whose addresses are not
+        consecutive do not share one) is collected and reported once, when its last entry arrived.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Connection, c104.Station, tuple[c104.FileInfo, ...]], None]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        connection: c104.Connection
+            connection instance
+        station: c104.Station
+            reporting station (directories of unknown stations are ignored)
+        entries: tuple[c104.FileInfo, ...]
+            entries of one ASDU; the last entry of the directory has LFD set by the server
+
+        Callable Returns
+        ----------------
+        None
+
+        Example
+        -------
+        >>> def con_on_file_directory(connection: c104.Connection, station: c104.Station, entries: tuple[c104.FileInfo, ...]) -> None:
+        >>>     print(entries)
+        >>>
+        >>> my_connection.on_file_directory(callable=con_on_file_directory)
+        """
+    @property
+    def max_file_size(self) -> int:
+        """
+        largest file in octets that read_file accepts, default 1048576 (1 MiB), 1..16777215
+        """
+    @max_file_size.setter
+    def max_file_size(self, value: int) -> None:
+        ...
+    def reset_process(self, common_address: int, qualifier: Qrp = Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool:
+        """
+        send a reset process command (C_RP_NA_1) to the remote terminal unit (server)
+
+        After a positive confirmation of a general reset the server may close the connection and announce the reset with an end
+        of initialization (c104.Coi.REMOTE_RESET) on the next connection (IEC 60870-5-104 7.1).
+
+        Parameters
+        ----------
+        common_address: int
+            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+        qualifier: c104.Qrp
+            kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
+        wait_for_response: bool
+            block call until command success or failure response (ACT_CON) received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+
+        Returns
+        -------
+        bool
+            True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+        Example
+        -------
+        >>> if not my_connection.reset_process(common_address=47):
+        >>>     raise ValueError("Cannot send reset process command")
+        """
     def test(self, common_address: int, with_time: bool = True, wait_for_response: bool = True) -> bool:
         """
         send a test command to the remote terminal unit (server)
@@ -986,14 +1431,19 @@ class Connection:
         common_address: int
             station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
         with_time: bool
-            send with or without a timestamp
+            deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
         wait_for_response: bool
-            block call until command success or failure response received?
+            block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
 
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True, if the command was confirmed (or sent, without wait_for_response), False otherwise
+
+        Raises
+        ------
+        ValueError
+            if with_time is False
 
         Example
         -------
@@ -1014,6 +1464,46 @@ class Connection:
         >>> if not my_connection.unmute():
         >>>     raise ValueError("Cannot unmute connection")
         """
+    @property
+    def await_activation_termination(self) -> bool:
+        """
+        Point.transmit() of a direct command waits for the activation termination (ACT_TERM) after the ACT_CON, default False as in v2. Select-and-execute commands always wait for it. IEC 60870-5-101 7.4.7 requires ACT_TERM for single, double and regulating step commands in both modes; not every server sends it in direct mode (c104 before 3.0 did not).
+        """
+    @await_activation_termination.setter
+    def await_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def await_bitstring_termination(self) -> bool:
+        """
+        bitstring commands (C_BO) wait for the activation termination when await_activation_termination is True, default False.
+        """
+    @await_bitstring_termination.setter
+    def await_bitstring_termination(self, value: bool) -> None:
+        ...
+    @property
+    def await_setpoint_termination(self) -> bool:
+        """
+        set-point commands wait for the activation termination where commands wait for it (select-and-execute, or direct with await_activation_termination), default True. ACT_TERM is optional for set-points (IEC 60870-5-101 7.4.7).
+        """
+    @await_setpoint_termination.setter
+    def await_setpoint_termination(self, value: bool) -> None:
+        ...
+    @property
+    def accept_test_frames(self) -> bool:
+        """
+        received monitoring and parameter frames with the test bit (T = 1, IEC 60870-5-101 7.2.3) update the stored value of the point, default False. Point.on_receive is called for them in any case, with the point still holding its previous value unless this option is True; check message.is_test. Before c104 3.0 test frames updated the point like any other frame.
+        """
+    @accept_test_frames.setter
+    def accept_test_frames(self, value: bool) -> None:
+        ...
+    @property
+    def reinit_on_end_of_initialization(self) -> bool:
+        """
+        repeat the initialization procedure of this connection (init parameter: interrogation and/or clock synchronization) when a station reports the end of its initialization (M_EI_NA_1), default True (IEC 60870-5-101 7.4.5). Client.on_station_initialized is called first. Only started connections are re-initialized, and a burst of end of initialization messages queues one re-initialization at most. False restores the behaviour before c104 3.0: the callback only.
+        """
+    @reinit_on_end_of_initialization.setter
+    def reinit_on_end_of_initialization(self, value: bool) -> None:
+        ...
     @property
     def connected_at(self) -> datetime.datetime | None:
         """
@@ -1038,6 +1528,62 @@ class Connection:
     def is_connected(self) -> bool:
         """
         test if the connection is opened
+        """
+    @property
+    def local_ip(self) -> str | None:
+        """
+        local IPv4 address given to add_connection, None if the operating system chooses (read-only)
+        """
+    @property
+    def local_port(self) -> int:
+        """
+        local TCP port given to add_connection, 0 if the operating system chooses (read-only)
+        """
+    @property
+    def is_transmit_buffer_full(self) -> bool:
+        """
+        test if k I frames wait for their acknowledgement, so the next one cannot be sent now (IEC 60870-5-104 5.5); False while closed (read-only)
+        """
+    @property
+    def is_started(self) -> bool:
+        """
+        test if the connection is open and started, i.e. STARTDT was confirmed and no STOPDT requested since (read-only)
+        """
+    @property
+    def init(self) -> Init:
+        """
+        the commands this connection sends after it was started, as given to add_connection (read-only)
+        """
+    @property
+    def redundancy_group(self) -> tuple[Connection, ...]:
+        """
+        the members of the redundancy group of this connection, empty outside a group (read-only)
+        """
+    def activate(self, timeout_ms: int = 10000) -> bool:
+        """
+        switch the redundancy group of this connection over to this connection (IEC 60870-5-104 10.2)
+
+        Sends STOPDT on the started connection of the group and waits for its confirmation, then sends STARTDT on this connection and waits for STARTDT_CON. The Init procedure of this connection runs afterwards, in the background.
+
+        Parameters
+        ----------
+        timeout_ms: int
+            how long to wait for each confirmation in milliseconds
+
+        Returns
+        -------
+        bool
+            True if this connection is started
+
+        Raises
+        ------
+        ValueError
+            the connection is not in a redundancy group
+
+        Example
+        -------
+        >>> if backup.activate():
+        >>>     print("backup carries the data now")
         """
     @property
     def is_muted(self) -> bool:
@@ -1084,9 +1630,9 @@ class Connection:
         current connection state
         """
     @property
-    def stations(self) -> list[Station]:
+    def stations(self) -> tuple[Station, ...]:
         """
-        list of all Station objects
+        all Station objects
         """
 class ConnectionState:
     """
@@ -1158,6 +1704,105 @@ class Cot:
     @property
     def value(self) -> int:
         ...
+class DateTime:
+    """
+    This class represents a CP56Time2a time tag: an instant in time with a timezone and the IEC 60870-5 time quality flags.
+
+    Two DateTime values are equal if they denote the same instant and carry the same flags (substituted, invalid,
+    daylight_saving_time); timezone_offset and readonly are not compared. A DateTime is never equal to an object of another
+    type, including datetime.datetime. To compare with a datetime.datetime, wrap it: c104.DateTime(value) == point.recorded_at
+    compares instant and flags, so a received time tag with the invalid flag set differs from the wrapped value. To compare
+    only the instant, compare the value of both: c104.DateTime(value).value == point.recorded_at.value. value is always
+    timezone-aware, comparing it with a naive datetime.datetime raises TypeError.
+    """
+    @staticmethod
+    def now() -> DateTime:
+        """
+        current UTC time without flags
+
+        Returns
+        -------
+        c104.DateTime
+            the current time
+        """
+    def __eq__(self, other: object) -> bool:
+        ...
+    def __format__(self, spec: str) -> str:
+        ...
+    def __init__(self, value: datetime.datetime, substituted: bool = False, invalid: bool = False, daylight_saving_time: bool = False) -> None:
+        """
+        create a new time tag
+
+        A naive datetime is interpreted as local time of this host (as in c104 v2) and gets timezone_offset 0. A timezone-aware datetime contributes its UTC offset as timezone_offset; a summer
+        time part reported by its tzinfo sets daylight_saving_time. The instant never changes when the timezone changes, only the
+        wall clock that is transmitted (CP56Time2a carries local wall-clock time).
+
+        Parameters
+        ----------
+        value: datetime.datetime
+            the instant, naive values are local time
+        substituted: bool
+            the time tag was not taken at the source but substituted by an intermediate device (RES1 bit)
+        invalid: bool
+            the clock was not synchronized, the time may be inaccurate (IV bit)
+        daylight_saving_time: bool
+            the wall clock includes summer time (SU bit)
+
+        Raises
+        ------
+        ValueError
+            the wall clock is outside the CP56Time2a range 2000..2099
+
+        Example
+        -------
+        >>> import datetime
+        >>> tag = c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True)
+        """
+    def __ne__(self, other: object) -> bool:
+        ...
+    def __repr__(self) -> str:
+        ...
+    def __str__(self) -> str:
+        ...
+    @property
+    def daylight_saving_time(self) -> bool:
+        """
+        the wall clock includes summer time (SU bit), raises ValueError if read-only
+        """
+    @daylight_saving_time.setter
+    def daylight_saving_time(self, value: bool) -> None:
+        ...
+    @property
+    def invalid(self) -> bool:
+        """
+        the time may be inaccurate (IV bit), raises ValueError if read-only
+        """
+    @invalid.setter
+    def invalid(self, value: bool) -> None:
+        ...
+    @property
+    def readonly(self) -> bool:
+        """
+        True for time tags received from a peer, they cannot be modified
+        """
+    @property
+    def substituted(self) -> bool:
+        """
+        the time tag was substituted by an intermediate device (RES1 bit), raises ValueError if read-only
+        """
+    @substituted.setter
+    def substituted(self, value: bool) -> None:
+        ...
+    @property
+    def timezone_offset(self) -> datetime.timedelta:
+        """
+        offset of the wall clock from UTC, without summer time
+        """
+    @property
+    def value(self) -> datetime.datetime:
+        """
+        the instant as timezone-aware datetime in the timezone of this time tag
+        """
 class Debug:
     """
     This enum contains all valid debug bits to interpret and manipulate debug mode.
@@ -1204,17 +1849,17 @@ class DoubleCmd(Information):
     """
     This class represents all specific double command information
     """
-    def __init__(self, state: Double, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: Double, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a double command
 
         Parameters
         ----------
         state: c104.Double
-            Double command value
-        qualifier: c104.Qoc
-            Qualifier of command
-        recorded_at: datetime.datetime, optional
+            Double command value, OFF or ON (INTERMEDIATE and INDETERMINATE raise ValueError, IEC 60870-5-101 7.2.6.16)
+        qualifier: c104.Qoc | int
+            Qualifier of command, 0..31 (4..31 are reserved)
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1222,9 +1867,9 @@ class DoubleCmd(Information):
         >>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:
@@ -1247,7 +1892,7 @@ class DoubleInfo(Information):
     """
     This class represents all specific double point information
     """
-    def __init__(self, state: Double, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: Double, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create double information
 
@@ -1257,7 +1902,7 @@ class DoubleInfo(Information):
             Double point status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1317,6 +1962,62 @@ class IncomingMessage:
     """
     This class represents incoming messages and provides access to structured properties interpreted from incoming messages
     """
+    def confirm(self, negative: bool = False) -> bool:
+        """
+        answer a command with its confirmation, sent to the sender of the command only
+
+        For a command whose **Point.on_receive** returned ``c104.ResponseState.NONE``: the server sent no confirmation, the
+        application sends it now or later, from any thread. The confirmation mirrors the command (type, addresses,
+        originator address, test flag, information) with cause ACTIVATION_CON, or DEACTIVATION_CON for a deactivation.
+
+        Parameters
+        ----------
+        negative: bool
+            confirm negatively (P/N bit): the command is refused
+
+        Returns
+        -------
+        bool
+            True if the confirmation was queued; False if the server is not running or the sender is no longer connected
+
+        Raises
+        ------
+        ValueError
+            the message was not received by a server, or its cause is neither ACTIVATION nor DEACTIVATION
+
+        Example
+        -------
+        >>> def on_command(point: c104.Point, previous_info: c104.Information, message: c104.IncomingMessage) -> c104.ResponseState:
+        >>>     pending.put(message)  # answered by a worker thread: message.confirm(), then message.terminate()
+        >>>     return c104.ResponseState.NONE
+        """
+    def terminate(self) -> bool:
+        """
+        end a command with its activation termination (ACT_TERM), sent to the sender of the command only
+
+        Sent by the application after a positive **confirm()** and after the return information, if the command procedure
+        of the type ends with a termination.
+
+        Returns
+        -------
+        bool
+            True if the termination was queued; False if the server is not running or the sender is no longer connected
+
+        Raises
+        ------
+        ValueError
+            the message was not received by a server, or its cause is not ACTIVATION
+
+        Example
+        -------
+        >>> if message.confirm():
+        >>>     message.terminate()
+        """
+    @property
+    def peer(self) -> Peer | None:
+        """
+        the connection a server received the message from, None on a client (read-only)
+        """
     def first(self) -> None:
         """
         reset message information element pointer to first position
@@ -1409,19 +2110,160 @@ class IncomingMessage:
         """
         IEC60870 message type identifier
         """
+class InfoCategory:
+    """
+    This enum contains the categories of the information classes.
+    """
+    COMMAND: typing.ClassVar[InfoCategory]
+    GENERIC: typing.ClassVar[InfoCategory]
+    MONITORING_COUNTER: typing.ClassVar[InfoCategory]
+    MONITORING_EVENT: typing.ClassVar[InfoCategory]
+    MONITORING_STATUS: typing.ClassVar[InfoCategory]
+    PARAMETER: typing.ClassVar[InfoCategory]
+    __members__: typing.ClassVar[dict[str, InfoCategory]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
+class FileTransferError(RuntimeError):
+    """
+    A file transfer failed. The attribute ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0.
+    """
+    code: int
+class FileInfo:
+    """
+    This class represents an entry of a file directory (file or subdirectory)
+    """
+    def __init__(self, io_address: int, name_of_file: int, length: int = 0, created_at: DateTime | datetime.datetime | None = None, is_directory: bool = False, status: int = 0) -> None:
+        """
+        create an entry of a file directory (F_DR_TA_1, IEC 60870-5-101 7.3.6.7)
+
+        Parameters
+        ----------
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file, 1..65535 (1 transparent, 2 disturbance data, 3 sequences of events, 4 sequences of recorded analogue values, 128..255 private)
+        length: int
+            length of the file in octets, 0..16777215
+        created_at: c104.DateTime | datetime.datetime, optional
+            time of creation, None: now
+        is_directory: bool
+            the name defines a subdirectory (FOR bit)
+        status: int
+            status of file, 0..31 (passed through)
+
+        Raises
+        ------
+        ValueError
+            a value is out of range
+
+        Example
+        -------
+        >>> entry = c104.FileInfo(io_address=100, name_of_file=1, length=1234)
+        """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def created_at(self) -> DateTime | None:
+        """
+        time of creation, None: now
+        """
+    @property
+    def io_address(self) -> int:
+        """
+        information object address
+        """
+    @property
+    def is_directory(self) -> bool:
+        """
+        the name defines a subdirectory
+        """
+    @property
+    def length(self) -> int:
+        """
+        length of the file in octets
+        """
+    @property
+    def name_of_file(self) -> int:
+        """
+        name of file
+        """
+    @property
+    def status(self) -> int:
+        """
+        status of file, 0..31
+        """
 class Information:
     """
     This class represents all specialized kinds of information a specific point may have
     """
+    @staticmethod
+    def from_type(type: Type) -> Information:
+        """
+        create the default information of a point type
+
+        Information of a type with time tag has ``recorded_at`` set to now.
+
+        Parameters
+        ----------
+        type: c104.Type
+            point type identification
+
+        Returns
+        -------
+        c104.Information
+            a new information object of the matching class
+
+        Raises
+        ------
+        ValueError
+            the type does not describe a point
+
+        Example
+        -------
+        >>> info = c104.Information.from_type(c104.Type.M_ME_TF_1)
+        """
+    def as_type(self, timestamp: bool) -> Type:
+        """
+        type identification of this information class with or without time tag
+
+        Parameters
+        ----------
+        timestamp: bool
+            the form with (True) or without (False) time tag
+
+        Returns
+        -------
+        c104.Type
+            the type identification
+
+        Raises
+        ------
+        ValueError
+            the class has no such form, e.g. protection events without time tag
+
+        Example
+        -------
+        >>> c104.SingleInfo(on=True).as_type(timestamp=True)
+        <Type.M_SP_TB_1: 30>
+        """
+    @property
+    def category(self) -> InfoCategory:
+        """
+        category of the information class
+        """
     @property
     def is_readonly(self) -> bool:
         """
         test if the information is read-only
         """
     @property
-    def processed_at(self) -> datetime.datetime:
+    def processed_at(self) -> DateTime:
         """
-        timestamp with milliseconds of last local information processing
+        timestamp of last local information processing
         """
     @property
     def quality(self) -> typing.Union[None, Quality, BinaryCounterQuality]:
@@ -1431,9 +2273,9 @@ class Information:
         The setter is available via point.quality=xyz
         """
     @property
-    def recorded_at(self) -> datetime.datetime | None:
+    def recorded_at(self) -> DateTime | None:
         """
-        timestamp with milliseconds transported with the value itself or None
+        timestamp transported with the value itself including its time quality flags, or None
         """
     @property
     def value(self) -> None | bool | Double | Step | Int7 | Int16 | int | Byte32 | NormalizedFloat | float | EventState | StartEvents | OutputCircuits | PackedSingle:
@@ -1530,11 +2372,156 @@ class Int7:
         ...
     def __hash__(self) -> int:
         ...
+class Kpa:
+    """
+    This enum contains the kinds of parameter of measured values (IEC 60870-5-101 7.2.6.24).
+    """
+    HIGH_LIMIT: typing.ClassVar[Kpa]
+    LOW_LIMIT: typing.ClassVar[Kpa]
+    NOT_USED: typing.ClassVar[Kpa]
+    SMOOTHING_FACTOR: typing.ClassVar[Kpa]
+    THRESHOLD: typing.ClassVar[Kpa]
+    __members__: typing.ClassVar[dict[str, Kpa]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
+class NormalizedParameter(Information):
+    """
+    This class represents a parameter of measured values, normalized value (P_ME_NA_1)
+    """
+    def __init__(self, value: NormalizedFloat | float, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, normalized value (P_ME_NA_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: c104.NormalizedFloat
+            Parameter value [-1.f, 1.f]
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.NormalizedParameter(value=c104.NormalizedFloat(0.25), kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> NormalizedFloat:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
+class ScaledParameter(Information):
+    """
+    This class represents a parameter of measured values, scaled value (P_ME_NB_1)
+    """
+    def __init__(self, value: Int16 | int, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, scaled value (P_ME_NB_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: c104.Int16
+            Parameter value [-32768, 32767]
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.ScaledParameter(value=c104.Int16(100), kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> Int16:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
+class ShortParameter(Information):
+    """
+    This class represents a parameter of measured values, short floating point value (P_ME_NC_1)
+    """
+    def __init__(self, value: float, kind: Kpa) -> None:
+        """
+        create a parameter of measured values, short floating point value (P_ME_NC_1) (IEC 60870-5-101 7.3.5)
+
+        A server answers a parameter activation with the value in operation; a parameter has no time tag and no quality.
+
+        Parameters
+        ----------
+        value: float
+            Parameter value in 32-bit precision
+        kind: c104.Kpa
+            Kind of parameter: THRESHOLD, SMOOTHING_FACTOR, LOW_LIMIT or HIGH_LIMIT
+
+        Raises
+        ------
+        ValueError
+            kind is NOT_USED or undefined
+
+        Example
+        -------
+        >>> parameter = c104.ShortParameter(value=0.5, kind=c104.Kpa.THRESHOLD)
+        """
+    @property
+    def kind(self) -> Kpa:
+        """
+        the kind of parameter
+        """
+    @property
+    def quality(self) -> None:
+        """
+        This information does not contain quality information.
+        """
+    @property
+    def value(self) -> float:
+        """
+        the parameter value
+
+        The setter is available via point.value=xyz
+        """
 class NormalizedCmd(Information):
     """
     This class represents all specific normalized set point command information
     """
-    def __init__(self, target: NormalizedFloat, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: NormalizedFloat | float, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a normalized set point command
 
@@ -1544,7 +2531,7 @@ class NormalizedCmd(Information):
             Target set-point value [-1.f, 1.f]
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1621,7 +2608,7 @@ class NormalizedInfo(Information):
     """
     This class represents all specific normalized measurement point information
     """
-    def __init__(self, actual: NormalizedFloat, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: NormalizedFloat | float, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create normalized measurement information
 
@@ -1631,7 +2618,7 @@ class NormalizedInfo(Information):
             Actual measurement value [-1.f, 1.f]
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -1656,6 +2643,23 @@ class NormalizedInfo(Information):
         references property ``actual``
 
         The setter is available via point.value=xyz
+        """
+class NormalizedValueInfo(NormalizedInfo):
+    """
+    This class represents normalized measured values without quality descriptor (M_ME_ND_1). The quality is never transmitted and the type exists without time tag only.
+    """
+    def __init__(self, actual: NormalizedFloat | float) -> None:
+        """
+        create normalized measurement information without quality
+
+        Parameters
+        ----------
+        actual: c104.NormalizedFloat | float
+            Actual measurement value [-1.f, 1.f]
+
+        Example
+        -------
+        >>> info = c104.NormalizedValueInfo(actual=0.25)
         """
 class OutputCircuits:
     """
@@ -1713,10 +2717,101 @@ class PackedSingle:
         """
         combined bits in integer representation
         """
+class Peer:
+    """
+    This class represents one open connection of a client to a server. The server creates it; it is passed to **Server.on_receive_asdu**, listed in **Server.peers** and accepted by **Server.send_asdu** and **Server.send_raw**. After the connection ended it stays readable, but nothing is sent through it anymore.
+    """
+    def __repr__(self) -> str:
+        ...
+    @property
+    def ip(self) -> str:
+        """
+        ip address of the client (read-only)
+        """
+    @property
+    def is_open(self) -> bool:
+        """
+        the connection is still open (read-only)
+        """
+    @property
+    def port(self) -> int:
+        """
+        tcp port of the client (read-only)
+        """
 class Point:
     """
     This class represents command and measurement data point of a station and provides access to structured properties of points
     """
+    def set_periodic_transmission(self, enabled: bool, wait_for_response: bool = True) -> bool:
+        """
+        activate or deactivate the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, P_AC_NA_1 with QPA 3)
+
+        A client-sided point sends the parameter activation with cause ACTIVATION or DEACTIVATION to the server. A server-sided point switches its own periodic transmission for all clients.
+
+        Parameters
+        ----------
+        enabled: bool
+            True activates, False deactivates the periodic transmission
+        wait_for_response: bool
+            client only: wait for the confirmation (ACT_CON or DEACT_CON)
+
+        Returns
+        -------
+        bool
+            True if the server confirmed positively (client) or the transmission was switched (server)
+
+        Raises
+        ------
+        ValueError
+            the point is no state, measured value or counter point, or the connection reference is invalid
+
+        Example
+        -------
+        >>> cl_measurement_point.set_periodic_transmission(enabled=False)
+        """
+    def cancel_selection(self) -> bool:
+        """
+        cancel the selection of a client command point in SELECT_AND_EXECUTE mode: send the command with cause DEACTIVATION and wait for the DEACTIVATION_CON (IEC 60870-5-101 7.4.7)
+
+        A server answers positively only if this connection holds a valid selection of the point; the selected command can then no longer be executed.
+
+        Returns
+        -------
+        bool
+            True if the server confirmed the cancel positively, False otherwise (no selection, foreign or expired selection, timeout)
+
+        Raises
+        ------
+        ValueError
+            the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
+
+        Example
+        -------
+        >>> cl_single_command_point.cancel_selection()
+        """
+    def freeze(self, reset: bool = False) -> None:
+        """
+        freeze a server-sided counter point locally: copy the running value to the frozen reading, which is transmitted from now on in counter interrogation responses and reports (IEC 60870-5-101 7.4.8)
+
+        The sequence number is incremented, carry and adjusted flags are computed since the previous freeze. With ``transmit_on_freeze`` the frozen reading is sent to all clients with cause SPONTANEOUS (mode A), otherwise clients read it by counter interrogation (mode B).
+
+        Parameters
+        ----------
+        reset: bool
+            set the running value to 0 after the freeze
+
+        Raises
+        ------
+        ValueError
+            the point is no server-sided counter
+
+        Example
+        -------
+        >>> sv_counter_point.transmit_on_freeze = True
+        >>> sv_counter_point.freeze(reset=True)
+        """
     def on_before_auto_transmit(self, callable: collections.abc.Callable[[Point], None]) -> None:
         """
         set python callback that will be called before server reports a measured value interval-based
@@ -1752,9 +2847,11 @@ class Point:
         **on_before_read** is called when a client sends a command to report a point (interrogation or read).
         **on_before_auto_transmit** is called when the server reports a measured value interval-based.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1794,9 +2891,11 @@ class Point:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1845,9 +2944,13 @@ class Point:
         If the callable returns FAILURE, raises an exception or returns an invalid value, the previous information is restored in the point afterwards and the callable stays registered.
         SUCCESS and NONE keep the received value. Exceptions are passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        A magic point (**Station.add_magic_point**) takes the information of every command it receives. On a server it confirms in the type of the request and, after a positive execute, sends the commanded state in the matching monitoring type at the same address: with cause RETURN_INFO_REMOTE for single, double and step position, else SPONTANEOUS. A select is confirmed without keeping a selection. On a client it takes every monitoring type and every parameter of measured values that arrives at its address, also the return information of a command it sent itself. **previous_info** is None while the point had no information.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1901,9 +3004,11 @@ class Point:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -1927,13 +3032,15 @@ class Point:
         ------
         ValueError
             parent station or connection reference is invalid or called from remote terminal unit (server) context
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
 
         Example
         -------
         >>> if cl_step_point.read():
         >>>     print("read command successful")
         """
-    def transmit(self, cause: Cot, originator: int = 0) -> bool:
+    def transmit(self, cause: Cot, originator: int = 0, timestamp: bool | None = None, strict: bool = True, test: bool = False) -> bool:
         """
         **Server-side point**
         report a measurement value to connected clients
@@ -1946,12 +3053,28 @@ class Point:
         cause: c104.Cot
             cause of the transmission
         originator: int, optional
-            set originator address other than 0 to specify a recipient in server context, not available in client context
+            server context: an originator address other than 0 selects the recipient; client context: an originator address other than 0 replaces that of the connection for this command
+        timestamp: bool, optional
+            send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
+        strict: bool
+            reject a cause that the type does not allow (IEC 60870-5-104 clause 9); commands of a client allow ACTIVATION and DEACTIVATION only. False only for test tools.
+        test: bool
+            server only: set the test bit (T), the data was generated during a test and must not affect the process (IEC 60870-5-101 7.2.3)
 
         Raises
         ------
         ValueError
             parent station, server or connection reference is invalid
+        ValueError
+            timestamp is True for a cause that forbids a time tag, or the information class has no form with time tag
+        ValueError
+            strict is True and the cause is not allowed for the type
+        ValueError
+            test is True for a client-sided point (a server refuses commands with the test bit)
+        RuntimeError
+            called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
+        ValueError
+            the point is a magic point without information
 
         Returns
         -------
@@ -1961,6 +3084,7 @@ class Point:
         Example
         -------
         >>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS)
+        >>> sv_measurement_point.transmit(cause=c104.Cot.SPONTANEOUS, timestamp=True)
         >>> cl_single_command_point.transmit(cause=c104.Cot.ACTIVATION)
         """
     @property
@@ -1983,9 +3107,9 @@ class Point:
         None
         """
     @property
-    def info(self) -> Information:
+    def info(self) -> Information | None:
         """
-        current information
+        current information; None for a magic point without information
         """
     @info.setter
     def info(self, value: Information) -> None:
@@ -2004,7 +3128,7 @@ class Point:
         Raises
         ------
         ValueError
-            new information type does not match current information type
+            new information type does not match current information type (a magic point accepts every class that can define a point)
         """
     @property
     def io_address(self) -> int:
@@ -2012,9 +3136,14 @@ class Point:
         information object address
         """
     @property
-    def processed_at(self) -> datetime.datetime:
+    def is_magic(self) -> bool:
         """
-        timestamp with milliseconds of last local information processing
+        the information class of this point is not fixed, see ``c104.Station.add_magic_point``
+        """
+    @property
+    def processed_at(self) -> DateTime:
+        """
+        timestamp of last local information processing
         """
     @property
     def quality(self) -> None | Quality | BinaryCounterQuality:
@@ -2043,9 +3172,9 @@ class Point:
             new quality type does not match current quality type
         """
     @property
-    def recorded_at(self) -> datetime.datetime | None:
+    def recorded_at(self) -> DateTime | None:
         """
-        timestamp with milliseconds transported with the value itself or None
+        timestamp transported with the value itself including its time quality flags, or None
         """
     @property
     def related_io_address(self) -> int | None:
@@ -2074,7 +3203,7 @@ class Point:
     @property
     def related_io_autoreturn(self) -> bool:
         """
-        automatic transmission of return info remote messages for related point on incoming client command (only for control points)
+        automatic transmission of return info remote messages for related point on incoming client command (only for control points). The related point is sent with RETURN_INFO_REMOTE if it is a single, double or step position point, else with SPONTANEOUS (IEC 60870-5-104 clause 9).
         """
     @related_io_autoreturn.setter
     def related_io_autoreturn(self, value: bool) -> None:
@@ -2091,11 +3220,16 @@ class Point:
         None
         """
     @property
+    def periodic_transmission(self) -> bool:
+        """
+        the periodic transmission (report_ms) of this server-sided point is activated, default True. A client deactivates or activates it with Point.set_periodic_transmission() (P_AC_NA_1, IEC 60870-5-101 7.4.9) if Server.on_parameter_activation accepts it. Raises ValueError for client-sided points.
+        """
+    @property
     def report_ms(self) -> int:
         """
         interval in milliseconds between periodic transmission
 
-        0 = no periodic transmission
+        0 = no periodic transmission. Measured values are sent with PERIODIC, states with BACKGROUND_SCAN and counters with SPONTANEOUS (IEC 60870-5-104 clause 9).
         """
     @report_ms.setter
     def report_ms(self, value: int) -> None:
@@ -2136,9 +3270,57 @@ class Point:
         interval in milliseconds between timer callbacks, 0 = no periodic transmission
         """
     @property
-    def type(self) -> Type:
+    def groups(self) -> tuple[int, ...]:
         """
-        data related IEC60870 message type identifier
+        interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of this server-sided point, ascending; assign a list or tuple of int. Raises ValueError for other points or groups out of range.
+        """
+    @groups.setter
+    def groups(self, value: list[int] | tuple[int, ...]) -> None:
+        ...
+    @property
+    def interrogation_enabled(self) -> bool:
+        """
+        include the point in interrogation responses (default True). Objects that are only transmitted periodically need not be part of them (IEC 60870-5-101 7.4.5).
+        """
+    @interrogation_enabled.setter
+    def interrogation_enabled(self, value: bool) -> None:
+        ...
+    @property
+    def spontaneous_on_change(self) -> bool:
+        """
+        assigning a different value or quality (Point.value, Point.quality, Point.info) sends this server-sided state or measured value point with cause SPONTANEOUS (default False). A measured value with parameter points (related_io_address = this point) is sent only when the change since its last spontaneous transmission reaches the THRESHOLD parameter or the value crosses a LOW_LIMIT or HIGH_LIMIT parameter (IEC 60870-5-101 7.2.6.24); a quality change is always sent. Raises ValueError for other points.
+        """
+    @spontaneous_on_change.setter
+    def spontaneous_on_change(self, value: bool) -> None:
+        ...
+    @property
+    def double_transmission(self) -> bool:
+        """
+        every spontaneous transmission of this server-sided point is sent twice, first without and then with time tag (double transmission, IEC 60870-5-104 9.6), default False. Raises ValueError for points other than single, double and step position information, bitstrings and the measured values that exist with and without time tag.
+        """
+    @double_transmission.setter
+    def double_transmission(self, value: bool) -> None:
+        ...
+    @property
+    def transmit_on_freeze(self) -> bool:
+        """
+        transmit the frozen reading with cause SPONTANEOUS after every freeze, local (Point.freeze) or by counter interrogation command (default False, IEC 60870-5-101 7.4.8 modes A and D). The time tag follows ``timestamped`` and is the time of the freeze. Raises ValueError for points other than server-sided counters.
+        """
+    @transmit_on_freeze.setter
+    def transmit_on_freeze(self, value: bool) -> None:
+        ...
+    @property
+    def timestamped(self) -> bool:
+        """
+        transmit with time tag (CP56Time2a) unless a transmission says otherwise. Periodic and background transmissions and interrogation responses never carry one. Raises ValueError if the information class has no such form, e.g. c104.StatusWithChangeDetection with time tag.
+        """
+    @timestamped.setter
+    def timestamped(self, value: bool) -> None:
+        ...
+    @property
+    def type(self) -> Type | None:
+        """
+        IEC60870 type identifier of the point's information class, in the form with time tag if ``timestamped`` is True, else without; None for a magic point without information
         """
     @property
     def value(self) -> None | bool | Double | Step | Int7 | Int16 | int | Byte32 | NormalizedFloat | float | EventState | StartEvents | OutputCircuits | PackedSingle:
@@ -2170,7 +3352,7 @@ class ProtectionCircuitInfo(Information):
     """
     This class represents all specific protection equipment output circuit point information
     """
-    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, circuits: OutputCircuits, relay_operating_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create output circuits information raised by protection equipment
 
@@ -2182,17 +3364,17 @@ class ProtectionCircuitInfo(Information):
             Time in milliseconds of relay operation
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
         -------
-        >>> output_circuits = c104.ProtectionCircuitInfo(events=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
         """
     @property
     def circuits(self) -> OutputCircuits:
         """
-        the started events
+        the output circuits
         """
     @property
     def quality(self) -> Quality:
@@ -2217,7 +3399,7 @@ class ProtectionEventInfo(Information):
     """
     This class represents all specific protection equipment single event point information
     """
-    def __init__(self, state: EventState, elapsed_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, state: EventState, elapsed_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create event information raised by protection equipment
 
@@ -2229,7 +3411,7 @@ class ProtectionEventInfo(Information):
             Time in milliseconds elapsed
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2264,7 +3446,7 @@ class ProtectionStartInfo(Information):
     """
     This class represents all specific protection equipment packed start events point information
     """
-    def __init__(self, events: StartEvents, relay_duration_ms: UInt16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, events: StartEvents, relay_duration_ms: UInt16 | int = UInt16(0), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create packed event start information raised by protection equipment
 
@@ -2276,7 +3458,7 @@ class ProtectionStartInfo(Information):
             Time in milliseconds of relay duration
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2316,7 +3498,7 @@ class ProtocolParameters:
     @property
     def confirm_interval(self) -> int:
         """
-        maximum interval to acknowledge received messages (seconds) (property name: t2), range 1..255
+        maximum interval to acknowledge received messages (seconds) (property name: t2), range 1..255, smaller than message_timeout, default 10
         """
     @confirm_interval.setter
     def confirm_interval(self, value: int) -> None:
@@ -2326,7 +3508,7 @@ class ProtocolParameters:
         Parameters
         ----------
         value: int
-            new timeout in seconds, range 1..255
+            new timeout in seconds, range 1..255, smaller than message_timeout (t1)
 
         Returns
         -------
@@ -2335,14 +3517,14 @@ class ProtocolParameters:
         Raises
         ------
         ValueError
-            value is out of range
+            value is out of range or not smaller than message_timeout
         RuntimeError
             the owning server is running or the owning connection is not closed
         """
     @property
     def connection_timeout(self) -> int:
         """
-        socket connection timeout (seconds) (property name: t0), range 1..255
+        socket connection timeout (seconds) (property name: t0), range 1..255, default 30
         """
     @connection_timeout.setter
     def connection_timeout(self, value: int) -> None:
@@ -2368,7 +3550,7 @@ class ProtocolParameters:
     @property
     def keep_alive_interval(self) -> int:
         """
-        maximum interval without communication, send test frame messages to prove liveness (seconds) (property name: t3), range 1..172800
+        maximum interval without communication, send test frame messages to prove liveness (seconds) (property name: t3), range 1..172800, default 20
         """
     @keep_alive_interval.setter
     def keep_alive_interval(self, value: int) -> None:
@@ -2394,7 +3576,7 @@ class ProtocolParameters:
     @property
     def message_timeout(self) -> int:
         """
-        timeout for sent messages to be acknowledged by counterparty (seconds) (property name: t1), range 1..255
+        timeout for sent messages to be acknowledged by counterparty (seconds) (property name: t1), range 1..255, larger than confirm_interval, default 15
         """
     @message_timeout.setter
     def message_timeout(self, value: int) -> None:
@@ -2404,7 +3586,7 @@ class ProtocolParameters:
         Parameters
         ----------
         value: int
-            new timeout in seconds, range 1..255
+            new timeout in seconds, range 1..255, larger than confirm_interval (t2)
 
         Returns
         -------
@@ -2413,14 +3595,14 @@ class ProtocolParameters:
         Raises
         ------
         ValueError
-            value is out of range
+            value is out of range or not larger than confirm_interval
         RuntimeError
             the owning server is running or the owning connection is not closed
         """
     @property
     def receive_window_size(self) -> int:
         """
-        threshold of unconfirmed incoming messages to send acknowledgments (property name: w), range 1..32767 and not larger than send_window_size
+        threshold of unconfirmed incoming messages to send acknowledgments (property name: w), range 1..32767 and not larger than send_window_size, default 8; IEC 60870-5-104 recommends at most two thirds of send_window_size
         """
     @receive_window_size.setter
     def receive_window_size(self, value: int) -> None:
@@ -2446,7 +3628,7 @@ class ProtocolParameters:
     @property
     def send_window_size(self) -> int:
         """
-        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size
+        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size, default 12
         """
     @send_window_size.setter
     def send_window_size(self, value: int) -> None:
@@ -2512,6 +3694,20 @@ class Qoi:
     @property
     def value(self) -> int:
         ...
+class Qrp:
+    """
+    This enum contains all valid IEC60870 qualifier for a reset process command.
+    """
+    GENERAL_RESET: typing.ClassVar[Qrp]
+    NOT_USED: typing.ClassVar[Qrp]
+    RESET_PENDING_INFO_WITH_TIME_TAG: typing.ClassVar[Qrp]
+    __members__: typing.ClassVar[dict[str, Qrp]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
 class Quality:
     """
     This enum contains all quality issue bits to interpret and manipulate measurement quality.
@@ -2570,7 +3766,7 @@ class ScaledCmd(Information):
     """
     This class represents all specific scaled set point command information
     """
-    def __init__(self, target: Int16, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: Int16 | int, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a scaled set point command
 
@@ -2580,7 +3776,7 @@ class ScaledCmd(Information):
             Target set-point value [-32768, 32767]
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2613,7 +3809,7 @@ class ScaledInfo(Information):
     """
     This class represents all specific scaled measurement point information
     """
-    def __init__(self, actual: Int16, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: Int16 | int, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create scaled measurement information
 
@@ -2623,7 +3819,7 @@ class ScaledInfo(Information):
             Actual measurement value [-32768, 32767]
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -2653,7 +3849,7 @@ class Server:
     """
     This class represents a local server and provides access to meta-information and containing stations
     """
-    def __init__(self, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: TransportSecurity | None = None) -> None:
+    def __init__(self, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: TransportSecurity | None = None, mode: ServerMode = ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None:
         """
         create a c104 communication server
 
@@ -2671,10 +3867,47 @@ class Server:
             maximum number of clients allowed to connect
         transport_security: c104.TransportSecurity, optional
             TLS configuration object
+        mode: c104.ServerMode
+            redundancy mode (IEC 60870-5-104 clause 10), fixed for the lifetime of the server:
+            CONNECTION_IS_REDUNDANCY_GROUP (default) gives every connection its own event buffer, events raised while no
+            connection is started are not sent and unconfirmed events are lost with the connection;
+            SINGLE_REDUNDANCY_GROUP shares one process image and one event buffer between all connections, only the
+            connection that received STARTDT last carries user data;
+            MULTIPLE_REDUNDANCY_GROUPS does the same per redundancy group, see add_redundancy_group
 
         Example
         -------
         >>> my_server = c104.Server(ip="0.0.0.0", port=2404, tick_rate_ms=100, select_timeout_ms=10000, max_connections=0)
+        """
+    def add_redundancy_group(self, name: str, allowed_clients: list[str]) -> None:
+        """
+        add a redundancy group (IEC 60870-5-104 clause 10), only in mode MULTIPLE_REDUNDANCY_GROUPS and only while the server is stopped
+
+        The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused.
+
+        Parameters
+        ----------
+        name: str
+            name of the group, 1..64 characters, unique
+        allowed_clients: list[str]
+            IPv4 addresses of the clients of this group, empty: every other client
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            wrong mode, invalid or duplicate name, invalid address, an address in two groups or a second group without addresses
+        RuntimeError
+            the server is running
+
+        Example
+        -------
+        >>> my_server = c104.Server(mode=c104.ServerMode.MULTIPLE_REDUNDANCY_GROUPS)
+        >>> my_server.add_redundancy_group(name="scada-a", allowed_clients=["192.168.1.10", "192.168.1.11"])
+        >>> my_server.add_redundancy_group(name="scada-b", allowed_clients=["192.168.2.10"])
         """
     def add_station(self, common_address: int) -> Station | None:
         """
@@ -2688,7 +3921,12 @@ class Server:
         Returns
         -------
         c104.Station, optional
-            station object, if station was added, else None
+            station object, if station was added, else None (a station with this common address exists)
+
+        Raises
+        ------
+        ValueError
+            common address 0 (not used) or 65535 (global address)
 
         Example
         -------
@@ -2712,13 +3950,13 @@ class Server:
         -------
         >>> station_2 = my_server.get_connection(common_address=14)
         """
-    def on_clock_sync(self, callable: collections.abc.Callable[[Server, str, datetime.datetime], ResponseState]) -> None:
+    def on_clock_sync(self, callable: collections.abc.Callable[[Server, str, DateTime], ResponseState]) -> None:
         """
         set python callback that will be executed on incoming clock sync command
 
         Parameters
         ----------
-        callable: collections.abc.Callable[[c104.Server, str, datetime.datetime], c104.ResponseState]
+        callable: collections.abc.Callable[[c104.Server, str, c104.DateTime], c104.ResponseState]
             callback function reference
 
         Returns
@@ -2737,9 +3975,9 @@ class Server:
         server: c104.Server
             server instance
         ip: str
-            client connection request ip
-        date_time: datetime.datetime
-            clients current clock time
+            ip address of the client, without port
+        date_time: c104.DateTime
+            clients current clock time (time tag of the clock synchronization command, read-only)
 
         Callable Returns
         ----------------
@@ -2749,27 +3987,34 @@ class Server:
         If the callable raises an exception or returns an invalid value, the clock sync command is answered with a negative confirmation and the callable stays registered.
         The exception is passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        Without a registered callable every clock synchronization command is answered with a negative confirmation, because
+        nothing synchronizes the clock. The confirmation carries the server's clock reading taken before the callable ran, in
+        the timezone of the addressed station (one confirmation per station for the global common address). Returning
+        c104.ResponseState.NONE sends no confirmation. A command with an information object address other than 0 is rejected
+        (negative confirmation and COT 47). date_time is decoded in the timezone of the addressed station, UTC for the global
+        common address.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
-        >>> import datetime
-        >>>
-        >>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: datetime.datetime) -> c104.ResponseState:
-        >>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time, ip, server.ip, server.port))
+        >>> def sv_on_clock_sync(server: c104.Server, ip: str, date_time: c104.DateTime) -> c104.ResponseState:
+        >>>     print("->@| Time {0} from {1} | SERVER {2}:{3}".format(date_time.value, ip, server.ip, server.port))
         >>>     return c104.ResponseState.SUCCESS
         >>>
         >>> my_server.on_clock_sync(callable=sv_on_clock_sync)
         """
-    def on_connect(self, callable: collections.abc.Callable[[Server, ip], bool]) -> None:
+    def on_connect(self, callable: collections.abc.Callable[[Server, str], bool]) -> None:
         """
         set python callback that will be executed on incoming connection requests
 
         Parameters
         ----------
-        callable: collections.abc.Callable[[c104.Server, ip], bool]
+        callable: collections.abc.Callable[[c104.Server, str], bool]
             callback function reference
 
         Returns
@@ -2788,7 +4033,7 @@ class Server:
         server: c104.Server
             server instance
         ip: str
-            client connection request ip
+            ip address of the client, without port
 
         Callable Returns
         ----------------
@@ -2798,9 +4043,11 @@ class Server:
         If the callable raises an exception or returns a non-bool value, the connection request is rejected and the callable stays registered.
         The exception is passed to **sys.unraisablehook** with the callable as object.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Example
         -------
@@ -2841,9 +4088,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2855,6 +4104,543 @@ class Server:
         >>>     print("-->| {1} [{0}] | SERVER {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), server.ip, server.port))
         >>>
         >>> my_server.on_receive_raw(callable=sv_on_receive_raw)
+        """
+    def on_file_directory(self, callable: collections.abc.Callable[[Server, Station, int], list[FileInfo]]) -> None:
+        """
+        set python callback that answers a call of the file directory (F_SC_NA_1 with cause REQUEST, IEC 60870-5-101 7.4.11)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int], list[c104.FileInfo]]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the call
+
+        Callable Returns
+        ----------------
+        list[c104.FileInfo]
+            the directory; the module sets LFD on the last entry and FA on files in transfer
+
+        Without a registered callable, if it raises or returns another type, the call is answered negatively.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_directory(server: c104.Server, station: c104.Station, io_address: int) -> list[c104.FileInfo]:
+        >>>     return [c104.FileInfo(io_address=100, name_of_file=1, length=1234)]
+        >>>
+        >>> my_server.on_file_directory(callable=sv_on_file_directory)
+        """
+    def on_file_request(self, callable: collections.abc.Callable[[Server, Station, int, int], list[bytes] | None]) -> None:
+        """
+        set python callback that hands over a file a client selects (F_SC_NA_1 SCQ 1, monitor direction, IEC 60870-5-101 7.4.11.2.6)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], list[bytes] | None]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file (1..65535)
+
+        Callable Returns
+        ----------------
+        list[bytes] | None
+            the file as sections (each 1..16777215 octets, at most max_file_sections, together at most max_file_size), or None to refuse
+
+        Without a registered callable, if it raises, returns None, an empty section or more than the limits allow, the selection is answered with a negative file ready (F_FR_NA_1). The module splits the sections into segments, computes the checksums and serves section and file requests until the client acknowledges the file.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_request(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int) -> list[bytes] | None:
+        >>>     return [b"first section", b"second section"]
+        >>>
+        >>> my_server.on_file_request(callable=sv_on_file_request)
+        """
+    def on_file_announced(self, callable: collections.abc.Callable[[Server, Station, int, int, int], bool]) -> None:
+        """
+        set python callback that decides on a file a client announces (F_FR_NA_1, control direction, IEC 60870-5-104 7.11)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, int], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file
+        length: int
+            announced length of the file in octets
+
+        Callable Returns
+        ----------------
+        bool
+            True to receive the file
+
+        Without a registered callable every upload is refused (negative F_FR_NA_1), as is a file longer than max_file_size, without calling the callable. Received sections are bounded by the announced length, max_file_size and max_file_sections while they arrive.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_announced(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, length: int) -> bool:
+        >>>     return length < 100000
+        >>>
+        >>> my_server.on_file_announced(callable=sv_on_file_announced)
+        """
+    def on_file_received(self, callable: collections.abc.Callable[[Server, Station, int, int, list[bytes]], ResponseState]) -> None:
+        """
+        set python callback that receives an uploaded file after all sections arrived and every checksum matched
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, list[bytes]], c104.ResponseState]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file
+        sections: list[bytes]
+            the received sections
+
+        Callable Returns
+        ----------------
+        c104.ResponseState
+            SUCCESS acknowledges the file positively, anything else negatively
+
+        Without a registered callable or if it raises, the file is acknowledged negatively.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_received(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, sections: list[bytes]) -> c104.ResponseState:
+        >>>     print(b"".join(sections))
+        >>>     return c104.ResponseState.SUCCESS
+        >>>
+        >>> my_server.on_file_received(callable=sv_on_file_received)
+        """
+    def on_file_delete(self, callable: collections.abc.Callable[[Server, Station, int, int], bool]) -> None:
+        """
+        set python callback that decides on deleting a file (F_SC_NA_1 SCQ 4); the answer is a positive or negative file ready (F_FR_NA_1)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int, int], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file
+
+        Callable Returns
+        ----------------
+        bool
+            True if the file was deleted
+
+        Without a registered callable or if it raises, the deletion is refused.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_delete(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int) -> bool:
+        >>>     return False
+        >>>
+        >>> my_server.on_file_delete(callable=sv_on_file_delete)
+        """
+    def on_file_query(self, callable: collections.abc.Callable[[Server, Station, int, int, DateTime | None, DateTime | None], bool]) -> None:
+        """
+        set python callback for a QueryLog (F_SC_NB_1, IEC 60870-5-104 8.9): the client requests the part of an archive file between start and stop
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station, int, int, c104.DateTime | None, c104.DateTime | None], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station
+            addressed station
+        io_address: int
+            information object address of the file
+        name_of_file: int
+            name of file
+        start: c104.DateTime | None
+            start of the range, None for the beginning
+        stop: c104.DateTime | None
+            stop of the range, None for the end
+
+        Callable Returns
+        ----------------
+        bool
+            True to accept the range (positive file ready without length); the client then selects the file as usual and on_file_request delivers the content of the range
+
+        Without a registered callable a QueryLog is answered with cause UNKNOWN_TYPE_ID (44); a False answer is a negative file ready. The application remembers the range for the following on_file_request.
+        File transfer must be enabled with **Server.file_transfer_enabled**.
+
+        The callable runs on the server's internal run thread, never on a communication thread. **Server.stop()** raises a
+        **RuntimeError** when called from within the callable; call it from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_file_query(server: c104.Server, station: c104.Station, io_address: int, name_of_file: int, start: c104.DateTime | None, stop: c104.DateTime | None) -> bool:
+        >>>     return True
+        >>>
+        >>> my_server.on_file_query(callable=sv_on_file_query)
+        """
+    def on_parameter_activation(self, callable: collections.abc.Callable[[Server, Point, bool], ResponseState]) -> None:
+        """
+        set python callback that decides on parameter activations (P_AC_NA_1): a client activates or deactivates the periodic transmission (report_ms) of a state, measured value or counter point (IEC 60870-5-101 7.4.9, QPA 3)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Point, bool], c104.ResponseState]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        point: c104.Point
+            addressed point
+        enabled: bool
+            True for an activation, False for a deactivation
+
+        Callable Returns
+        ----------------
+        c104.ResponseState
+            SUCCESS switches the periodic transmission of the point for all clients (Point.periodic_transmission) and confirms positively, FAILURE confirms negatively, NONE sends no confirmation
+
+        If the callable raises an exception or returns an invalid value, the activation is answered with a negative confirmation and the callable stays registered.
+        The exception is passed to **sys.unraisablehook** with the callable as object.
+
+        Without a registered callable every parameter activation is answered with a negative confirmation, as are the
+        qualifiers other than 3 and points other than states, measured values and counters; the callable is not called for them.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_parameter_activation(server: c104.Server, point: c104.Point, enabled: bool) -> c104.ResponseState:
+        >>>     print("->@| Periodic transmission of IOA {0}: {1}".format(point.io_address, enabled))
+        >>>     return c104.ResponseState.SUCCESS
+        >>>
+        >>> my_server.on_parameter_activation(callable=sv_on_parameter_activation)
+        """
+    def on_reset_process(self, callable: collections.abc.Callable[[Server, Station | None, Qrp], ResponseState]) -> None:
+        """
+        set python callback that will be executed on incoming reset process commands (C_RP_NA_1)
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Station | None, c104.Qrp], c104.ResponseState]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        station: c104.Station | None
+            addressed station, None for the global common address (all stations)
+        qualifier: c104.Qrp
+            GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG
+
+        Callable Returns
+        ----------------
+        c104.ResponseState
+            success or failure of the reset process command
+
+        If the callable raises an exception or returns an invalid value, the command is answered with a negative confirmation and the callable stays registered.
+        The exception is passed to **sys.unraisablehook** with the callable as object.
+
+        Without a registered callable every reset process command is answered with a negative confirmation, as are the
+        qualifiers NOT_USED and 3..255. The confirmation goes to the requesting client only (one per station for the global
+        common address). Returning c104.ResponseState.NONE sends no confirmation. A command with an information object address
+        other than 0 is rejected (negative confirmation and COT 47).
+
+        Resetting the application state is the job of the callable. After a positive confirmation of GENERAL_RESET the server
+        closes the requesting connection and sends an end of initialization (c104.Coi.REMOTE_RESET) for the reset station(s)
+        on the next started connection (IEC 60870-5-104 7.1). RESET_PENDING_INFO_WITH_TIME_TAG has no effect besides the
+        callable: messages already queued for transmission are not dropped.
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+        Example
+        -------
+        >>> def sv_on_reset_process(server: c104.Server, station: c104.Station | None, qualifier: c104.Qrp) -> c104.ResponseState:
+        >>>     print("->@| Reset process {0} for {1}".format(qualifier, station))
+        >>>     return c104.ResponseState.SUCCESS
+        >>>
+        >>> my_server.on_reset_process(callable=sv_on_reset_process)
+        """
+    def on_receive_asdu(self, callable: collections.abc.Callable[[Server, Peer, bytes], bool]) -> None:
+        """
+        set python callback that sees every received ASDU before the server handles it
+
+        The callable gets the octets of the ASDU, from the type identification to the last information object, and the
+        connection they arrived on. If it returns True it claims the ASDU: the server does nothing with it, sends no
+        confirmation and no negative reply, calls no point callback and no **on_unexpected_message**. The answer, if any, is the
+        caller's business (**Server.send_asdu**). If it returns False, raises or returns anything else, the server handles the
+        ASDU as without callback.
+
+        This covers every type identification, also those without information class (interrogation, clock synchronization,
+        test command, file transfer, the private range). Two answers are given before the callable is asked: a test command
+        C_TS_TA_1 to an unknown common address or with another cause than activation is answered negative. Frames without
+        ASDU (S and U format) are not shown, see **on_receive_raw**. The sequence numbers are counted and acknowledged as
+        for every I frame.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.Peer, bytes], bool]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        peer: c104.Peer
+            connection the ASDU arrived on
+        asdu: bytes
+            octets of the ASDU
+
+        Callable Returns
+        ----------------
+        bool
+            True claims the ASDU, False leaves it to the server
+
+        The callable runs on the communication thread of the connection and blocks it until it returns: no further message
+        of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
+        thread and raise a **RuntimeError** when called from within the callable.
+
+        Example
+        -------
+        >>> def sv_on_receive_asdu(server: c104.Server, peer: c104.Peer, asdu: bytes) -> bool:
+        >>>     if asdu[0] == c104.Type.C_IC_NA_1.value:
+        >>>         # answer the interrogation with an ASDU of our own
+        >>>         server.send_asdu(asdu=my_reply, peer=peer)
+        >>>         return True
+        >>>     return False
+        >>>
+        >>> my_server.on_receive_asdu(callable=sv_on_receive_asdu)
+        """
+    def send_asdu(self, asdu: bytes, peer: Peer | None = None) -> bool:
+        """
+        send the octets of an ASDU as they are
+
+        Only the length is checked. Type identification, number of objects, cause of transmission, addresses and the
+        information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
+        gateways. The server wraps the ASDU into an I frame and counts the sequence numbers.
+
+        Parameters
+        ----------
+        asdu: bytes
+            octets of the ASDU, from the type identification on
+        peer: c104.Peer, optional
+            send to this connection only (high priority queue). Without peer the ASDU is queued for every master like a spontaneous message (low priority queue)
+
+        Returns
+        -------
+        bool
+            True if the ASDU was queued; False if the server is not running, the peer is closed or not started, no master is connected or the queue is full
+
+        Raises
+        ------
+        ValueError
+            the length is below the ASDU header (6 octets with the standard address sizes) or above 249 octets
+
+        Example
+        -------
+        >>> # single point information ON at IOA 11, common address 47, spontaneous
+        >>> my_server.send_asdu(asdu=bytes.fromhex("01 01 03 00 2f 00 0b 00 00 01"))
+        """
+    def send_raw(self, frame: bytes, peer: Peer) -> bool:
+        """
+        write octets to the socket of one connection as they are
+
+        Nothing is checked and nothing is counted: start octet, length, control field and ASDU are the caller's business, and
+        the octets may hold a part of an APDU or several of them. They pass through TLS if the connection uses it and are
+        shown by **on_send_raw**. This is a tool for conformance and security tests.
+
+        Warning
+        -------
+        The server does not count the frame. An I format frame leaves both sides with different sequence numbers, the
+        client then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the server
+        never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
+
+        Parameters
+        ----------
+        frame: bytes
+            octets to write, 1 to 65535
+        peer: c104.Peer
+            the connection to write to
+
+        Returns
+        -------
+        bool
+            True if all octets were written; False if the server is not running or the peer is closed
+
+        Raises
+        ------
+        ValueError
+            the frame is empty or longer than 65535 octets
+
+        Example
+        -------
+        >>> # test frame activation (U format, TESTFR act)
+        >>> my_server.send_raw(frame=bytes.fromhex("68 04 43 00 00 00"), peer=my_server.peers[0])
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Server, bytes], None]) -> None:
         """
@@ -2887,9 +4673,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2901,6 +4689,55 @@ class Server:
         >>>     print("<--| {1} [{0}] | SERVER {2}:{3}".format(data.hex(), c104.explain_bytes(apdu=data), server.ip, server.port))
         >>>
         >>> my_server.on_send_raw(callable=sv_on_send_raw)
+        """
+    def on_late_command(self, callable: collections.abc.Callable[[Server, IncomingMessage, datetime.timedelta], None]) -> None:
+        """
+        set python callback that will be executed when a time-tagged command (C_SC_TA_1 .. C_BO_TA_1) is dropped because its time tag lies outside **Server.max_command_delay** (IEC 60870-5-104 clause 8)
+
+        The command is never executed and no protocol answer is sent; this callback is the only trace of it.
+
+        Parameters
+        ----------
+        callable: collections.abc.Callable[[c104.Server, c104.IncomingMessage, datetime.timedelta], None]
+            callback function reference
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            callable signature does not match exactly
+
+        **Callable signature**
+
+        Callable Parameters
+        -------------------
+        server: c104.Server
+            server instance
+        message: c104.IncomingMessage
+            the dropped command
+        delay: datetime.timedelta
+            server clock minus the time tag of the command; negative if the time tag lies in the future
+
+        Callable Returns
+        ----------------
+        None
+
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+
+        Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
+        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message and on_late_command combined), further
+        notifications are dropped and a warning is printed to stderr at most every 10 seconds.
+
+        Example
+        -------
+        >>> def sv_on_late_command(server: c104.Server, message: c104.IncomingMessage, delay: datetime.timedelta) -> None:
+        >>>     print("->!| late command {0} at IOA {1}, delay {2}".format(message.type, message.io_address, delay))
+        >>>
+        >>> my_server.on_late_command(callable=sv_on_late_command)
         """
     def on_unexpected_message(self, callable: collections.abc.Callable[[Server, IncomingMessage, Umc], None]) -> None:
         """
@@ -2935,9 +4772,11 @@ class Server:
         ----------------
         None
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
         of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
@@ -2985,6 +4824,11 @@ class Server:
         """
         stop local server socket
 
+        Raises
+        ------
+        RuntimeError
+            if called from a callback of this server, stop() would wait for the thread the callback is running on
+
         Example
         -------
         >>> my_server.stop()
@@ -3013,6 +4857,11 @@ class Server:
         get number of active (open and not muted) connections to clients
         """
     @property
+    def peers(self) -> tuple[Peer, ...]:
+        """
+        the open connections of clients (read-only)
+        """
+    @property
     def has_active_connections(self) -> bool:
         """
         test if the server has active (open and not muted) connections to clients
@@ -3036,6 +4885,21 @@ class Server:
     def is_running(self) -> bool:
         """
         test if the server is running
+        """
+    @property
+    def mode(self) -> ServerMode:
+        """
+        redundancy mode (IEC 60870-5-104 clause 10), fixed at construction (read-only)
+        """
+    @property
+    def queued_message_count(self) -> int:
+        """
+        number of ASDUs waiting in the event buffers of the redundancy groups, summed over all groups; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP and before the first start (read-only)
+        """
+    @property
+    def redundancy_groups(self) -> list[str]:
+        """
+        names of the redundancy groups added by add_redundancy_group (read-only)
         """
     @property
     def max_connections(self) -> int:
@@ -3078,20 +4942,150 @@ class Server:
         read and update protocol parameters (writes are only allowed while the server is stopped)
         """
     @property
-    def stations(self) -> list[Station]:
+    def stations(self) -> tuple[Station, ...]:
         """
-        list of all local Station objects
+        all local Station objects
         """
     @property
     def tick_rate_ms(self) -> int:
         """
         the servers tick rate in milliseconds
         """
+    @property
+    def select_timeout_ms(self) -> int:
+        """
+        how long the selection of a select-and-execute command stays valid, in milliseconds, fixed at construction (read-only)
+        """
+    def get_redundancy_group_clients(self, name: str) -> list[str]:
+        """
+        the client addresses a redundancy group was added with
+
+        Parameters
+        ----------
+        name: str
+            name of the redundancy group, as in ``redundancy_groups``
+
+        Returns
+        -------
+        list[str]
+            the allowed client addresses, empty for the group that takes every other client
+
+        Raises
+        ------
+        ValueError
+            no redundancy group has this name
+
+        Example
+        -------
+        >>> my_server.get_redundancy_group_clients(name="control-centre")
+        """
+    @property
+    def counter_freeze_enabled(self) -> bool:
+        """
+        accept counter interrogation commands that freeze or reset counters (FRZ 1..3), default False. **Any connected master can then freeze and reset the counters of this server.** Reading counters (FRZ 0) is always accepted.
+        """
+    @counter_freeze_enabled.setter
+    def counter_freeze_enabled(self, value: bool) -> None:
+        ...
+    @property
+    def send_activation_termination(self) -> bool:
+        """
+        send the activation termination (ACT_TERM) after the positive ACT_CON of executed direct commands too, default True (IEC 60870-5-101 7.4.7). False restores the behaviour before c104 3.0: ACT_TERM for select-and-execute commands only. ACT_TERM is built from the EXECUTE command and follows the ACT_CON and the return information; it is never sent after a negative ACT_CON, a SELECT or a select timeout, and not when on_receive returned c104.ResponseState.NONE.
+        """
+    @send_activation_termination.setter
+    def send_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def setpoint_activation_termination(self) -> bool:
+        """
+        set-point commands get an activation termination, default True (optional in IEC 60870-5-101 7.4.7)
+        """
+    @setpoint_activation_termination.setter
+    def setpoint_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def bitstring_activation_termination(self) -> bool:
+        """
+        bitstring commands (C_BO) get an activation termination, default False
+        """
+    @bitstring_activation_termination.setter
+    def bitstring_activation_termination(self, value: bool) -> None:
+        ...
+    @property
+    def max_command_delay(self) -> datetime.timedelta | None:
+        """
+        maximum allowed delay of time-tagged commands (C_SC_TA_1 .. C_BO_TA_1), default None = no check as before c104 3.0. A command whose time tag is older than the server clock minus this value, lies further in the future than this value, or is flagged invalid (IV) is dropped without any answer (IEC 60870-5-104 clause 8): no confirmation, no selection is created or consumed, on_receive is not called, only on_late_command is notified. Clock synchronization commands are not checked. Must be positive.
+        """
+    @max_command_delay.setter
+    def max_command_delay(self, value: datetime.timedelta | None) -> None:
+        ...
+    @property
+    def require_command_time_tag(self) -> bool:
+        """
+        refuse commands without time tag (C_SC_NA_1 .. C_BO_NA_1) with a negative mirror, cause UNKNOWN_TYPE_ID (44), default False. IEC 60870-5-104 9.5: towards a station either the commands without or with time tag are used, not both.
+        """
+    @require_command_time_tag.setter
+    def require_command_time_tag(self, value: bool) -> None:
+        ...
+    @property
+    def file_transfer_enabled(self) -> bool:
+        """
+        handle file transfer requests (types 120..127, IEC 60870-5-101 7.4.11), default False: they are answered with cause UNKNOWN_TYPE_ID (44) as before c104 3.0. One transfer at a time per connection, in either direction; frames of a transfer are accepted only from the connection that owns it.
+        """
+    @file_transfer_enabled.setter
+    def file_transfer_enabled(self, value: bool) -> None:
+        ...
+    @property
+    def max_file_size(self) -> int:
+        """
+        largest file in octets that is sent or received, default 1048576 (1 MiB), 1..16777215. Received data is bounded while it arrives.
+        """
+    @max_file_size.setter
+    def max_file_size(self, value: int) -> None:
+        ...
+    @property
+    def max_file_sections(self) -> int:
+        """
+        largest number of sections of a file, default 255, 1..255
+        """
+    @max_file_sections.setter
+    def max_file_sections(self, value: int) -> None:
+        ...
+    @property
+    def file_transfer_timeout_ms(self) -> int:
+        """
+        supervision time of a file transfer step in milliseconds, default 3000; when it elapses the server aborts the transfer (as sender with LSQ 2, as receiver with SCQ 3, IEC 60870-5-101 7.4.11.2.7)
+        """
+    @file_transfer_timeout_ms.setter
+    def file_transfer_timeout_ms(self, value: int) -> None:
+        ...
+    @property
+    def auto_end_of_initialization(self) -> bool:
+        """
+        every station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3). Stations announcing a remote reset send REMOTE_RESET instead. False restores the behaviour before c104 3.0: only Station.signal_initialized() sends it.
+        """
+    @auto_end_of_initialization.setter
+    def auto_end_of_initialization(self, value: bool) -> None:
+        ...
+class ServerMode:
+    """
+    This enum contains the redundancy modes of a server (IEC 60870-5-104 clause 10): every connection is its own redundancy group with its own event buffer (default), all connections form one redundancy group, or the connections form redundancy groups by client IP address.
+    """
+    CONNECTION_IS_REDUNDANCY_GROUP: typing.ClassVar[ServerMode]
+    MULTIPLE_REDUNDANCY_GROUPS: typing.ClassVar[ServerMode]
+    SINGLE_REDUNDANCY_GROUP: typing.ClassVar[ServerMode]
+    __members__: typing.ClassVar[dict[str, ServerMode]]
+    @property
+    def name(self) -> str:
+        ...
+    @property
+    def value(self) -> int:
+        ...
 class ShortCmd(Information):
     """
     This class represents all specific short set point command information
     """
-    def __init__(self, target: float, qualifier: UInt7 = UInt7(0), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, target: float, qualifier: UInt7 | int = UInt7(0), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a short set point command
 
@@ -3101,7 +5095,7 @@ class ShortCmd(Information):
             Target set-point value in 32-bit precision
         qualifier: c104.UInt7
             Qualifier of set-point command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3138,7 +5132,7 @@ class ShortInfo(Information):
     """
     This class represents all specific short measurement point information
     """
-    def __init__(self, actual: float, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, actual: float, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create short measurement information
 
@@ -3148,7 +5142,7 @@ class ShortInfo(Information):
             Actual measurement value in 32-bit precision
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3182,7 +5176,7 @@ class SingleCmd(Information):
     """
     This class represents all specific single command information
     """
-    def __init__(self, on: bool, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, on: bool, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a single command
 
@@ -3190,9 +5184,9 @@ class SingleCmd(Information):
         ----------
         on: bool
             Single command value
-        qualifier: c104.Qoc
-            Qualifier of command
-        recorded_at: datetime.datetime, optional
+        qualifier: c104.Qoc | int
+            Qualifier of command, 0..31 (4..31 are reserved)
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3205,9 +5199,9 @@ class SingleCmd(Information):
         the value
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:
@@ -3225,7 +5219,7 @@ class SingleInfo(Information):
     """
     This class represents all specific single point information
     """
-    def __init__(self, on: bool, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, on: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create single information
 
@@ -3235,7 +5229,7 @@ class SingleInfo(Information):
             Single status value
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3289,16 +5283,56 @@ class Station:
     """
     This class represents local or remote stations and provides access to meta information and containing points
     """
-    def add_point(self, io_address: int, type: Type, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: CommandMode = CommandMode.DIRECT) -> Point | None:
+    def add_magic_point(self, io_address: int) -> Point | None:
         """
-        add a point to this station and return the point object
+        add a magic point to this station and return the point object
+
+        A magic point has a fixed information object address, but no fixed information class: ``point.info``
+        accepts every class that can define a point, and ``point.type`` follows it. Before the first assignment
+        ``point.info`` and ``point.type`` are None. A magic point takes no part in interrogation, counter
+        interrogation, periodic transmission, background scan and batches; ``report_ms``, ``groups``,
+        ``related_io_address``, ``command_mode`` SELECT_AND_EXECUTE and the transmission options are refused.
+        It is a tool for conformance and security tests, not for regular operation.
 
         Parameters
         ----------
         io_address: int
             point information object address (value between 0 and 16777215)
-        type: c104.Type
-            point information type
+
+        Returns
+        -------
+        c104.Point, optional
+            point object, if point was added, otherwise None
+
+        Raises
+        ------
+        ValueError
+            io_address is invalid
+        RuntimeError
+            the station's server or client no longer exists
+
+        Example
+        -------
+        >>> magic = sv_station_1.add_magic_point(io_address=99)
+        >>> magic.info = c104.SingleInfo(True)
+        >>> magic.type
+        <Type.M_SP_NA_1: 1>
+        >>> magic.info = c104.ShortInfo(1.5, recorded_at=c104.DateTime.now())
+        >>> magic.type
+        <Type.M_ME_TF_1: 36>
+        """
+    def add_point(self, io_address: int, info: Information | None = None, report_ms: int = 0, related_io_address: int | None = None, related_io_autoreturn: bool = False, command_mode: CommandMode = CommandMode.DIRECT, type: Type | None = None, timestamped: bool | None = None) -> Point | None:
+        """
+        add a point to this station and return the point object
+
+        The class of ``info`` defines the point; the point stores a copy of it. Exactly one of ``info`` and ``type`` must be given. A ``c104.Type`` passed as second positional argument (v2 call style) is taken as ``type``.
+
+        Parameters
+        ----------
+        io_address: int
+            point information object address (value between 0 and 16777215)
+        info: c104.Information, optional
+            initial information of the point, its class defines the point type
         report_ms: int
             automatic reporting interval in milliseconds (monitoring points server-sided only), 0 = disabled
         related_io_address: int, optional
@@ -3307,16 +5341,22 @@ class Station:
             automatic reporting interval in milliseconds (for control points server-sided only)
         command_mode: c104.CommandMode
             command transmission mode (direct or select-and-execute)
+        type: c104.Type, optional
+            **deprecated**, emits a DeprecationWarning: equals ``info=c104.Information.from_type(type)`` with ``timestamped`` True for types with time tag
+        timestamped: bool, optional
+            transmit with time tag by default, see ``c104.Point.timestamped``. None: True if ``info.recorded_at`` is set or the class exists with time tag only, for ``type`` True if the type carries a time tag
 
         Returns
         -------
-        c104.Station, optional
-            station object, if station was added, else None
+        c104.Point, optional
+            point object, if point was added, else None
 
         Raises
         ------
+        TypeError
+            neither or both of info and type are given
         ValueError
-            io_address or type is invalid
+            io_address, info or type is invalid, or the information class has no form as requested by timestamped
         ValueError
             report_ms, related_io_address or related_auto_return is set, but type is not a monitoring type
         ValueError
@@ -3328,9 +5368,35 @@ class Station:
 
         Example
         -------
-        >>> point_1 = sv_station_1.add_point(common_address=15, type=c104.Type.M_ME_NC_1)
-        >>> point_2 = sv_station_1.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
-        >>> point_3 = sv_station_1.add_point(io_address=12, type=c104.Type.C_SE_NC_1, report_ms=0, related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+        >>> point_1 = sv_station_1.add_point(io_address=10, info=c104.ShortInfo(0.0))
+        >>> point_2 = sv_station_1.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
+        >>> point_3 = sv_station_1.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=point_2.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+        >>> point_4 = sv_station_1.add_point(io_address=13, info=c104.SingleInfo(False), timestamped=True)
+        """
+    def get_group(self, group: int, counter: bool = False) -> tuple[Point, ...]:
+        """
+        points of an interrogation group or a counter interrogation group
+
+        Parameters
+        ----------
+        group: int
+            interrogation group 1..16, or counter interrogation group 1..4 if counter is True
+        counter: bool
+            select a counter interrogation group
+
+        Returns
+        -------
+        tuple[c104.Point, ...]
+            members ascending by information object address
+
+        Raises
+        ------
+        ValueError
+            group is out of range
+
+        Example
+        -------
+        >>> members = sv_station_1.get_group(group=3)
         """
     def get_point(self, io_address: int) -> Point | None:
         """
@@ -3368,6 +5434,30 @@ class Station:
         -------
         >>> sv_station_1.remove_point(io_address=34566)
         """
+    def transmit_file_directory(self, entries: list[FileInfo]) -> None:
+        """
+        send the file directory of this server-sided station spontaneously (F_DR_TA_1, cause SPONTANEOUS) to all clients, for example after a file was created or deleted (IEC 60870-5-101 7.4.11.1.2)
+
+        Runs of consecutive information object addresses share an ASDU (sequence flag, 101 7.3.6.7); the module sets LFD on the last entry and FA on files in transfer.
+
+        Parameters
+        ----------
+        entries: list[c104.FileInfo]
+            files and subdirectories
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            the station is client-sided or its server no longer exists
+
+        Example
+        -------
+        >>> sv_station.transmit_file_directory(entries=[c104.FileInfo(io_address=100, name_of_file=1, length=1234)])
+        """
     def signal_initialized(self, cause: Coi) -> None:
         """
         signal end of initialization for this station to connected clients
@@ -3386,6 +5476,27 @@ class Station:
         >>> my_station.signal_initialized(cause=c104.Coi.REMOTE_RESET)
         """
     @property
+    def auto_time_substituted(self) -> bool:
+        """
+        time tags the module takes from processed_at because a point has no recorded_at are flagged substituted (default: False)
+        """
+    @auto_time_substituted.setter
+    def auto_time_substituted(self, value: bool) -> None:
+        ...
+    @property
+    def clock_sync_timeout(self) -> datetime.timedelta | None:
+        """
+        clock synchronization supervision of a server station (IEC 60870-5-104 7.6, default: None = not supervised). While no clock synchronization was accepted since the server started, or the last one is older than this interval, every outgoing time tag of the station is flagged invalid. Raises ValueError if not positive or set on a client station.
+        """
+    @clock_sync_timeout.setter
+    def clock_sync_timeout(self, value: datetime.timedelta | None) -> None:
+        ...
+    @property
+    def clock_synchronized(self) -> bool:
+        """
+        a clock synchronization was accepted (on_clock_sync returned SUCCESS) since the server started and, if clock_sync_timeout is set, not longer ago than clock_sync_timeout
+        """
+    @property
     def common_address(self) -> int:
         """
         common address of this station (1-65534)
@@ -3395,6 +5506,14 @@ class Station:
         """
         parent Connection of non-local station
         """
+    @property
+    def daylight_saving_time(self) -> bool:
+        """
+        the station's wall clock currently includes summer time (+1 h); set and reset it at the transitions (default: False)
+        """
+    @daylight_saving_time.setter
+    def daylight_saving_time(self, value: bool) -> None:
+        ...
     @property
     def has_points(self) -> bool:
         """
@@ -3406,20 +5525,52 @@ class Station:
         test if the station is local (has sever) or remote (has connection) one
         """
     @property
-    def points(self) -> list[Point]:
+    def points(self) -> tuple[Point, ...]:
         """
-        list of all Point objects
+        all Point objects
         """
     @property
     def server(self) -> Server | None:
         """
         parent Server of local station
         """
+    @property
+    def background_scan_ms(self) -> int:
+        """
+        interval in milliseconds of the background scan of this server-sided station, 0 = off (default). Every state and measured value point without a report_ms of its own and with interrogation_enabled is sent with cause BACKGROUND_SCAN, without time tag, with low priority (IEC 60870-5-101 7.4.13). Raises ValueError for client-sided stations.
+        """
+    @background_scan_ms.setter
+    def background_scan_ms(self, value: int) -> None:
+        ...
+    @property
+    def time_day_of_week(self) -> bool:
+        """
+        fill the day-of-week field of outgoing time tags, else it is 0 (not used) (default: False, IEC 60870-5-104 9.6)
+        """
+    @time_day_of_week.setter
+    def time_day_of_week(self, value: bool) -> None:
+        ...
+    @property
+    def time_summer_bit(self) -> bool:
+        """
+        send the SU bit of outgoing time tags; when False the SU bit is 0, summer time is only part of the wall clock, and incoming wall clocks without SU bit are assumed to include summer time while daylight_saving_time is set (default: False, IEC 60870-5-104 9.6)
+        """
+    @time_summer_bit.setter
+    def time_summer_bit(self, value: bool) -> None:
+        ...
+    @property
+    def timezone_offset(self) -> datetime.timedelta:
+        """
+        offset of the station's wall clock from UTC, without summer time (default: 0, UTC). Outgoing time tags are expressed in this timezone (same instant), incoming time tags are decoded with it. Raises ValueError outside -24 h..+24 h or for fractions of a second.
+        """
+    @timezone_offset.setter
+    def timezone_offset(self, value: datetime.timedelta) -> None:
+        ...
 class StatusAndChanged(Information):
     """
     This class represents all specific packed status point information with change detection
     """
-    def __init__(self, status: PackedSingle, changed: PackedSingle, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, status: PackedSingle, changed: PackedSingle, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create event information raised by protection equipment
 
@@ -3431,7 +5582,7 @@ class StatusAndChanged(Information):
             Set of changed single values
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3481,17 +5632,17 @@ class StepCmd(Information):
     """
     This class represents all specific step command information
     """
-    def __init__(self, direction: Step, qualifier: Qoc = Qoc.NONE, recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, direction: Step, qualifier: Qoc | int = Qoc.NONE, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a step command
 
         Parameters
         ----------
         direction: c104.Step
-            Step command direction value
+            Step command direction value, LOWER or HIGHER (INVALID_0 and INVALID_3 raise ValueError, IEC 60870-5-101 7.2.6.17)
         qualifier: c104.Qoc
             Qualifier of Command
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3504,9 +5655,9 @@ class StepCmd(Information):
         the value
         """
     @property
-    def qualifier(self) -> Qoc:
+    def qualifier(self) -> Qoc | int:
         """
-        the command qualifier information
+        the command qualifier information, int for the reserved values 4..31
         """
     @property
     def quality(self) -> None:
@@ -3524,7 +5675,7 @@ class StepInfo(Information):
     """
     This class represents all specific step point information
     """
-    def __init__(self, position: Int7, transient: bool, quality: Quality = Quality(), recorded_at: datetime.datetime | None = None) -> None:
+    def __init__(self, position: Int7 | int, transient: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create step information
 
@@ -3536,7 +5687,7 @@ class StepInfo(Information):
             Indicator, if transformer is currently in step change procedure
         quality: c104.Quality
             Quality information
-        recorded_at: datetime.datetime, optional
+        recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
         Example
@@ -3805,6 +5956,7 @@ class TransportSecurity:
     """
     This class is responsible for configuring transport layer security (TLS) for both servers and clients.
     Once an instance is assigned to a client or server, it becomes read-only and cannot be modified further.
+    An instance can be shared by several servers or by several clients, but not by a server and a client (ValueError).
     """
     def __init__(self, validate: bool = True, only_known: bool = True) -> None:
         """
@@ -3864,6 +6016,9 @@ class TransportSecurity:
         mismatch, no shared cipher), insecure TLS versions, and session establishment, renegotiation and resumption.
         The callback only reports events, it cannot change the decision taken by the TLS layer. Unlike the other settings,
         the callback can also be set or changed after the configuration has been passed to a client or server.
+        The callback runs on a thread of its own, shortly after the event, and events arrive in the order they were raised.
+        The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send,
+        disconnect or stop like any other code.
 
         Parameters
         ----------
@@ -3901,9 +6056,11 @@ class TransportSecurity:
         If the callable raises an exception, the exception is passed to **sys.unraisablehook** with the callable as object and
         the callable stays registered.
 
-        The callable runs on an internal communication thread. Do not call methods that stop or close that thread from within the callable:
-        **Server.stop()**, **Client.stop()**, **Client.disconnect_all()**, **Client.reconnect_all()**, **Client.remove_connection()**, **Connection.connect()** and **Connection.disconnect()**.
-        They wait for the thread the callable is running on and would deadlock. Trigger such calls from another thread instead.
+        The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
+        raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+        **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
+        **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
+        thread after the call returned.
 
         Dropping the last reference to the **c104.TransportSecurity** instance, the **c104.Server**, the **c104.Client** or a
         **c104.Connection** from within the callable is safe. The TLS layer reports events from its handshake and connection
@@ -4200,6 +6357,17 @@ class Type:
     M_ST_NA_1: typing.ClassVar[Type]
     M_ST_TA_1: typing.ClassVar[Type]
     M_ST_TB_1: typing.ClassVar[Type]
+    P_ME_NA_1: typing.ClassVar[Type]
+    P_ME_NB_1: typing.ClassVar[Type]
+    P_ME_NC_1: typing.ClassVar[Type]
+    F_AF_NA_1: typing.ClassVar[Type]
+    F_DR_TA_1: typing.ClassVar[Type]
+    F_FR_NA_1: typing.ClassVar[Type]
+    F_LS_NA_1: typing.ClassVar[Type]
+    F_SC_NA_1: typing.ClassVar[Type]
+    F_SC_NB_1: typing.ClassVar[Type]
+    F_SG_NA_1: typing.ClassVar[Type]
+    F_SR_NA_1: typing.ClassVar[Type]
     __members__: typing.ClassVar[dict[str, Type]]
     @property
     def name(self) -> str:

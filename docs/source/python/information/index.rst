@@ -14,6 +14,7 @@ Information
    binaryinfo
    binarycmd
    normalizedinfo
+   normalizedvalueinfo
    normalizedcmd
    scaledinfo
    scaledcmd
@@ -24,3 +25,6 @@ Information
    protectionstartinfo
    protectioncircuitinfo
    statusandchanged
+   normalizedparameter
+   scaledparameter
+   shortparameter

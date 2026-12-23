@@ -43,7 +43,7 @@ def cl_on_new_station(client: c104.Client, connection: c104.Connection, common_a
 
 def cl_on_new_point(client: c104.Client, station: c104.Station, io_address: int, point_type: c104.Type) -> None:
     print("CL] NEW POINT: {1} with IOA {0} | CLIENT OA {2}".format(io_address, point_type, client.originator_address))
-    point = station.add_point(io_address=io_address, type=point_type)
+    point = station.add_point(io_address=io_address, info=c104.Information.from_type(point_type))
     point.on_receive(callable=cl_pt_on_receive_point)
 
 

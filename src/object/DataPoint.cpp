@@ -36,25 +36,94 @@
 #include "object/Station.h"
 #include "remote/Connection.h"
 #include "remote/message/IncomingMessage.h"
+#include "transformer/Type.h"
 
 using namespace Object;
 
+namespace {
+/// periodic reports exist for states, measured values and counters, not for
+/// protection events; the cause depends on the type (Server, V3 plan C6)
+bool isReportable(const Information &info) {
+  return info.getCategory() == InfoCategory::MONITORING_COUNTER ||
+         info.getCategory() == InfoCategory::MONITORING_STATUS;
+}
+
+/// numeric value of a measured value or parameter, if any
+std::optional<double> numericValue(const InfoValue &value) {
+  if (const auto *n = std::get_if<NormalizedFloat>(&value)) {
+    return static_cast<double>(n->get());
+  }
+  if (const auto *s = std::get_if<LimitedInt16>(&value)) {
+    return static_cast<double>(s->get());
+  }
+  if (const auto *f = std::get_if<float>(&value)) {
+    return static_cast<double>(*f);
+  }
+  if (const auto *i = std::get_if<int32_t>(&value)) {
+    return static_cast<double>(*i);
+  }
+  return std::nullopt;
+}
+
+bool isMeasuredValue(const Information &info) {
+  return dynamic_cast<const NormalizedInfo *>(&info) ||
+         dynamic_cast<const ScaledInfo *>(&info) ||
+         dynamic_cast<const ShortInfo *>(&info);
+}
+
+/// commands that support select and execute: all except C_BO_*
+bool isSelectable(const Information &info) {
+  return info.getCategory() == InfoCategory::COMMAND &&
+         dynamic_cast<const BinaryCmd *>(&info) == nullptr;
+}
+} // namespace
+
+std::shared_ptr<DataPoint> DataPoint::create(
+    const std::uint_fast32_t dp_ioa, const IEC60870_5_TypeID dp_type,
+    std::shared_ptr<Station> dp_station, const std::uint_fast16_t dp_report_ms,
+    const std::optional<std::uint_fast32_t> dp_related_ioa,
+    const bool dp_related_auto_return,
+    const CommandTransmissionMode dp_cmd_mode,
+    const std::uint_fast16_t tick_rate_ms) {
+  // fromType refuses a type without information class
+  return create(dp_ioa, Transformer::fromType(dp_type),
+                Transformer::hasTimeTag(dp_type), std::move(dp_station),
+                dp_report_ms, dp_related_ioa, dp_related_auto_return,
+                dp_cmd_mode, tick_rate_ms);
+}
+
 DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
-                     const IEC60870_5_TypeID dp_type,
+                     std::shared_ptr<Information> dp_info,
+                     const std::optional<bool> dp_timestamped,
                      std::shared_ptr<Station> dp_station,
                      const std::uint_fast16_t dp_report_ms,
                      const std::optional<std::uint_fast32_t> dp_related_ioa,
                      const bool dp_related_auto_return,
                      const CommandTransmissionMode dp_cmd_mode,
                      const std::uint_fast16_t tick_rate_ms)
-    : informationObjectAddress(dp_ioa), type(dp_type), station(dp_station),
+    : informationObjectAddress(dp_ioa), station(dp_station),
       timerNext(std::chrono::steady_clock::now()),
       relatedInformationObjectAutoReturn(dp_related_auto_return),
       commandMode(dp_cmd_mode), tickRate_ms(tick_rate_ms) {
-  if (type >= M_EI_NA_1) {
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
+  if (!dp_info) {
+    throw std::invalid_argument("Information must not be None");
   }
+  if (dp_info->getCategory() == InfoCategory::GENERIC) {
+    throw std::invalid_argument("Information " + dp_info->name() +
+                                " cannot define a point");
+  }
+  // a private, writable copy: points never share state with the caller's
+  // object or with each other
+  info = dp_info->clone();
+
+  // DEC-7 default: a time tag if the information carries one, or if the
+  // class exists with time tag only (protection equipment events)
+  const bool ts = dp_timestamped.value_or(info->getRecordedAt().has_value() ||
+                                          !Transformer::hasForm(*info, false));
+  // throws if the class has no such form, e.g. M_PS_NA_1 with time tag
+  (void)Transformer::asType(*info, ts);
+  timestamped.store(ts);
+  normalizeTimeTag(*info, ts);
 
   is_server = dp_station && dp_station->isLocal();
 
@@ -84,171 +153,64 @@ DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
       throw std::invalid_argument("Related IO auto return option cannot be "
                                   "used without the related IO address option");
     }
-    if (dp_type < C_SC_NA_1 || dp_type > C_BO_TA_1) {
+    if (info->getCategory() != InfoCategory::COMMAND) {
       throw std::invalid_argument("Related IO auto return option is only "
                                   "allowed for control types, but not for " +
-                                  std::string(TypeID_toString(type)));
+                                  info->name());
     }
-  }
-
-  switch (type) {
-  case M_SP_NA_1:
-    info =
-        std::make_shared<SingleInfo>(false, Quality::None, std::nullopt, false);
-    break;
-  case M_SP_TB_1:
-    info = std::make_shared<SingleInfo>(
-        false, Quality::None, std::chrono::system_clock::now(), false);
-    break;
-  case C_SC_NA_1:
-    info = std::make_shared<SingleCmd>(
-        false, false, CS101_QualifierOfCommand::NONE, std::nullopt, false);
-    break;
-  case C_SC_TA_1:
-    info = std::make_shared<SingleCmd>(false, false,
-                                       CS101_QualifierOfCommand::NONE,
-                                       std::chrono::system_clock::now(), false);
-    break;
-  case M_DP_NA_1:
-    info = std::make_shared<DoubleInfo>(IEC60870_DOUBLE_POINT_OFF,
-                                        Quality::None, std::nullopt, false);
-    break;
-  case M_DP_TB_1:
-    info =
-        std::make_shared<DoubleInfo>(IEC60870_DOUBLE_POINT_OFF, Quality::None,
-                                     std::chrono::system_clock::now(), false);
-    break;
-  case C_DC_NA_1:
-    info = std::make_shared<DoubleCmd>(IEC60870_DOUBLE_POINT_OFF, false,
-                                       CS101_QualifierOfCommand::NONE,
-                                       std::nullopt, false);
-    break;
-  case C_DC_TA_1:
-    info = std::make_shared<DoubleCmd>(IEC60870_DOUBLE_POINT_OFF, false,
-                                       CS101_QualifierOfCommand::NONE,
-                                       std::chrono::system_clock::now(), false);
-    break;
-  case M_ST_NA_1:
-    info = std::make_shared<StepInfo>(LimitedInt7(0), false, Quality::None,
-                                      std::nullopt, false);
-    break;
-  case M_ST_TB_1:
-    info = std::make_shared<StepInfo>(LimitedInt7(0), false, Quality::None,
-                                      std::chrono::system_clock::now(), false);
-    break;
-  case C_RC_NA_1:
-    info = std::make_shared<StepCmd>(IEC60870_STEP_LOWER, false,
-                                     CS101_QualifierOfCommand::NONE,
-                                     std::nullopt, false);
-    break;
-  case C_RC_TA_1:
-    info = std::make_shared<StepCmd>(IEC60870_STEP_LOWER, false,
-                                     CS101_QualifierOfCommand::NONE,
-                                     std::chrono::system_clock::now(), false);
-    break;
-  case M_ME_NA_1:
-  case M_ME_ND_1:
-    info = std::make_shared<NormalizedInfo>(NormalizedFloat(0), Quality::None,
-                                            std::nullopt, false);
-    break;
-  case M_ME_TD_1:
-    info = std::make_shared<NormalizedInfo>(NormalizedFloat(0), Quality::None,
-                                            std::chrono::system_clock::now(),
-                                            false);
-    break;
-  case C_SE_NA_1:
-    info = std::make_shared<NormalizedCmd>(
-        NormalizedFloat(0), false, LimitedUInt7(0), std::nullopt, false);
-    break;
-  case C_SE_TA_1:
-    info = std::make_shared<NormalizedCmd>(
-        NormalizedFloat(0), false, LimitedUInt7(0),
-        std::chrono::system_clock::now(), false);
-    break;
-  case M_ME_NB_1:
-    info = std::make_shared<ScaledInfo>(LimitedInt16(0), Quality::None,
-                                        std::nullopt, false);
-    break;
-  case M_ME_TE_1:
-    info =
-        std::make_shared<ScaledInfo>(LimitedInt16(0), Quality::None,
-                                     std::chrono::system_clock::now(), false);
-    break;
-  case C_SE_NB_1:
-    info = std::make_shared<ScaledCmd>(LimitedInt16(0), false, LimitedUInt7(0),
-                                       std::nullopt, false);
-    break;
-  case C_SE_TB_1:
-    info = std::make_shared<ScaledCmd>(LimitedInt16(0), false, LimitedUInt7(0),
-                                       std::chrono::system_clock::now(), false);
-    break;
-  case M_ME_NC_1:
-    info = std::make_shared<ShortInfo>(0.0, Quality::None, std::nullopt, false);
-    break;
-  case M_ME_TF_1:
-    info = std::make_shared<ShortInfo>(0.0, Quality::None,
-                                       std::chrono::system_clock::now(), false);
-    break;
-  case C_SE_NC_1:
-    info = std::make_shared<ShortCmd>(0.0, false, LimitedUInt7(0), std::nullopt,
-                                      false);
-    break;
-  case C_SE_TC_1:
-    info = std::make_shared<ShortCmd>(0.0, false, LimitedUInt7(0),
-                                      std::chrono::system_clock::now(), false);
-    break;
-  case M_BO_NA_1:
-    info = std::make_shared<BinaryInfo>(Byte32(0), Quality::None, std::nullopt,
-                                        false);
-    break;
-  case M_BO_TB_1:
-    info = std::make_shared<BinaryInfo>(
-        Byte32(0), Quality::None, std::chrono::system_clock::now(), false);
-    break;
-  case C_BO_NA_1:
-    info = std::make_shared<BinaryCmd>(Byte32(0), std::nullopt, false);
-    break;
-  case C_BO_TA_1:
-    info = std::make_shared<BinaryCmd>(Byte32(0),
-                                       std::chrono::system_clock::now(), false);
-    break;
-  case M_IT_NA_1:
-    info = std::make_shared<BinaryCounterInfo>(
-        0, LimitedUInt5(0), BinaryCounterQuality::None, std::nullopt, false);
-    break;
-  case M_IT_TB_1:
-    info = std::make_shared<BinaryCounterInfo>(
-        0, LimitedUInt5(0), BinaryCounterQuality::None,
-        std::chrono::system_clock::now(), false);
-    break;
-  case M_EP_TD_1:
-    info = std::make_shared<ProtectionEquipmentEventInfo>(
-        IEC60870_EVENTSTATE_OFF, LimitedUInt16(0), Quality::None,
-        std::chrono::system_clock::now(), false);
-    break;
-  case M_EP_TE_1:
-    info = std::make_shared<ProtectionEquipmentStartEventsInfo>(
-        StartEvents::None, LimitedUInt16(0), Quality::None,
-        std::chrono::system_clock::now(), false);
-    break;
-  case M_EP_TF_1:
-    info = std::make_shared<ProtectionEquipmentOutputCircuitInfo>(
-        OutputCircuits::None, LimitedUInt16(0), Quality::None,
-        std::chrono::system_clock::now(), false);
-    break;
-  case M_PS_NA_1:
-    info = std::make_shared<StatusWithChangeDetection>(
-        FieldSet16(0), FieldSet16(0), Quality::None, std::nullopt, false);
-    break;
-  default:
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
   }
 
   DEBUG_PRINT(Debug::Point, "Created");
 }
 
+DataPoint::DataPoint(const std::uint_fast32_t dp_ioa,
+                     std::shared_ptr<Station> dp_station,
+                     const std::uint_fast16_t tick_rate_ms)
+    : magic(true), informationObjectAddress(dp_ioa), station(dp_station),
+      timerNext(std::chrono::steady_clock::now()), tickRate_ms(tick_rate_ms) {
+  // no information yet: a plain Information (category GENERIC) stands in,
+  // so getInfo() never returns null; hasInfo() tells the difference
+  info = std::make_shared<Information>();
+  is_server = dp_station && dp_station->isLocal();
+
+  if (MAX_INFORMATION_OBJECT_ADDRESS < dp_ioa) {
+    throw std::invalid_argument("Invalid information object address " +
+                                std::to_string(dp_ioa));
+  }
+
+  // DEC-I7: no interrogation, no periodic transmission
+  interrogationEnabled.store(false);
+  lastSentAt = std::chrono::steady_clock::now();
+  reportInterval_ms.store(0);
+
+  DEBUG_PRINT(Debug::Point, "Created magic");
+}
+
 DataPoint::~DataPoint() { DEBUG_PRINT(Debug::Point, "Removed"); }
+
+void DataPoint::refuseMagic(const char *option) const {
+  if (magic) {
+    throw std::invalid_argument(std::string(option) +
+                                " is not available for a magic point");
+  }
+}
+
+bool DataPoint::hasInfo() const {
+  return !magic || getInfo()->getCategory() != InfoCategory::GENERIC;
+}
+
+bool DataPoint::matchesType(const IEC60870_5_TypeID type,
+                            const bool ignoreTimeTag) const {
+  IEC60870_5_TypeID own;
+  try {
+    own = getType();
+  } catch (const std::invalid_argument &) {
+    return false;
+  }
+  return ignoreTimeTag ? Transformer::withoutTimeTag(own) ==
+                             Transformer::withoutTimeTag(type)
+                       : own == type;
+}
 
 std::shared_ptr<Station> DataPoint::getStation() {
   std::lock_guard<std::mutex> const lock(station_mutex);
@@ -271,6 +233,7 @@ DataPoint::getRelatedInformationObjectAddress() const {
 void DataPoint::setRelatedInformationObjectAddress(
     const std::optional<std::uint_fast32_t> related_io_address) {
   if (related_io_address.has_value()) {
+    refuseMagic("related_io_address");
     if (MAX_INFORMATION_OBJECT_ADDRESS < related_io_address) {
       throw std::invalid_argument(
           "Invalid related information object address " +
@@ -298,10 +261,10 @@ void DataPoint::setRelatedInformationObjectAutoReturn(const bool auto_return) {
       throw std::invalid_argument("Related IO auto return option cannot be "
                                   "used without the related IO address option");
     }
-    if (type < C_SC_NA_1 || type > C_BO_TA_1) {
+    if (getInfo()->getCategory() != InfoCategory::COMMAND) {
       throw std::invalid_argument("Related IO auto return option is only "
                                   "allowed for control types, but not for " +
-                                  std::string(TypeID_toString(type)));
+                                  getInfo()->name());
     }
   }
   relatedInformationObjectAutoReturn.store(auto_return);
@@ -312,8 +275,10 @@ CommandTransmissionMode DataPoint::getCommandMode() const {
 }
 
 void DataPoint::setCommandMode(const CommandTransmissionMode mode) {
-  if (SELECT_AND_EXECUTE_COMMAND == mode &&
-      (type < C_SC_NA_1 || C_BO_NA_1 == type || C_SE_TC_1 < type)) {
+  if (SELECT_AND_EXECUTE_COMMAND == mode) {
+    refuseMagic("command_mode SELECT_AND_EXECUTE");
+  }
+  if (SELECT_AND_EXECUTE_COMMAND == mode && !isSelectable(*getInfo())) {
     throw std::invalid_argument("Only control points, except for C_BO_* "
                                 "support select and execute mode");
   }
@@ -330,16 +295,173 @@ std::optional<std::uint_fast8_t> DataPoint::getSelectedByOriginatorAddress() {
   return std::nullopt;
 }
 
-IEC60870_5_TypeID DataPoint::getType() const { return type; }
+IEC60870_5_TypeID DataPoint::getType() const {
+  // one lock for class and form: a magic point changes both in setInfo()
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  return Transformer::asType(*info, timestamped.load());
+}
+
+bool DataPoint::isTimestamped() const { return timestamped.load(); }
+
+bool DataPoint::isInterrogationEnabled() const {
+  return interrogationEnabled.load();
+}
+
+void DataPoint::setInterrogationEnabled(const bool value) {
+  if (value) {
+    refuseMagic("interrogation_enabled");
+  }
+  interrogationEnabled.store(value);
+}
+
+std::vector<std::uint8_t> DataPoint::getGroups() {
+  auto st = getStation();
+  if (!st) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  return st->getPointGroups(informationObjectAddress);
+}
+
+void DataPoint::freezeCounter(const bool reset) {
+  // info_mutex before the information's state mutex, as in setInfo
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(info);
+  if (!counter) {
+    throw std::invalid_argument("Only counter points can be frozen");
+  }
+  counter->freeze(reset);
+}
+
+void DataPoint::freeze(const bool reset) {
+  if (!is_server) {
+    throw std::invalid_argument(
+        "Only server-sided counter points can be frozen locally");
+  }
+  freezeCounter(reset);
+  if (transmitOnFreeze.load()) {
+    // spontaneous, with time tag as selected by timestamped (mode A)
+    transmit(CS101_COT_SPONTANEOUS, 0, std::nullopt, true);
+  }
+}
+
+bool DataPoint::cancelSelection() {
+  auto _station = getStation();
+  if (!_station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  if (_station->isLocal()) {
+    throw std::invalid_argument("Cannot cancel a selection as server");
+  }
+  auto connection = _station->getConnection();
+  if (!connection) {
+    throw std::invalid_argument("Client connection reference deleted");
+  }
+  return connection->cancelSelection(shared_from_this());
+}
+
+bool DataPoint::isPeriodicTransmission() const {
+  if (!is_server) {
+    throw std::invalid_argument("periodic_transmission is only available for "
+                                "server-sided points");
+  }
+  return periodicTransmission.load();
+}
+
+bool DataPoint::setPeriodicTransmission(const bool enabled,
+                                        const bool wait_for_response) {
+  refuseMagic("periodic_transmission");
+  if (!isReportable(*getInfo())) {
+    throw std::invalid_argument(
+        "Periodic transmission exists for states, measured values and "
+        "counters only, but not for " +
+        getInfo()->name());
+  }
+  if (is_server) {
+    periodicTransmission.store(enabled);
+    return true;
+  }
+  auto _station = getStation();
+  if (!_station) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  auto connection = _station->getConnection();
+  if (!connection) {
+    throw std::invalid_argument("Client connection reference deleted");
+  }
+  return connection->setPeriodicTransmission(shared_from_this(), enabled,
+                                             wait_for_response);
+}
+
+bool DataPoint::isTransmitOnFreeze() const { return transmitOnFreeze.load(); }
+
+void DataPoint::setTransmitOnFreeze(const bool value) {
+  if (value) {
+    refuseMagic("transmit_on_freeze");
+  }
+  if (!is_server ||
+      getInfo()->getCategory() != InfoCategory::MONITORING_COUNTER) {
+    throw std::invalid_argument(
+        "transmit_on_freeze is only available for server-sided counter points");
+  }
+  transmitOnFreeze.store(value);
+}
+
+void DataPoint::resetCounter() {
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(info);
+  if (!counter) {
+    throw std::invalid_argument("Only counter points can be reset");
+  }
+  counter->reset();
+}
+
+void DataPoint::setGroups(const std::vector<int> &groups) {
+  if (!groups.empty()) {
+    refuseMagic("groups");
+  }
+  auto st = getStation();
+  if (!st) {
+    throw std::invalid_argument("Station reference deleted");
+  }
+  st->setPointGroups(shared_from_this(), groups);
+}
+
+bool DataPoint::isReturnInformation(const Information &target) {
+  // COT 11/12 exist for single, double and step position information only
+  // (IEC 60870-5-104 clause 9)
+  return typeid(target) == typeid(SingleInfo) ||
+         typeid(target) == typeid(DoubleInfo) ||
+         typeid(target) == typeid(StepInfo);
+}
+
+void DataPoint::setTimestamped(const bool value) {
+  auto const current = getInfo();
+  if (!Transformer::hasForm(*current, value)) {
+    // throws with the reason
+    (void)Transformer::asType(*current, value);
+  }
+  timestamped.store(value);
+  if (!value) {
+    current->setRecordedAt(std::nullopt);
+  }
+}
 
 std::shared_ptr<Information> DataPoint::getInfo() const {
   std::lock_guard<std::mutex> const lock(info_mutex);
   return info;
 }
 
-void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
-  bool const debug = DEBUG_TEST(Debug::Point);
+void DataPoint::normalizeTimeTag(Information &target, const bool timestamped) {
+  if (timestamped) {
+    if (!target.getRecordedAt().has_value()) {
+      target.setRecordedAt(std::chrono::system_clock::now());
+    }
+  } else if (target.getRecordedAt().has_value()) {
+    target.setRecordedAt(std::nullopt);
+  }
+}
 
+void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   if (!new_info) {
     throw std::invalid_argument("Information must not be None");
   }
@@ -348,719 +470,208 @@ void DataPoint::setInfo(std::shared_ptr<Object::Information> new_info) {
   // points does not make them share mutable state
   new_info = new_info->clone();
 
-  switch (type) {
-  case M_SP_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleInfo, but is " +
-          new_info->name());
+  if (magic) {
+    // every class that can define a point; the form follows the information
+    if (new_info->getCategory() == InfoCategory::GENERIC) {
+      throw std::invalid_argument("Information " + new_info->name() +
+                                  " cannot define a point");
     }
-  } break;
-  case M_SP_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::SingleCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type SingleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_DP_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_DP_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_DC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_DC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::DoubleCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type DoubleCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ST_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ST_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_RC_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepCmd, but is " + new_info->name());
-    }
-  } break;
-  case C_RC_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::StepCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StepCmd, but is " + new_info->name());
-    }
-  } break;
-  case M_ME_NA_1:
-  case M_ME_ND_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TD_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::NormalizedCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type NormalizedCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_NB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TE_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::ScaledCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ScaledCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_NC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_ME_TF_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_NC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_SE_TC_1: {
-    auto i = std::dynamic_pointer_cast<Object::ShortCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ShortCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_BO_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_BO_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_BO_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCmd>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case C_BO_TA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCmd>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCmd, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_IT_NA_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCounterInfo>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCounterInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_IT_TB_1: {
-    auto i = std::dynamic_pointer_cast<Object::BinaryCounterInfo>(new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type BinaryCounterInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TD_1: {
-    auto i = std::dynamic_pointer_cast<Object::ProtectionEquipmentEventInfo>(
-        new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionEventInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TE_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::ProtectionEquipmentStartEventsInfo>(
-            new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionStartInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_EP_TF_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::ProtectionEquipmentOutputCircuitInfo>(
-            new_info);
-    if (i) {
-      if (!i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::chrono::system_clock::now());
-        DEBUG_PRINT_CONDITION(debug, Debug::Point,
-                              "Injecting current local timestamp into "
-                              "information for [c104.Type." +
-                                  std::string(TypeID_toString(type)) +
-                                  "] at IOA " +
-                                  std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type ProtectionCircuitInfo, but is " +
-          new_info->name());
-    }
-  } break;
-  case M_PS_NA_1: {
-    auto i =
-        std::dynamic_pointer_cast<Object::StatusWithChangeDetection>(new_info);
-    if (i) {
-      if (i->getRecordedAt().has_value()) {
-        i->setRecordedAt(std::nullopt);
-        DEBUG_PRINT_CONDITION(
-            debug, Debug::Point,
-            "Dropping timestamp of information for [c104.Type." +
-                std::string(TypeID_toString(type)) + "] at IOA " +
-                std::to_string(informationObjectAddress));
-      }
-    } else {
-      throw std::invalid_argument(
-          "[c104.Type." + std::string(TypeID_toString(type)) +
-          "] requires Information of type StatusAndChanged, but is " +
-          new_info->name());
-    }
-  } break;
-  default:
-    throw std::invalid_argument("Unsupported type " +
-                                std::string(TypeID_toString(type)));
+    const bool ts = new_info->getRecordedAt().has_value() ||
+                    !Transformer::hasForm(*new_info, false);
+    // throws for a class without type
+    (void)Transformer::asType(*new_info, ts);
+    normalizeTimeTag(*new_info, ts);
+    std::lock_guard<std::mutex> const lock(info_mutex);
+    timestamped.store(ts);
+    info = std::move(new_info);
+    return;
   }
+
+  InfoValue before;
+  InfoQuality qualityBefore;
+  {
+    auto const current = getInfo();
+    before = current->getValue();
+    qualityBefore = current->getQuality();
+    // the class defines the point (DEC-6): exactly the same class, a
+    // subclass such as NormalizedValueInfo is another point type
+    if (typeid(*new_info) != typeid(*current)) {
+      throw std::invalid_argument(
+          "Point at IOA " + std::to_string(informationObjectAddress) +
+          " requires Information of type " + current->name() + ", but is " +
+          new_info->name());
+    }
+  }
+  normalizeTimeTag(*new_info, timestamped.load());
+
   {
     std::lock_guard<std::mutex> const lock(info_mutex);
-    info.swap(new_info);
+    // a counter keeps its frozen reading and pending flags (DEC-9)
+    if (auto counter = std::dynamic_pointer_cast<BinaryCounterInfo>(new_info)) {
+      if (auto previous = std::dynamic_pointer_cast<BinaryCounterInfo>(info)) {
+        counter->adoptFreezeState(*previous);
+      }
+    }
+    info = std::move(new_info);
   }
-  // new_info now holds the previous info and releases it outside the lock
+  reportChange(before, qualityBefore);
 }
 
 InfoValue DataPoint::getValue() { return getInfo()->getValue(); }
 
 void DataPoint::setValue(const InfoValue new_value) {
   auto const current = getInfo();
+  const auto before = current->getValue();
+  const auto qualityBefore = current->getQuality();
   current->setValue(new_value);
-  switch (type) {
-  case M_SP_TB_1:
-  case C_SC_TA_1:
-  case M_DP_TB_1:
-  case C_DC_TA_1:
-  case M_ST_TB_1:
-  case C_RC_TA_1:
-  case M_ME_TD_1:
-  case C_SE_TA_1:
-  case M_ME_TE_1:
-  case C_SE_TB_1:
-  case M_ME_TF_1:
-  case C_SE_TC_1:
-  case M_BO_TB_1:
-  case C_BO_TA_1:
-  case M_IT_TB_1:
-  case M_EP_TD_1:
-  case M_EP_TE_1:
-  case M_EP_TF_1:
+  if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
-    DEBUG_PRINT(
-        Debug::Point,
-        "Injecting current local timestamp into information for [c104.Type." +
-            std::string(TypeID_toString(type)) + "] at IOA " +
-            std::to_string(informationObjectAddress));
-    break;
   }
+  reportChange(before, qualityBefore);
 }
 
 InfoQuality DataPoint::getQuality() { return getInfo()->getQuality(); }
 
 void DataPoint::setQuality(const InfoQuality new_quality) {
   auto const current = getInfo();
+  const auto before = current->getValue();
+  const auto qualityBefore = current->getQuality();
   current->setQuality(new_quality);
-  switch (type) {
-  case M_SP_TB_1:
-  case C_SC_TA_1:
-  case M_DP_TB_1:
-  case C_DC_TA_1:
-  case M_ST_TB_1:
-  case C_RC_TA_1:
-  case M_ME_TD_1:
-  case C_SE_TA_1:
-  case M_ME_TE_1:
-  case C_SE_TB_1:
-  case M_ME_TF_1:
-  case C_SE_TC_1:
-  case M_BO_TB_1:
-  case C_BO_TA_1:
-  case M_IT_TB_1:
-  case M_EP_TD_1:
-  case M_EP_TE_1:
-  case M_EP_TF_1:
+  if (timestamped.load()) {
     current->setRecordedAt(std::chrono::system_clock::now());
-    DEBUG_PRINT(
-        Debug::Point,
-        "Injecting current local timestamp into information for [c104.Type." +
-            std::string(TypeID_toString(type)) + "] at IOA " +
-            std::to_string(informationObjectAddress));
-    break;
   }
+  reportChange(before, qualityBefore);
+}
+
+void DataPoint::reportChange(const InfoValue &before,
+                             const InfoQuality &qualityBefore) {
+  if (!is_server || !spontaneousOnChange.load()) {
+    return;
+  }
+  auto const current = getInfo();
+  const auto value = current->getValue();
+  const bool qualityChanged = InfoQuality_toString(qualityBefore) !=
+                              InfoQuality_toString(current->getQuality());
+  const bool valueChanged =
+      InfoValue_toString(before) != InfoValue_toString(value);
+  if (!qualityChanged && !valueChanged) {
+    return;
+  }
+
+  auto _station = getStation();
+  if (!_station) {
+    return;
+  }
+
+  // measured values: threshold and limit parameters of E2 decide, compared
+  // with the value of the last change-driven transmission (101 7.2.6.24)
+  const auto now = numericValue(value);
+  if (isMeasuredValue(*current) && now.has_value()) {
+    std::optional<double> threshold, low, high;
+    for (const auto &candidate : _station->getPoints()) {
+      if (candidate->getRelatedInformationObjectAddress() !=
+          informationObjectAddress) {
+        continue;
+      }
+      const auto parameter =
+          std::dynamic_pointer_cast<Parameter>(candidate->getInfo());
+      if (!parameter) {
+        continue;
+      }
+      const auto setting = numericValue(parameter->getValue());
+      switch (parameter->getKind()) {
+      case CS101_KindOfParameter::THRESHOLD:
+        threshold = setting;
+        break;
+      case CS101_KindOfParameter::LOW_LIMIT:
+        low = setting;
+        break;
+      case CS101_KindOfParameter::HIGH_LIMIT:
+        high = setting;
+        break;
+      default:
+        break; // the smoothing factor is not applied
+      }
+    }
+    std::lock_guard<std::mutex> const lock(change_mutex);
+    // the first change after enabling compares with the value before it
+    if (!changeBaseline.has_value()) {
+      changeBaseline = numericValue(before).value_or(*now);
+    }
+    const double baseline = *changeBaseline;
+    bool send = qualityChanged;
+    if (!threshold && !low && !high) {
+      send = send || valueChanged;
+    } else {
+      if (threshold && std::abs(*now - baseline) >= std::abs(*threshold)) {
+        send = true;
+      }
+      if (low && ((baseline < *low) != (*now < *low))) {
+        send = true;
+      }
+      if (high && ((baseline > *high) != (*now > *high))) {
+        send = true;
+      }
+    }
+    if (!send) {
+      return;
+    }
+    changeBaseline = *now;
+  }
+
+  auto server = _station->getServer();
+  if (!server) {
+    return;
+  }
+  try {
+    server->transmit(shared_from_this(), CS101_COT_SPONTANEOUS);
+  } catch (const std::exception &e) {
+    DEBUG_PRINT(Debug::Point,
+                "report_change] Not sent: " + std::string(e.what()));
+  }
+}
+
+bool DataPoint::isSpontaneousOnChange() const {
+  return spontaneousOnChange.load();
+}
+
+void DataPoint::setSpontaneousOnChange(const bool value) {
+  if (value) {
+    refuseMagic("spontaneous_on_change");
+  }
+  if (!is_server ||
+      getInfo()->getCategory() != InfoCategory::MONITORING_STATUS) {
+    throw std::invalid_argument(
+        "spontaneous_on_change is only available for server-sided states and "
+        "measured values");
+  }
+  {
+    std::lock_guard<std::mutex> const lock(change_mutex);
+    changeBaseline.reset();
+  }
+  spontaneousOnChange.store(value);
+}
+
+bool DataPoint::isDoubleTransmission() const {
+  return doubleTransmission.load();
+}
+
+void DataPoint::setDoubleTransmission(const bool value) {
+  if (value) {
+    refuseMagic("double_transmission");
+  }
+  const auto pointInfo = getInfo();
+  if (!is_server ||
+      pointInfo->getCategory() != InfoCategory::MONITORING_STATUS ||
+      !Transformer::hasForm(*pointInfo, false) ||
+      !Transformer::hasForm(*pointInfo, true)) {
+    throw std::invalid_argument(
+        "double_transmission is only available for server-sided single, "
+        "double and step position information, bitstrings and measured "
+        "values with and without time tag (IEC 60870-5-104 9.6), but not for " +
+        pointInfo->name());
+  }
+  doubleTransmission.store(value);
 }
 
 std::optional<std::chrono::system_clock::time_point>
@@ -1084,6 +695,7 @@ std::uint_fast16_t DataPoint::getReportInterval_ms() const {
 
 void DataPoint::setReportInterval_ms(const std::uint_fast16_t interval_ms) {
   if (interval_ms > 0) {
+    refuseMagic("report_ms");
     if (interval_ms < tickRate_ms || interval_ms % tickRate_ms != 0) {
       throw std::range_error("interval_ms (=" + std::to_string(interval_ms) +
                              ") must be a positive integer multiple "
@@ -1092,11 +704,11 @@ void DataPoint::setReportInterval_ms(const std::uint_fast16_t interval_ms) {
     }
 
     // only monitoring points SP,DP,ST,ME,BO + IT
-    if (type > M_IT_TB_1 || (type > M_IT_NA_1 && type < M_SP_TB_1)) {
+    if (!isReportable(*getInfo())) {
       throw std::invalid_argument(
           "Report interval option is only allowed for "
           "monitoring types (excluding evens), but not for " +
-          std::string(TypeID_toString(type)));
+          getInfo()->name());
     }
     if (!is_server) {
       throw std::invalid_argument(
@@ -1114,8 +726,24 @@ void DataPoint::setOnReceiveCallback(py::object &callable) {
   py_onReceive.reset(callable);
 }
 
-CommandResponseState DataPoint::onReceive(
-    std::shared_ptr<Remote::Message::IncomingMessage> message) {
+CommandResponseState
+DataPoint::onReceive(std::shared_ptr<Remote::Message::IncomingMessage> message,
+                     const bool store) {
+  if (!store) {
+    // a test frame the client does not accept: the callback sees it, the
+    // point keeps its information (101 7.2.3, E5)
+    if (!py_onReceive.is_set()) {
+      return RESPONSE_STATE_SUCCESS;
+    }
+    std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
+    Module::ScopedGilAcquire const scoped("Point.on_receive");
+    // a magic point without information has none to show: None
+    return py_onReceive
+        .call(shared_from_this(),
+              hasInfo() ? getInfo() : std::shared_ptr<Information>{},
+              message->snapshot())
+        .value_or(RESPONSE_STATE_FAILURE);
+  }
   // swap under lock: concurrent readers must never observe a null info
   auto prev = message->getInfo();
   if (!prev) {
@@ -1124,9 +752,20 @@ CommandResponseState DataPoint::onReceive(
                                   std::to_string(informationObjectAddress));
     return RESPONSE_STATE_FAILURE;
   }
+  // one message at a time per point (two masters may command the same point
+  // from separate lib60870 connection threads); waits without the GIL
+  std::lock_guard<Module::GilAwareMutex> const receive_lock(receive_mutex);
+  auto const incoming = prev;
+  // a magic point takes the form of what it receives (V3 plan I2/I3)
+  const bool incomingTimed = magic && (incoming->getRecordedAt().has_value() ||
+                                       !Transformer::hasForm(*incoming, false));
+  bool previousTimed = false;
   {
     std::lock_guard<std::mutex> const lock(info_mutex);
     info.swap(prev);
+    if (magic) {
+      previousTimed = timestamped.exchange(incomingTimed);
+    }
   }
 
   if (!py_onReceive.is_set()) {
@@ -1143,7 +782,12 @@ CommandResponseState DataPoint::onReceive(
     // message, the handler itself stays registered
     // a snapshot: moving its cursor from Python must not affect the caller's
     // iteration over the message
-    res = py_onReceive.call(shared_from_this(), prev, message->snapshot())
+    // a magic point without information had none before: None
+    const bool hadInfo = !magic || prev->getCategory() != InfoCategory::GENERIC;
+    res = py_onReceive
+              .call(shared_from_this(),
+                    hadInfo ? prev : std::shared_ptr<Information>{},
+                    message->snapshot())
               .value_or(RESPONSE_STATE_FAILURE);
   }
 
@@ -1155,7 +799,14 @@ CommandResponseState DataPoint::onReceive(
                               "information at IOA " +
                                   std::to_string(informationObjectAddress));
     std::lock_guard<std::mutex> const lock(info_mutex);
-    info.swap(prev);
+    // only if the received information is still installed: a Point.info
+    // assigned meanwhile (e.g. by the handler) is kept
+    if (info == incoming) {
+      info.swap(prev);
+      if (magic) {
+        timestamped.store(previousTimed);
+      }
+    }
   }
 
   return res;
@@ -1195,7 +846,8 @@ void DataPoint::onBeforeAutoTransmit() {
 
 std::optional<std::chrono::steady_clock::time_point>
 DataPoint::nextReportAt() const {
-  if (reportInterval_ms > 0) {
+  // a deactivated periodic transmission sends nothing (E3)
+  if (reportInterval_ms > 0 && periodicTransmission.load()) {
     return lastSentAt.load() + std::chrono::milliseconds(reportInterval_ms);
   }
   return std::nullopt;
@@ -1250,10 +902,47 @@ bool DataPoint::read() {
 }
 
 bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
-                         const uint_fast8_t originator) {
+                         const uint_fast8_t originator,
+                         const std::optional<bool> timestamp, const bool strict,
+                         const bool test) {
+  if (!hasInfo()) {
+    throw std::invalid_argument(
+        "A magic point without information cannot be transmitted, assign "
+        "Point.info first");
+  }
   DEBUG_PRINT(Debug::Point,
-              "transmit_ex] " + std::string(TypeID_toString(type)) +
+              "transmit_ex] " + std::string(TypeID_toString(getType())) +
                   " at IOA " + std::to_string(informationObjectAddress));
+  // a time tag is checked here, for cause 1, 2, 20..36 never sent
+  const auto resolved = Transformer::resolveTimeTag(cause, timestamp);
+  if (strict) {
+    const auto pointInfo = getInfo();
+    const auto type =
+        Transformer::asType(*pointInfo, resolved.value_or(isTimestamped()));
+    bool allowed = Transformer::causeAllowed(type, cause);
+    if (allowed && pointInfo->getCategory() == InfoCategory::PARAMETER) {
+      // a client loads a parameter, a server confirms or reports it
+      allowed = is_server ? cause != CS101_COT_ACTIVATION
+                          : cause == CS101_COT_ACTIVATION;
+    }
+    if (allowed && pointInfo->getCategory() == InfoCategory::COMMAND) {
+      const bool negativeReply =
+          cause >= CS101_COT_UNKNOWN_TYPE_ID && cause <= CS101_COT_UNKNOWN_IOA;
+      allowed = is_server ? (cause == CS101_COT_ACTIVATION_CON ||
+                             cause == CS101_COT_DEACTIVATION_CON ||
+                             cause == CS101_COT_ACTIVATION_TERMINATION ||
+                             negativeReply)
+                          : (cause == CS101_COT_ACTIVATION ||
+                             cause == CS101_COT_DEACTIVATION);
+    }
+    if (!allowed) {
+      throw std::invalid_argument(
+          "Cause of transmission " +
+          std::string(CS101_CauseOfTransmission_toString(cause)) +
+          " is not allowed for " + std::string(TypeID_toString(type)) +
+          " (IEC 60870-5-104 clause 9), use strict=False to send it anyway");
+    }
+  }
 
   auto _station = getStation();
   if (!_station) {
@@ -1266,7 +955,8 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
     if (!server) {
       throw std::invalid_argument("Server reference deleted");
     }
-    return server->transmit(shared_from_this(), cause, originator);
+    return server->transmit(shared_from_this(), cause, originator, nullptr,
+                            std::nullopt, resolved, test);
   }
 
   // as client
@@ -1274,12 +964,14 @@ bool DataPoint::transmit(const CS101_CauseOfTransmission cause,
   if (!connection) {
     throw std::invalid_argument("Client connection reference deleted");
   }
-  if (originator != 0) {
-    throw std::invalid_argument(
-        "Cannot use originator argument in client context. Set "
-        "originator_address at connection instance instead.");
+  if (test) {
+    // a server refuses commands with the test bit (V3 plan section 5)
+    throw std::invalid_argument("The test bit is available for server-sided "
+                                "points only");
   }
-  return connection->transmit(shared_from_this(), cause);
+  // an originator other than 0 replaces that of the connection for this
+  // command (V3 plan I8)
+  return connection->transmit(shared_from_this(), cause, resolved, originator);
 }
 
 void DataPoint::detach() {

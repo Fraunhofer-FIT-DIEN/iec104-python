@@ -16,3 +16,5 @@ bin/upload*
 /depends/lib60870/lib60870-C/dependencies/mbedtls-2.28/
 venv/
 tests/certs/*
+__pycache__/
+*.pyc

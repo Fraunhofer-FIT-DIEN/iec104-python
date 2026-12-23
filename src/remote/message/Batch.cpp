@@ -31,12 +31,14 @@
 
 #include "Batch.h"
 #include "object/Station.h"
+#include "transformer/Type.h"
 
 using namespace Remote::Message;
 
 Batch::Batch(const CS101_CauseOfTransmission cause,
-             const std::optional<Object::DataPointVector> &points)
-    : OutgoingMessage() {
+             const std::optional<Object::DataPointVector> &points,
+             const bool strict)
+    : OutgoingMessage(), strict(strict) {
   causeOfTransmission.store(cause);
 
   DEBUG_PRINT(Debug::Message,
@@ -64,10 +66,37 @@ Batch::~Batch() {
 
 void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
 
+  // the type of a magic point may change while the batch is queued (DEC-I7)
+  if (point->isMagic()) {
+    throw std::invalid_argument("A magic point is not allowed in a batch");
+  }
+
   // only monitoring points
-  if (point->getType() > 41)
+  const auto pointInfo = point->getInfo();
+  const auto category = pointInfo->getCategory();
+  // parameters are reported by interrogation (101 7.4.9, V3 plan E2)
+  if (category != Object::InfoCategory::MONITORING_STATUS &&
+      category != Object::InfoCategory::MONITORING_COUNTER &&
+      category != Object::InfoCategory::MONITORING_EVENT &&
+      category != Object::InfoCategory::PARAMETER)
     throw std::invalid_argument(
-        "Only monitoring points are allowed in a batch");
+        "Only monitoring and parameter points are allowed in a batch");
+
+  // the form of this point in the batch: causes 1, 2 and 20..36 never carry
+  // a time tag, otherwise Point.timestamped decides
+  const bool pointTimeTagged =
+      Transformer::timeTagAllowed(causeOfTransmission.load()) &&
+      point->isTimestamped();
+  const auto pointType = Transformer::asType(*pointInfo, pointTimeTagged);
+  if (strict &&
+      !Transformer::causeAllowed(pointType, causeOfTransmission.load())) {
+    throw std::invalid_argument(
+        "Cause of transmission " +
+        std::string(
+            CS101_CauseOfTransmission_toString(causeOfTransmission.load())) +
+        " is not allowed for " + std::string(TypeID_toString(pointType)) +
+        " (IEC 60870-5-104 clause 9), use strict=False to send it anyway");
+  }
 
   auto _station = point->getStation();
   if (!_station) {
@@ -76,7 +105,8 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
 
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
   if (pointMap.empty()) {
-    type = point->getType();
+    type = pointType;
+    timeTagged = pointTimeTagged;
     commonAddress = _station->getCommonAddress();
   } else {
     // already added?
@@ -87,8 +117,13 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
     }
 
     // test compatibility
-    if (type != point->getType()) {
+    if (type != pointType) {
       throw std::invalid_argument("Incompatible types in batch");
+    }
+    if (Transformer::singleObjectOnly(type)) {
+      throw std::invalid_argument(
+          std::string(TypeID_toString(type)) +
+          " carries a single information object (IEC 60870-5-101 7.3.1)");
     }
     if (commonAddress != _station->getCommonAddress()) {
       throw std::invalid_argument("Incompatible stations in batch");
@@ -101,13 +136,18 @@ void Batch::addPoint(std::shared_ptr<Object::DataPoint> point) {
                   std::to_string(point->getInformationObjectAddress()));
 }
 
+bool Batch::isTimestamped() const {
+  std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
+  return timeTagged;
+}
+
 bool Batch::hasPoints() const {
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
 
   return !pointMap.empty();
 }
 
-std::uint_fast8_t Batch::getNumberOfObjects() const {
+std::size_t Batch::getNumberOfObjects() const {
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
   return pointMap.size();
 }
@@ -128,8 +168,10 @@ Object::DataPointVector Batch::getPoints() const {
 
 bool Batch::isSequence() const {
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
-  if (pointMap.size() < 2) {
-    return true; // cannot be a sequence without at least two elements
+  // SQ = 1 only for the types that define it and for two or more objects
+  // with consecutive addresses (101 7.3.1, V3 plan E1)
+  if (pointMap.size() < 2 || !Transformer::sequenceAllowed(type)) {
+    return false;
   }
 
   // Iterator-based traversal to test key sequences
@@ -139,10 +181,11 @@ bool Batch::isSequence() const {
     ++it;
   }
   if (it == pointMap.end()) {
-    return true;
+    return false;
   }
 
   std::uint_fast32_t previousKey = it->first;
+  std::size_t count = 1;
   ++it;
 
   for (; it != pointMap.end(); ++it) {
@@ -152,9 +195,10 @@ bool Batch::isSequence() const {
       return false; // Keys are not sequential
     }
     previousKey = it->first;
+    ++count;
   }
 
-  return true; // All keys are sequential
+  return count >= 2; // All keys are sequential
 }
 
 std::string Batch::toString() const {

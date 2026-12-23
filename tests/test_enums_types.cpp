@@ -43,6 +43,7 @@
 
 #include "enums.h"
 #include "numbers.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 using Catch::Approx;
@@ -339,8 +340,8 @@ TEST_CASE("QualifierOfCommand_toString", "[enums]") {
           "LONG_PULSE");
   REQUIRE(QualifierOfCommand_toString(CS101_QualifierOfCommand::PERSISTENT) ==
           "PERSISTENT");
-  REQUIRE(QualifierOfCommand_toString(
-              static_cast<CS101_QualifierOfCommand>(99)) == "UNKNOWN");
+  // reserved QU values are kept as integer (C5)
+  REQUIRE(QualifierOfCommand_toString(9) == "9");
 }
 
 TEST_CASE("ConnectionState_toString", "[enums]") {
@@ -351,7 +352,8 @@ TEST_CASE("ConnectionState_toString", "[enums]") {
   REQUIRE(ConnectionState_toString(OPEN_MUTED) == "OPEN_MUTED");
   REQUIRE(ConnectionState_toString(OPEN) == "OPEN");
   REQUIRE(ConnectionState_toString(OPEN_AWAIT_CLOSED) == "OPEN_AWAIT_CLOSED");
-  REQUIRE(ConnectionState_toString(static_cast<ConnectionState>(99)) ==
+  // 7: inside the value range 0..7 of the enum (no UB), but not named
+  REQUIRE(ConnectionState_toString(static_cast<ConnectionState>(7)) ==
           "UNKNOWN");
 }
 
@@ -363,7 +365,7 @@ TEST_CASE("ConnectionEvent_toString", "[enums]") {
   REQUIRE(ConnectionEvent_toString(CS104_CONNECTION_STOPDT_CON_RECEIVED) ==
           "DEACTIVATED");
   REQUIRE(ConnectionEvent_toString(CS104_CONNECTION_FAILED) == "FAILED");
-  REQUIRE(ConnectionEvent_toString(static_cast<CS104_ConnectionEvent>(99)) ==
+  REQUIRE(ConnectionEvent_toString(static_cast<CS104_ConnectionEvent>(7)) ==
           "UNKNOWN");
 }
 
@@ -376,8 +378,9 @@ TEST_CASE("PeerConnectionEvent_toString", "[enums]") {
           "ACTIVATED");
   REQUIRE(PeerConnectionEvent_toString(CS104_CON_EVENT_DEACTIVATED) ==
           "DEACTIVATED");
-  REQUIRE(PeerConnectionEvent_toString(
-              static_cast<CS104_PeerConnectionEvent>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("DoublePointValue_toString", "[enums]") {
@@ -387,8 +390,9 @@ TEST_CASE("DoublePointValue_toString", "[enums]") {
   REQUIRE(DoublePointValue_toString(IEC60870_DOUBLE_POINT_ON) == "ON");
   REQUIRE(DoublePointValue_toString(IEC60870_DOUBLE_POINT_INTERMEDIATE) ==
           "INTERMEDIATE");
-  REQUIRE(DoublePointValue_toString(static_cast<DoublePointValue>(99)) ==
-          "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("StepCommandValue_toString", "[enums]") {
@@ -396,8 +400,9 @@ TEST_CASE("StepCommandValue_toString", "[enums]") {
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_LOWER) == "LOWER");
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_HIGHER) == "HIGHER");
   REQUIRE(StepCommandValue_toString(IEC60870_STEP_INVALID_3) == "INVALID_3");
-  REQUIRE(StepCommandValue_toString(static_cast<StepCommandValue>(99)) ==
-          "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("EventState_toString", "[enums]") {
@@ -407,15 +412,18 @@ TEST_CASE("EventState_toString", "[enums]") {
   REQUIRE(EventState_toString(IEC60870_EVENTSTATE_ON) == "ON");
   REQUIRE(EventState_toString(IEC60870_EVENTSTATE_INDETERMINATE_3) ==
           "INDETERMINATE_3");
-  REQUIRE(EventState_toString(static_cast<EventState>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("CommandTransmissionMode_toString", "[enums]") {
   REQUIRE(CommandTransmissionMode_toString(DIRECT_COMMAND) == "DIRECT");
   REQUIRE(CommandTransmissionMode_toString(SELECT_AND_EXECUTE_COMMAND) ==
           "SELECT_AND_EXECUTE");
-  REQUIRE(CommandTransmissionMode_toString(
-              static_cast<CommandTransmissionMode>(99)) == "UNKNOWN");
+  // an out-of-range value would be undefined behaviour for this unscoped enum
+  // without fixed underlying type (UBSan): every representable value is
+  // named, so the default branch is unreachable and not tested
 }
 
 TEST_CASE("UnexpectedMessageCause_toString", "[enums]") {
@@ -433,7 +441,7 @@ TEST_CASE("UnexpectedMessageCause_toString", "[enums]") {
   REQUIRE(UnexpectedMessageCause_toString(UNIMPLEMENTED_GROUP) ==
           "UNIMPLEMENTED_GROUP");
   REQUIRE(UnexpectedMessageCause_toString(
-              static_cast<UnexpectedMessageCause>(99)) == "UNKNOWN");
+              static_cast<UnexpectedMessageCause>(15)) == "UNKNOWN");
 }
 
 TEST_CASE("CauseOfInitialization_toString", "[enums]") {
@@ -456,8 +464,7 @@ TEST_CASE("ConnectionInit_toString", "[enums]") {
           "INIT_CLOCK_SYNC");
   REQUIRE(ConnectionInit_toString(ConnectionInit::INIT_MUTED) == "INIT_MUTED");
   REQUIRE(ConnectionInit_toString(ConnectionInit::INIT_NONE) == "INIT_NONE");
-  REQUIRE(ConnectionInit_toString(static_cast<ConnectionInit>(99)) ==
-          "UNKNOWN");
+  REQUIRE(ConnectionInit_toString(static_cast<ConnectionInit>(7)) == "UNKNOWN");
 }
 
 TEST_CASE("CommandResponseState_toString", "[enums]") {
@@ -467,8 +474,8 @@ TEST_CASE("CommandResponseState_toString", "[enums]") {
           "RESPONSE_STATE_SUCCESS");
   REQUIRE(CommandResponseState_toString(RESPONSE_STATE_NONE) ==
           "RESPONSE_STATE_NONE");
-  REQUIRE(CommandResponseState_toString(
-              static_cast<CommandResponseState>(99)) == "UNKNOWN");
+  REQUIRE(CommandResponseState_toString(static_cast<CommandResponseState>(3)) ==
+          "UNKNOWN");
 }
 
 TEST_CASE("CommandProcessState_toString", "[enums]") {
@@ -482,7 +489,7 @@ TEST_CASE("CommandProcessState_toString", "[enums]") {
           "COMMAND_AWAIT_CON_TERM");
   REQUIRE(CommandProcessState_toString(COMMAND_AWAIT_REQUEST) ==
           "COMMAND_AWAIT_REQUEST");
-  REQUIRE(CommandProcessState_toString(static_cast<CommandProcessState>(99)) ==
+  REQUIRE(CommandProcessState_toString(static_cast<CommandProcessState>(7)) ==
           "UNKNOWN");
 }
 
@@ -1136,4 +1143,61 @@ TEST_CASE("InfoQuality_toString all alternatives", "[types]") {
           "Quality set: { Invalid }, is_good: False");
   REQUIRE(InfoQuality_toString(BinaryCounterQuality::Carry) ==
           "BinaryCounterQuality set: { Carry }, is_good: False");
+}
+
+TEST_CASE("Flag sets with bits outside the defined flags", "[enums]") {
+  // a peer may set reserved bits, the text names them as unsupported
+  REQUIRE(Quality_toString(static_cast<Quality>(0x100)) ==
+          "Quality set: { UNSUPPORTED_BITS_DETECTED }, is_good: False");
+  REQUIRE(
+      BinaryCounterQuality_toString(static_cast<BinaryCounterQuality>(0x100)) ==
+      "BinaryCounterQuality set: { UNSUPPORTED_BITS_DETECTED }, is_good: "
+      "False");
+  REQUIRE(StartEvents_toString(static_cast<StartEvents>(0x100)) ==
+          "StartEvents set: { UNSUPPORTED_BITS_DETECTED }");
+  REQUIRE(OutputCircuits_toString(static_cast<OutputCircuits>(0x100)) ==
+          "OutputCircuit set: { UNSUPPORTED_BITS_DETECTED }");
+  REQUIRE(FieldSet16_toString(static_cast<FieldSet16>(0x10000)) ==
+          "PackedSingle set: { UNSUPPORTED_BITS_DETECTED }");
+}
+
+TEST_CASE("Kind of parameter and command process state as text", "[enums]") {
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::NOT_USED) ==
+          "NOT_USED");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::THRESHOLD) ==
+          "THRESHOLD");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::SMOOTHING_FACTOR) ==
+          "SMOOTHING_FACTOR");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::LOW_LIMIT) ==
+          "LOW_LIMIT");
+  REQUIRE(KindOfParameter_toString(CS101_KindOfParameter::HIGH_LIMIT) ==
+          "HIGH_LIMIT");
+  // reserved kinds 5..63 keep their number
+  REQUIRE(KindOfParameter_toString(static_cast<CS101_KindOfParameter>(9)) ==
+          "9");
+  REQUIRE(CommandProcessState_toString(COMMAND_AWAIT_DEACT_CON) ==
+          "COMMAND_AWAIT_DEACT_CON");
+}
+
+TEST_CASE("Causes of transmission of the file transfer types", "[enums]") {
+  const auto allowed = [](const IEC60870_5_TypeID type, const int cot) {
+    return Transformer::causeAllowed(
+        type, static_cast<CS101_CauseOfTransmission>(cot));
+  };
+  for (const auto type :
+       {F_FR_NA_1, F_SR_NA_1, F_LS_NA_1, F_AF_NA_1, F_SG_NA_1}) {
+    INFO(TypeID_toString(type));
+    REQUIRE(allowed(type, CS101_COT_FILE_TRANSFER));
+    REQUIRE(allowed(type, CS101_COT_UNKNOWN_CA));
+    REQUIRE_FALSE(allowed(type, CS101_COT_REQUEST));
+    REQUIRE_FALSE(allowed(type, CS101_COT_SPONTANEOUS));
+  }
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_FILE_TRANSFER));
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_REQUEST));
+  REQUIRE(allowed(F_SC_NA_1, CS101_COT_UNKNOWN_IOA));
+  REQUIRE_FALSE(allowed(F_SC_NA_1, CS101_COT_SPONTANEOUS));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_SPONTANEOUS));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_REQUEST));
+  REQUIRE(allowed(F_SC_NB_1, CS101_COT_FILE_TRANSFER));
+  REQUIRE_FALSE(allowed(F_SC_NB_1, CS101_COT_ACTIVATION));
 }

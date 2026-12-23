@@ -11,11 +11,15 @@ Enums
    double
    eventstate
    frz
+   infocategory
    init
+   kpa
    qoc
    qoi
+   qrp
    responsestate
    rqt
+   servermode
    step
    tlscipher
    tlseventlevel

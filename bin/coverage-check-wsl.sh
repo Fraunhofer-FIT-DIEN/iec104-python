@@ -5,6 +5,9 @@
 #
 # Measures:
 #   (1) C++  : gcovr over src/*.cpp from the coverage-instrumented c104_tests
+#              plus the coverage-instrumented _c104 module under the Python
+#              suite (tests/test*.py); the bindings and the file transfer
+#              client are only reachable from Python
 #   (2) Python: coverage.py over c104/*.py (library installed via pip install $PWD)
 #
 # Fails (exit 1) if EITHER is below ${THRESHOLD} (default 95%).
@@ -20,9 +23,11 @@ echo "== c104 coverage gate (>= ${THRESHOLD}%) =="
 echo "repo: $REPO"
 
 # --------------------------------------------------------------------------
-# C++ coverage via gcovr (coverage-instrumented c104_tests)
+# C++ coverage via gcovr (coverage-instrumented c104_tests and _c104 module)
 # --------------------------------------------------------------------------
 BUILD_DIR="${REPO}/build-coverage"
+# lambda header | .def...( | ["name",] &Class::member
+EXCLUDE_LINES='\s*(\[\]\(|\.def\w*\(|("\w+",\s*)?&[\w:]+\s*(,|\)|$))'
 pass_cpp=0
 if [ "${C104_SKIP_CPP_COVERAGE:-0}" = "1" ]; then
   echo "[skip] C++ coverage disabled (C104_SKIP_CPP_COVERAGE=1)"
@@ -39,8 +44,8 @@ else
         -DCMAKE_SHARED_LINKER_FLAGS="--coverage" "$REPO") \
         >/dev/null || { echo ".. cmake configure failed"; }
     fi
-    echo ".. building c104_tests (coverage)"
-    cmake --build "$BUILD_DIR" --target c104_tests -j "$(nproc)" >/dev/null 2>&1
+    echo ".. building c104_tests and _c104 (coverage)"
+    cmake --build "$BUILD_DIR" --target c104_tests _c104 -j "$(nproc)" >/dev/null 2>&1
     # drop stale counters and reports from previous runs
     find "$BUILD_DIR" -name '*.gcda' -delete
     rm -f /tmp/cov_gate.txt
@@ -50,9 +55,33 @@ else
     else
       echo ".. c104_tests binary missing after build"
     fi
+    # Python suite against the instrumented module; the counters are written
+    # when each interpreter exits and add up with those of c104_tests
+    PY_BIN=$(sed -n 's/^_\?Python_EXECUTABLE:[A-Z]*=//p' "$BUILD_DIR/CMakeCache.txt" | head -1)
+    PY_BIN="${PY_BIN:-python3}"
+    PKG_DIR="$BUILD_DIR/pkg"
+    rm -rf "$PKG_DIR"
+    if ls "$BUILD_DIR"/_c104*.so >/dev/null 2>&1; then
+      mkdir -p "$PKG_DIR/c104"
+      cp "$BUILD_DIR"/_c104*.so "$REPO/c104/__init__.py" "$REPO/c104/__init__.pyi" "$PKG_DIR/c104/"
+      RUN_DIR=$(mktemp -d)
+      ( cd "$RUN_DIR" && PYTHONPATH="$PKG_DIR" "$PY_BIN" -m unittest discover \
+          -s "$REPO/tests" -p 'test*.py' >/tmp/cov_gate_pysuite.log 2>&1 ) \
+        || echo ".. python suite reported failures (see /tmp/cov_gate_pysuite.log)"
+      rm -rf "$RUN_DIR"
+    else
+      echo ".. _c104 module missing after build, python suite not measured"
+    fi
     # negative_hits: non-atomic gcov counters race in multithreaded code
+    # merge-lines: a line counts once, however many template instances or
+    # lambdas the compiler made of it
+    # exclude-lines-by-pattern: gcov counts 0 for the header line of a
+    # lambda and for the argument lines of a pybind11 registration
+    # (.def_property("name", &Class::getter, ...)) although the code runs;
+    # these lines leave the measurement, covered or not. Lambda bodies stay.
     python3 -m gcovr "$BUILD_DIR" --root "$REPO" --gcov-ignore-errors=all \
-      --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+      --gcov-ignore-parse-errors=negative_hits.warn_once_per_file --merge-lines \
+      --exclude-lines-by-pattern "$EXCLUDE_LINES" \
       --filter 'src/.*\.cpp' --txt /tmp/cov_gate.txt >/tmp/cov_gate_gcovr.log 2>&1 \
       || { echo ".. gcovr failed:"; tail -5 /tmp/cov_gate_gcovr.log; }
     if [ -f /tmp/cov_gate.txt ]; then

@@ -33,7 +33,9 @@
 #include "Server.h"
 #include "object/DataPoint.h"
 #include "object/Station.h"
+#include "remote/message/Batch.h"
 #include "remote/message/IncomingMessage.h"
+#include "transformer/Type.h"
 #include "types.h"
 
 TEST_CASE("Create point", "[object::point]") {
@@ -304,4 +306,182 @@ TEST_CASE("DataPoint onReceive applies the value only on SUCCESS or NONE",
   // already carried the new value, previous_info the old one
   REQUIRE(py::cast<bool>(rxGlobal("_rx_seen_new_value")) == true);
   REQUIRE(py::cast<bool>(rxGlobal("_rx_seen_prev_value")) == false);
+}
+
+TEST_CASE("Create point by type", "[object::point]") {
+  auto server = Server::create();
+  auto station = server->addStation(10);
+  // the type decides information and time tag
+  auto tagged =
+      Object::DataPoint::create(11, IEC60870_5_TypeID::M_ME_TF_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(tagged->getType() == IEC60870_5_TypeID::M_ME_TF_1);
+  REQUIRE(tagged->isTimestamped());
+  auto plain =
+      Object::DataPoint::create(12, IEC60870_5_TypeID::M_ME_NC_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(plain->getType() == IEC60870_5_TypeID::M_ME_NC_1);
+  REQUIRE_FALSE(plain->isTimestamped());
+  // a parameter of measured values, as with its information
+  auto parameter =
+      Object::DataPoint::create(15, IEC60870_5_TypeID::P_ME_NB_1, station, 0,
+                                std::nullopt, false, DIRECT_COMMAND, 100);
+  REQUIRE(parameter->getType() == IEC60870_5_TypeID::P_ME_NB_1);
+  REQUIRE_FALSE(parameter->isTimestamped());
+  REQUIRE(station->addPoint(16, IEC60870_5_TypeID::P_ME_NA_1)->getType() ==
+          IEC60870_5_TypeID::P_ME_NA_1);
+  REQUIRE_THROWS_AS(station->addPoint(17, IEC60870_5_TypeID::C_IC_NA_1),
+                    std::invalid_argument);
+  // system types define no point
+  REQUIRE_THROWS_AS(Object::DataPoint::create(13, IEC60870_5_TypeID::M_EI_NA_1,
+                                              station, 0, std::nullopt, false,
+                                              DIRECT_COMMAND, 100),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(
+      Object::DataPoint::create(14, std::shared_ptr<Object::Information>{},
+                                std::nullopt, station, 0, std::nullopt, false,
+                                DIRECT_COMMAND, 100),
+      std::invalid_argument);
+}
+
+TEST_CASE("Magic point changes its information class", "[object::point]") {
+  auto server = Server::create();
+  auto station = server->addStation(10);
+  auto point = station->addMagicPoint(99);
+  REQUIRE(point);
+  REQUIRE(point->isMagic());
+  REQUIRE_FALSE(
+      station->addPoint(1, Object::SingleInfo::create(true))->isMagic());
+  // the address is taken, for both kinds of point
+  REQUIRE_FALSE(station->addMagicPoint(99));
+  REQUIRE_FALSE(station->addMagicPoint(1));
+  REQUIRE_FALSE(station->addPoint(99, Object::SingleInfo::create(true)));
+  REQUIRE_THROWS_AS(station->addMagicPoint(MAX_INFORMATION_OBJECT_ADDRESS + 1),
+                    std::invalid_argument);
+
+  // no information yet
+  REQUIRE_FALSE(point->hasInfo());
+  REQUIRE_THROWS_AS(point->getType(), std::invalid_argument);
+  REQUIRE_FALSE(point->matchesType(IEC60870_5_TypeID::M_SP_NA_1, false));
+  REQUIRE_FALSE(point->matchesType(IEC60870_5_TypeID::M_SP_NA_1, true));
+  REQUIRE(point->toString().find("type=None, magic=True") != std::string::npos);
+  REQUIRE_THROWS_AS(point->transmit(CS101_COT_SPONTANEOUS),
+                    std::invalid_argument);
+
+  // every class that can define a point, the form follows the information
+  point->setInfo(Object::SingleInfo::create(true));
+  REQUIRE(point->hasInfo());
+  REQUIRE(point->getType() == IEC60870_5_TypeID::M_SP_NA_1);
+  REQUIRE_FALSE(point->isTimestamped());
+  REQUIRE(point->toString().find("magic=True") != std::string::npos);
+
+  point->setInfo(
+      Object::ShortInfo::create(1.5f, Quality::None, Object::DateTime::now()));
+  REQUIRE(point->getType() == IEC60870_5_TypeID::M_ME_TF_1);
+  REQUIRE(point->isTimestamped());
+  REQUIRE(point->matchesType(IEC60870_5_TypeID::M_ME_TF_1, false));
+  REQUIRE_FALSE(point->matchesType(IEC60870_5_TypeID::M_ME_NC_1, false));
+  REQUIRE(point->matchesType(IEC60870_5_TypeID::M_ME_NC_1, true));
+
+  point->setInfo(Object::SingleCmd::create(true));
+  REQUIRE(point->getType() == IEC60870_5_TypeID::C_SC_NA_1);
+  REQUIRE_FALSE(point->isTimestamped());
+
+  // a class with time tag only gets one
+  point->setInfo(
+      Object::ProtectionEquipmentEventInfo::create(IEC60870_EVENTSTATE_ON));
+  REQUIRE(point->getType() == IEC60870_5_TypeID::M_EP_TD_1);
+  REQUIRE(point->isTimestamped());
+  REQUIRE(point->getInfo()->getRecordedAt().has_value());
+
+  // the stored information is a copy
+  auto counter = Object::BinaryCounterInfo::create(5);
+  point->setInfo(counter);
+  REQUIRE(point->getInfo().get() != counter.get());
+  REQUIRE(point->getType() == IEC60870_5_TypeID::M_IT_NA_1);
+
+  // still refused: nothing, and classes that define no point
+  REQUIRE_THROWS_AS(point->setInfo(nullptr), std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setInfo(Object::ClockSyncInfo::create()),
+                    std::invalid_argument);
+  REQUIRE(point->getType() == IEC60870_5_TypeID::M_IT_NA_1);
+}
+
+TEST_CASE("Magic point takes no part in regular operation", "[object::point]") {
+  auto server = Server::create();
+  auto station = server->addStation(10);
+  auto point = station->addMagicPoint(99);
+  point->setInfo(Object::ShortInfo::create(1.5f));
+
+  REQUIRE_FALSE(point->isInterrogationEnabled());
+  REQUIRE(point->getReportInterval_ms() == 0);
+  REQUIRE_FALSE(point->nextReportAt().has_value());
+
+  // refused although the current information would allow it
+  REQUIRE_THROWS_AS(point->setInterrogationEnabled(true),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setReportInterval_ms(1000), std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setGroups({1}), std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setPeriodicTransmission(true, false),
+                    std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setSpontaneousOnChange(true), std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setDoubleTransmission(true), std::invalid_argument);
+  REQUIRE_THROWS_AS(point->setRelatedInformationObjectAddress(1),
+                    std::invalid_argument);
+  auto batch = Remote::Message::Batch::create(CS101_COT_SPONTANEOUS);
+  REQUIRE_THROWS_AS(batch->addPoint(point), std::invalid_argument);
+
+  point->setInfo(Object::BinaryCounterInfo::create(5));
+  REQUIRE_THROWS_AS(point->setTransmitOnFreeze(true), std::invalid_argument);
+  point->setInfo(Object::SingleCmd::create(true));
+  REQUIRE_THROWS_AS(point->setCommandMode(SELECT_AND_EXECUTE_COMMAND),
+                    std::invalid_argument);
+
+  // switching off stays possible
+  REQUIRE_NOTHROW(point->setInterrogationEnabled(false));
+  REQUIRE_NOTHROW(point->setReportInterval_ms(0));
+  REQUIRE_NOTHROW(point->setRelatedInformationObjectAddress(std::nullopt));
+  REQUIRE_NOTHROW(point->setCommandMode(DIRECT_COMMAND));
+}
+
+TEST_CASE("Return information of a command", "[object::point]") {
+  const auto at = Object::DateTime::now();
+  auto single = Transformer::returnInformation(
+      *Object::SingleCmd::create(true, CS101_QualifierOfCommand::NONE, at));
+  REQUIRE(std::dynamic_pointer_cast<Object::SingleInfo>(single)->isOn());
+  REQUIRE(single->getRecordedAt().has_value());
+  REQUIRE_FALSE(single->isReadonly());
+
+  auto dbl = Transformer::returnInformation(
+      *Object::DoubleCmd::create(IEC60870_DOUBLE_POINT_OFF));
+  REQUIRE(std::dynamic_pointer_cast<Object::DoubleInfo>(dbl)->getState() ==
+          IEC60870_DOUBLE_POINT_OFF);
+  REQUIRE_FALSE(dbl->getRecordedAt().has_value());
+
+  // a regulating step has no position: one step from 0
+  auto lower = Transformer::returnInformation(
+      *Object::StepCmd::create(IEC60870_STEP_LOWER));
+  REQUIRE(
+      std::dynamic_pointer_cast<Object::StepInfo>(lower)->getPosition().get() ==
+      -1);
+  auto higher = Transformer::returnInformation(
+      *Object::StepCmd::create(IEC60870_STEP_HIGHER));
+  REQUIRE(std::dynamic_pointer_cast<Object::StepInfo>(higher)
+              ->getPosition()
+              .get() == 1);
+
+  REQUIRE(std::dynamic_pointer_cast<Object::BinaryInfo>(
+      Transformer::returnInformation(*Object::BinaryCmd::create(Byte32(7)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::NormalizedInfo>(
+      Transformer::returnInformation(
+          *Object::NormalizedCmd::create(NormalizedFloat(0.5f)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::ScaledInfo>(
+      Transformer::returnInformation(
+          *Object::ScaledCmd::create(LimitedInt16(5)))));
+  REQUIRE(std::dynamic_pointer_cast<Object::ShortInfo>(
+      Transformer::returnInformation(*Object::ShortCmd::create(1.5f))));
+
+  // no command: nothing to return
+  REQUIRE_FALSE(
+      Transformer::returnInformation(*Object::SingleInfo::create(true)));
 }

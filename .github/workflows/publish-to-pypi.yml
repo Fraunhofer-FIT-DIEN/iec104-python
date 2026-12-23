@@ -1,0 +1,121 @@
+name: Build wheels and publish to PyPI
+
+# Wheels for Linux (x86_64, aarch64), Windows (AMD64) and macOS (x86_64, arm64) are built on every push to main
+# or v3, on every pull request and on every tag. Only a tag publishes to PyPI and creates a GitHub release.
+# The build options are in pyproject.toml, section [tool.cibuildwheel].
+
+on:
+  push:
+    branches: [main, v3]
+    tags: ["*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build_wheels:
+    name: Wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15-intel is an Intel runner, macos-15 is Apple silicon; windows-2022 has Visual Studio 2022, the
+        # CMake of the build (below 3.28, see pyproject.toml) does not know Visual Studio 2026 of windows-latest
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-2022, macos-15-intel, macos-15]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # lib60870, mbedtls and pybind11 are submodules, the build fails without them
+          submodules: recursive
+          persist-credentials: false
+
+      # the redundancy tutorial stands for two networks with 127.0.0.2 and 127.0.0.3, macOS answers on 127.0.0.1 only
+      - name: Loopback addresses for the tests (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo ifconfig lo0 alias 127.0.0.2 up
+          sudo ifconfig lo0 alias 127.0.0.3 up
+
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@v4.4.0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-wheels-${{ matrix.os }}
+          path: ./wheelhouse/*.whl
+          if-no-files-found: error
+
+  build_sdist:
+    name: Source distribution
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Build the source tarball
+        run: |
+          python -m pip install build
+          python -m build --sdist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish-to-pypi:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/')  # only a tag publishes
+    needs: [build_wheels, build_sdist]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/c104
+    permissions:
+      id-token: write  # mandatory for trusted publishing
+
+    steps:
+      - name: Download all distributions
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub release
+    needs: [publish-to-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # mandatory for creating a release
+
+    steps:
+      - name: Download all distributions
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Create the release and upload the distributions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create
+          '${{ github.ref_name }}'
+          dist/*
+          --repo '${{ github.repository }}'
+          --notes ""

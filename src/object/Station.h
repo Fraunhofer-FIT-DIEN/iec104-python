@@ -34,7 +34,12 @@
 
 #include "DataPoint.h"
 #include "module/GilAwareMutex.h"
+#include "object/DateTime.h"
 #include "types.h"
+
+#include <map>
+#include <set>
+#include <vector>
 
 namespace Object {
 
@@ -76,6 +81,10 @@ public:
   // @todo import/export station with DataPoints to string
 
 private:
+  /// @brief tick rate of the owning server or client
+  /// @throws std::runtime_error if the owner no longer exists
+  std::uint_fast16_t ownerTickRate_ms();
+
   explicit Station(std::uint_fast16_t st_commonAddress,
                    std::shared_ptr<Server> st_server,
                    std::shared_ptr<Remote::Connection> st_connection);
@@ -104,6 +113,40 @@ private:
   std::unordered_map<std::uint_fast32_t, std::shared_ptr<DataPoint>>
       pointIoaMap{};
 
+  /// @brief members of interrogation groups 1..16 (V3 plan DEC-8), guarded
+  /// by groups_mutex
+  std::map<std::uint8_t, std::set<std::uint_fast32_t>> interrogationGroups{};
+
+  /// @brief members of counter interrogation groups 1..4, guarded by
+  /// groups_mutex
+  std::map<std::uint8_t, std::set<std::uint_fast32_t>> counterGroups{};
+
+  /// @brief guards interrogationGroups and counterGroups. Lock order:
+  /// points_mutex before groups_mutex; never held while calling out
+  mutable std::mutex groups_mutex;
+
+  /// @brief time settings (V3 plan DEC-5), guarded by time_mutex
+  StationTime timeSettings{};
+
+  /// @brief clock synchronization supervision interval (B5), guarded by
+  /// time_mutex; empty = no supervision
+  std::optional<std::chrono::microseconds> clockSyncTimeout{};
+
+  /// @brief last accepted clock synchronization, guarded by time_mutex
+  std::optional<std::chrono::steady_clock::time_point> lastClockSync{};
+
+  /// @brief guards timeSettings, never held while calling out
+  mutable std::mutex time_mutex;
+
+  /// @brief background scan interval (E4), 0 = off
+  std::atomic<std::uint_fast32_t> backgroundScan_ms{0};
+
+  /// @brief next background scan, guarded by time_mutex
+  std::chrono::steady_clock::time_point nextBackgroundScan{};
+
+  /// @brief synchronized state, time_mutex must be held
+  bool isClockSynchronizedLocked() const;
+
 public:
   /**
    * @brief getter for commonAddress
@@ -122,6 +165,68 @@ public:
    * @return shared pointer to the owning connection instance, optional
    */
   std::shared_ptr<Remote::Connection> getConnection();
+
+  /// @brief snapshot of the time settings used to encode and decode time tags
+  StationTime getTimeSettings() const;
+
+  /// @brief offset of the station's wall clock from UTC, without summer time
+  std::chrono::seconds getTimeZoneOffset() const;
+
+  /// @throws std::invalid_argument if offset is outside +-86400 seconds
+  void setTimeZoneOffset(std::chrono::seconds offset);
+
+  bool isDaylightSavingTime() const;
+  void setDaylightSavingTime(bool value);
+
+  bool isAutoTimeSubstituted() const;
+  void setAutoTimeSubstituted(bool value);
+
+  bool isTimeDayOfWeek() const;
+  void setTimeDayOfWeek(bool value);
+
+  /// @brief background scan interval in ms, 0 = off (101 7.4.13, E4)
+  std::uint_fast32_t getBackgroundScanInterval_ms() const;
+
+  /// @throws std::invalid_argument for client-sided stations
+  void setBackgroundScanInterval_ms(std::uint_fast32_t interval_ms);
+
+  /**
+   * @brief test if the background scan is due and start the next interval
+   * @param now current time of the server's periodic task
+   * @return true if the station has to send its background scan now
+   */
+  bool takeBackgroundScan(std::chrono::steady_clock::time_point now);
+
+  bool isTimeSummerBit() const;
+  void setTimeSummerBit(bool value);
+
+  /**
+   * @brief clock synchronization supervision interval (IEC 60870-5-104 7.6)
+   * @return empty if not supervised
+   */
+  std::optional<std::chrono::microseconds> getClockSyncTimeout() const;
+
+  /**
+   * @brief supervise clock synchronization: while no clock synchronization
+   * was accepted since the server started, or the last one is older than
+   * timeout, every outgoing time tag of this station is flagged invalid
+   * @param timeout interval, empty disables the supervision
+   * @throws std::invalid_argument if timeout is not positive or the station
+   * is not a local (server) station
+   */
+  void setClockSyncTimeout(std::optional<std::chrono::microseconds> timeout);
+
+  /**
+   * @brief a clock synchronization was accepted and, if supervised, the
+   * timeout has not elapsed since
+   */
+  bool isClockSynchronized() const;
+
+  /// @brief record an accepted clock synchronization (server only)
+  void markClockSynchronized();
+
+  /// @brief forget the last clock synchronization (server start)
+  void resetClockSynchronization();
 
   /**
    * @brief Test if DataPoints exists at this NetworkStation
@@ -166,6 +271,45 @@ public:
            CommandTransmissionMode commandMode = DIRECT_COMMAND);
 
   /**
+   * @brief Add a DataPoint defined by an information to this Station
+   * @param informationObjectAddress information object address
+   * @param info initial information, the point stores a private copy; its
+   * class defines the point (V3 plan DEC-6)
+   * @param timestamped send with time tag by default, std::nullopt derives it
+   * from info (DEC-7)
+   * @param reportInterval_ms auto reporting interval
+   * @param relatedInformationObjectAddress related information object address,
+   * if any
+   * @param relatedInformationObjectAutoReturn auto transmit related point on
+   * command
+   * @param commandMode command transmission mode (direct or select-and-execute)
+   * @return the point, nullptr if the address is already in use
+   * @throws std::invalid_argument if info or an option is invalid
+   * @throws std::runtime_error if the station's server or client no longer
+   * exists
+   */
+  std::shared_ptr<DataPoint>
+  addPoint(std::uint_fast32_t informationObjectAddress,
+           std::shared_ptr<Information> info,
+           std::optional<bool> timestamped = std::nullopt,
+           std::uint_fast16_t reportInterval_ms = 0,
+           std::optional<std::uint_fast32_t> relatedInformationObjectAddress =
+               std::nullopt,
+           bool relatedInformationObjectAutoReturn = false,
+           CommandTransmissionMode commandMode = DIRECT_COMMAND);
+
+  /**
+   * @brief add a magic point: a point whose information class, and with it
+   * its type, is not fixed (V3 plan phase I), see DataPoint::createMagic()
+   * @return the new point, nullptr if the address is already in use
+   * @throws std::invalid_argument if the address is invalid
+   * @throws std::runtime_error if the station's server or client no longer
+   * exists
+   */
+  std::shared_ptr<DataPoint>
+  addMagicPoint(std::uint_fast32_t informationObjectAddress);
+
+  /**
    * @brief Removes an existing DataPoint from this Station.
    * @param informationObjectAddress The address of the information object to be
    * removed.
@@ -173,6 +317,30 @@ public:
    * false.
    */
   bool removePoint(std::uint_fast32_t informationObjectAddress);
+
+  /**
+   * @brief set the group memberships of a point of this station (DEC-8)
+   * @details monitoring states and measured values: interrogation groups
+   * 1..16, counters: counter interrogation groups 1..4; replaces previous
+   * memberships, duplicates are ignored
+   * @throws std::invalid_argument for a client station, a point of another
+   * station, a point type without groups or a group out of range
+   */
+  void setPointGroups(const std::shared_ptr<DataPoint> &point,
+                      const std::vector<int> &groups);
+
+  /**
+   * @brief group memberships of a point, ascending
+   */
+  std::vector<std::uint8_t>
+  getPointGroups(std::uint_fast32_t informationObjectAddress) const;
+
+  /**
+   * @brief members of an interrogation group (1..16) or counter
+   * interrogation group (1..4), ascending by information object address
+   * @throws std::invalid_argument if the group is out of range
+   */
+  DataPointVector getGroup(int group, bool counter = false) const;
 
   /**
    * @brief test if this station belongs to a server instance and not a

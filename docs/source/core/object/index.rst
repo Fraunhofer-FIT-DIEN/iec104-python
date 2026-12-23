@@ -9,3 +9,5 @@ Classes
    information
    datapoint
    station
+   datetime
+   fileinfo

@@ -51,7 +51,7 @@ class ClientTestCase(unittest.TestCase):
             self.assertFalse(client.has_active_connections)
             self.assertEqual(client.active_connection_count, 0)
             self.assertEqual(client.open_connection_count, 0)
-            self.assertEqual(client.connections, [])
+            self.assertEqual(client.connections, ())
             self.assertEqual(client.tick_rate_ms, 100)
             self.assertTrue(0 <= client.originator_address <= 255)
         finally:
@@ -259,7 +259,7 @@ class ServerTestCase(unittest.TestCase):
         self.assertFalse(self.server.has_active_connections)
         self.assertEqual(self.server.open_connection_count, 0)
         self.assertEqual(self.server.active_connection_count, 0)
-        self.assertEqual(self.server.stations, [])
+        self.assertEqual(self.server.stations, ())
         self.assertEqual(self.server.tick_rate_ms, 100)
         self.assertEqual(self.server.ip, "127.0.0.1")
         self.assertEqual(self.server.port, self.PORT)
@@ -320,7 +320,7 @@ class ServerRoundTripTestCase(unittest.TestCase):
             return True
 
         def on_clock_sync(server: c104.Server, ip: str,
-                          date_time: datetime.datetime) -> c104.ResponseState:
+                          date_time: c104.DateTime) -> c104.ResponseState:
             clock_syncs.append(ip)
             return c104.ResponseState.SUCCESS
 
@@ -427,7 +427,7 @@ class ConnectionTestCase(unittest.TestCase):
         self.assertFalse(self.connection.is_connected)
         self.assertFalse(self.connection.is_muted)
         self.assertFalse(self.connection.has_stations)
-        self.assertEqual(self.connection.stations, [])
+        self.assertEqual(self.connection.stations, ())
         self.assertIsNone(self.connection.get_station(common_address=10))
         self.assertIsNotNone(self.connection.protocol_parameters)
         self.assertTrue(0 <= self.connection.originator_address <= 255)
@@ -540,6 +540,9 @@ class ConnectionRoundTripTestCase(unittest.TestCase):
     def test_test_command(self):
         self._start_roundtrip(82, [(1, c104.Type.M_SP_NA_1)])
         self.assertTrue(self.connection.test(common_address=82))
+        # C_TS_NA_1 is not part of IEC 60870-5-104 (A5)
+        with self.assertRaises(ValueError):
+            self.connection.test(common_address=82, with_time=False)
 
 
 # ---------------------------------------------------------------------------
@@ -554,7 +557,7 @@ class StationTestCase(unittest.TestCase):
             self.assertEqual(station.common_address, 90)
             self.assertTrue(station.is_local)
             self.assertFalse(station.has_points)
-            self.assertEqual(station.points, [])
+            self.assertEqual(station.points, ())
             self.assertIs(station.server, server)
             self.assertIsNone(station.connection)
             self.assertIsNone(station.get_point(io_address=5))
@@ -766,13 +769,13 @@ class ProtocolParametersTestCase(unittest.TestCase):
         pp.receive_window_size = 32767
         pp.connection_timeout = 1
         pp.message_timeout = 255
-        pp.confirm_interval = 255
+        pp.confirm_interval = 254
         pp.keep_alive_interval = 172800
         self.assertEqual(pp.send_window_size, 32767)
         self.assertEqual(pp.receive_window_size, 32767)
         self.assertEqual(pp.connection_timeout, 1)
         self.assertEqual(pp.message_timeout, 255)
-        self.assertEqual(pp.confirm_interval, 255)
+        self.assertEqual(pp.confirm_interval, 254)
         self.assertEqual(pp.keep_alive_interval, 172800)
 
     def _assert_get_set(self, pp):
@@ -784,18 +787,19 @@ class ProtocolParametersTestCase(unittest.TestCase):
         self.assertIsInstance(pp.receive_window_size, int)
         self.assertIsInstance(pp.send_window_size, int)
 
-        # setters (k before w, k >= w must hold)
+        # setters (k before w, k >= w must hold; t1 before t2, t2 < t1 must
+        # hold, IEC 60870-5-104 9.6)
+        pp.message_timeout = 20
         pp.confirm_interval = 15
         pp.connection_timeout = 30
         pp.keep_alive_interval = 20
-        pp.message_timeout = 10
         pp.send_window_size = 16
         pp.receive_window_size = 10
 
         self.assertEqual(pp.confirm_interval, 15)
         self.assertEqual(pp.connection_timeout, 30)
         self.assertEqual(pp.keep_alive_interval, 20)
-        self.assertEqual(pp.message_timeout, 10)
+        self.assertEqual(pp.message_timeout, 20)
         self.assertEqual(pp.send_window_size, 16)
         self.assertEqual(pp.receive_window_size, 10)
 

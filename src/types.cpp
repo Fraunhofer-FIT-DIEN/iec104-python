@@ -31,29 +31,6 @@
 
 #include "types.h"
 
-std::atomic<Debug> GLOBAL_DEBUG_MODE{Debug::None};
-
-void setDebug(Debug mode) { GLOBAL_DEBUG_MODE.store(mode); }
-
-Debug getDebug() { return GLOBAL_DEBUG_MODE.load(); }
-
-void enableDebug(Debug mode) {
-  GLOBAL_DEBUG_MODE.store(GLOBAL_DEBUG_MODE.load() | mode);
-}
-
-void disableDebug(Debug mode) {
-  GLOBAL_DEBUG_MODE.store(GLOBAL_DEBUG_MODE.load() & ~mode);
-}
-
-void printDebugMessage(const Debug mode, const std::string &message) {
-  if (test(GLOBAL_DEBUG_MODE.load(), mode)) {
-    std::ostringstream oss;
-    oss << "[c104." << Debug_toFlagString(mode) << "] " << message << std::endl;
-    std::cout << oss.str();
-    std::cout.flush();
-  }
-}
-
 std::string bool_toString(const bool &val) { return val ? "True" : "False"; }
 
 std::string Byte32_toString(const Byte32 &byte) {
