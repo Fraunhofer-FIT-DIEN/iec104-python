@@ -86,7 +86,8 @@ class LoopbackTutorialTest(unittest.TestCase):
             "--- the server is down, the client still shows 230.0 V",
             "--- after the reconnect: 228.5 V, breaker Double.ON",
         )
-        self.assertEqual(output.count("SV  clock synchronization received"), 2)
+        # once per connect, and once more if the announced start of the server arrives after the initialization
+        self.assertIn(output.count("SV  clock synchronization received"), (2, 3, 4))
 
     def test_monitoring(self):
         output = run_main(load("monitoring", PORT=25413))

@@ -63,7 +63,8 @@ def main():
     server.start()
     client.start()
     try:
-        wait_for(lambda: len(received) == 2 and connection.state == c104.ConnectionState.OPEN)
+        # at least: a server that announces its start a moment later is interrogated once more
+        wait_for(lambda: len(received) >= 2 and connection.state == c104.ConnectionState.OPEN)
         print("--- after the first connect: {0} V, breaker {1}".format(cl_voltage.value, cl_breaker.value))
 
         # the remote terminal unit goes down, the process goes on
@@ -74,8 +75,9 @@ def main():
         print("--- the server is down, the client still shows {0} V".format(cl_voltage.value))
 
         # it comes back: the client connects again by itself and interrogates
+        received.clear()
         server.start()
-        wait_for(lambda: len(received) == 4 and connection.state == c104.ConnectionState.OPEN)
+        wait_for(lambda: len(received) >= 2 and connection.state == c104.ConnectionState.OPEN)
         print("--- after the reconnect: {0} V, breaker {1}".format(cl_voltage.value, cl_breaker.value))
     finally:
         client.stop()

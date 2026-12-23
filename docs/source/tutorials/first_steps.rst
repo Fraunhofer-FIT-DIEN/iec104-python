@@ -153,6 +153,12 @@ itself; the client notices the loss, tries again every second, and interrogates 
 The cause tells the client why a value arrived: ``INTERROGATED_BY_STATION`` here, ``SPONTANEOUS`` in step 2. The
 connection is ``OPEN`` only after the interrogation and the clock synchronization are done.
 
+A started server announces its start with an end of initialization (``Server.auto_end_of_initialization``), and a
+client repeats the interrogation and the clock synchronization when a station reports that
+(``Connection.reinit_on_end_of_initialization``). Usually the announcement arrives while the client is still
+initializing and changes nothing; on a busy computer it can arrive a moment later, and the two values and the clock
+synchronization appear once more.
+
 While the connection is down the client keeps the last values and nothing marks them as old. An application that
 shows values should watch the state of the connection (step 2) as well.
 
