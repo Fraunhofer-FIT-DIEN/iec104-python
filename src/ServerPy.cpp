@@ -129,7 +129,7 @@ tick_rate_ms: int
 select_timeout_ms: int
     execution for points in SELECT_AND_EXECUTE mode must arrive within this interval to succeed
 max_connections: int
-    maximum number of clients allowed to connect
+    maximum number of clients allowed to connect, 0 and every value above 100 = 100, the limit of lib60870
 transport_security: c104.TransportSecurity, optional
     TLS configuration object
 mode: c104.ServerMode
@@ -159,9 +159,10 @@ Example
       .def_property_readonly(
           "queued_message_count", &Server::getQueuedMessageCount,
           "int: number of ASDUs waiting in the event buffers of the "
-          "redundancy groups, summed over all groups; always 0 in mode "
-          "CONNECTION_IS_REDUNDANCY_GROUP and before the first start "
-          "(read-only)")
+          "redundancy groups, summed over the groups added by "
+          "add_redundancy_group; always 0 in mode "
+          "CONNECTION_IS_REDUNDANCY_GROUP, in mode MULTIPLE_REDUNDANCY_GROUPS "
+          "without an added group and before the first start (read-only)")
       .def(
           "add_redundancy_group", &Server::addRedundancyGroup,
           R"def(add_redundancy_group(self: c104.Server, name: str, allowed_clients: list[str]) -> None
@@ -352,7 +353,8 @@ Example
           "(writes are only allowed while the server is stopped)")
       .def_property("max_connections", &Server::getMaxOpenConnections,
                     &Server::setMaxOpenConnections,
-                    "int: maximum number of open connections, 0 = no limit. "
+                    "int: maximum number of open connections, 0 and every "
+                    "value above 100 = 100, the limit of lib60870. "
                     "While the server is running, a lower limit applies to new "
                     "connections immediately, a higher limit takes effect at "
                     "the next start()",

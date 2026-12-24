@@ -278,6 +278,10 @@ The proxy at start, then outstation 47 is stopped (Ctrl+C) and started again:
    outstation 47: LOST
    outstation 47: connected
 
+While the outstation is down, every failed attempt to connect ends in ``CLOSED_AWAIT_RECONNECT`` again, so ``LOST`` is
+printed once per attempt. An attempt can take up to the connection timeout (t0, 30 seconds by default), so the
+reconnect may come that much later.
+
 The control station (without the lines of station 48, whose voltage keeps arriving):
 
 .. code-block:: text
@@ -300,6 +304,9 @@ The control station (without the lines of station 48, whose voltage keeps arrivi
    <-- CA 1 IOA 47 Cot.SPONTANEOUS: True
    <-- CA 47 IOA 100 Cot.SPONTANEOUS: 231.00
 
+The lines with ``INTERROGATED_BY_STATION`` may arrive twice: the front server announces its stations (end of
+initialization) after the first interrogation, and the client then interrogates again.
+
 IOA 103 of station 48 is missing: it is in ``HIDDEN``. After the reconnect the proxy interrogates the outstation
 again; ``on_monitor`` sees that the mirror differs and reports the fresh values.
 
@@ -321,8 +328,8 @@ which type the outstation expects.
    :dedent: 8
 
 A command must be sent on to the outstation, and the answer of the outstation decides the answer to the control
-station. Waiting for it in the callback would block the connection of the control station. As in :doc:`modbus`
-(step 5), the callback returns at once and a worker thread answers later:
+station. A callback cannot wait for it: ``Point.transmit`` of a command raises ``RuntimeError`` in a callback. As in
+:doc:`modbus` (step 5), the callback returns at once and a worker thread answers later:
 
 .. literalinclude:: ../../../examples/tutorials/proxy_4.py
    :pyobject: Proxy.on_command

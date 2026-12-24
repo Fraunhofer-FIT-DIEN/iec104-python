@@ -277,7 +277,8 @@ A second control station that only listens sees the effects:
    <-- CA 47 IOA 200 Cot.SPONTANEOUS: True, recorded at 14:12:33
    <-- CA 47 IOA 101 Cot.SPONTANEOUS: 3.00, recorded at 14:12:33
 
-The power dropped from 5 kW to 3 kW: the inverter obeys the limit of 60 %.
+The power dropped from 5 kW to 3 kW: the inverter obeys the limit of 60 %. If the plant reports while the inverter is
+stopped, a line with 0.00 for IOA 101 comes first.
 
 Now try a slow plant. Stop the simulator and start it with ``python3 modbus_plant_simulator.py slow``: every write
 takes three seconds.

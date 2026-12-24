@@ -21,3 +21,21 @@ Helper
 
 .. doxygenfunction:: connectionStringFormatter
    :project: iec104-python
+
+.. doxygenfunction:: asduBytes
+   :project: iec104-python
+
+.. doxygenfunction:: asduFromBytes
+   :project: iec104-python
+
+.. doxygenfunction:: rawTypeId
+   :project: iec104-python
+
+.. doxygenfunction:: typeIdOf
+   :project: iec104-python
+
+.. doxygenfunction:: file_exists
+   :project: iec104-python
+
+.. doxygenfunction:: reportContainedFailure
+   :project: iec104-python

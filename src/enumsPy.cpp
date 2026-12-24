@@ -408,8 +408,8 @@ void init_enums(py::module_ &m) {
 
   py::enum_<DoublePointValue>(
       m, "Double",
-      "This enum contains all valid IEC60870 step command values to identify "
-      "and send step commands.")
+      "This enum contains all valid IEC60870 double point values to interpret "
+      "and send double point information and commands.")
       .value("INTERMEDIATE", IEC60870_DOUBLE_POINT_INTERMEDIATE)
       .value("OFF", IEC60870_DOUBLE_POINT_OFF)
       .value("ON", IEC60870_DOUBLE_POINT_ON)

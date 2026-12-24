@@ -12,3 +12,7 @@ Callback
 .. doxygenclass:: Module::Callback< void >
    :project: iec104-python
    :members:
+
+.. doxygenclass:: Module::CallbackScope
+   :project: iec104-python
+   :members:

@@ -21,7 +21,7 @@ redundancy group. The mode is fixed at construction:
 
 ``c104.ServerMode.SINGLE_REDUNDANCY_GROUP``
     All connections form one group. Only the connection that received STARTDT last carries user data; STARTDT on
-    another connection closes every connection of the group that is not stopped (104 10.7). Spontaneous events raised
+    another connection closes every other started connection of the group (104 10.7). Spontaneous events raised
     while no connection is started wait in the event buffer, and events not yet acknowledged are sent again on the
     next started connection (104 10.6).
 
@@ -32,9 +32,12 @@ redundancy group. The mode is fixed at construction:
 
 In the redundancy group modes:
 
-* only spontaneous events are buffered; periodic and background data and replies are sent only while a connection is
-  started;
-* the event buffer holds 100 ASDUs; when it is full, the oldest one is dropped;
+* only spontaneous events are accepted while no connection is started; periodic and background data are produced only
+  while a connection of the server is started. They use the same buffer as the events: what was not acknowledged is
+  sent again after a switch-over, and with several groups a group without a started connection keeps them as long as
+  a connection of another group is started. Replies are never buffered;
+* the event buffer has room for 100 ASDUs of the maximum size, more when they are short; when it is full, the oldest
+  ones are dropped;
 * STOPDT on a connection ends its selections (select-and-execute), its pending replies and its file transfer, so a
   switch-over never carries them to the next started connection;
 * replies (ACT_CON, ACT_TERM, interrogation responses) that were sent but not acknowledged before a switch-over are

@@ -205,7 +205,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> single_info = c104.SingleInfo(on=True, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> single_info = c104.SingleInfo(on=True, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "on"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("on", &Object::SingleInfo::isOn,
@@ -245,7 +245,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> single_cmd = c104.SingleCmd(on=True, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+>>> single_cmd = c104.SingleCmd(on=True, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "on"_a, "qualifier"_a = CS101_QualifierOfCommand::NONE,
           "recorded_at"_a = py::none())
@@ -288,7 +288,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> double_info = c104.DoubleInfo(state=c104.Double.ON, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> double_info = c104.DoubleInfo(state=c104.Double.ON, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "state"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("state", &Object::DoubleInfo::getState,
@@ -329,7 +329,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+>>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "state"_a, "qualifier"_a = CS101_QualifierOfCommand::NONE,
           "recorded_at"_a = py::none())
@@ -380,7 +380,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> step_info = c104.StepInfo(position=c104.Int7(2), transient=False, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> step_info = c104.StepInfo(position=c104.Int7(2), transient=False, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "position"_a, "transient"_a = false, "quality"_a = Quality::None,
           "recorded_at"_a = py::none())
@@ -425,7 +425,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> step_cmd = c104.StepCmd(direction=c104.Step.HIGHER, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+>>> step_cmd = c104.StepCmd(direction=c104.Step.HIGHER, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "direction"_a, "qualifier"_a = CS101_QualifierOfCommand::NONE,
           "recorded_at"_a = py::none())
@@ -473,7 +473,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> binary_info = c104.BinaryInfo(blob=c104.Byte32(2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> binary_info = c104.BinaryInfo(blob=c104.Byte32(2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "blob"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("blob", &Object::BinaryInfo::getBlob,
@@ -512,7 +512,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> binary_cmd = c104.BinaryCmd(blob=c104.Byte32(1234), recorded_at=datetime.datetime.now(datetime.utc))
+>>> binary_cmd = c104.BinaryCmd(blob=c104.Byte32(1234), recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "blob"_a, "recorded_at"_a = py::none())
       .def_property_readonly("blob", &Object::BinaryCmd::getBlob,
@@ -553,7 +553,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "actual"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("actual", &Object::NormalizedInfo::getActual,
@@ -623,7 +623,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+>>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "target"_a, "qualifier"_a = LimitedUInt7(0),
           "recorded_at"_a = py::none())
@@ -667,7 +667,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> scaled_info = c104.ScaledInfo(actual=c104.Int16(-2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> scaled_info = c104.ScaledInfo(actual=c104.Int16(-2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "actual"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("actual", &Object::ScaledInfo::getActual,
@@ -709,7 +709,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> scaled_cmd = c104.ScaledCmd(target=c104.Int16(-2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+>>> scaled_cmd = c104.ScaledCmd(target=c104.Int16(-2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "target"_a, "qualifier"_a = LimitedUInt7(0),
           "recorded_at"_a = py::none())
@@ -749,7 +749,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> short_info = c104.ShortInfo(actual=23.45, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> short_info = c104.ShortInfo(actual=23.45, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "actual"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("actual", &Object::ShortInfo::getActual,
@@ -795,7 +795,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> short_cmd = c104.ShortCmd(target=-23.45, qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+>>> short_cmd = c104.ShortCmd(target=-23.45, qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "target"_a, "qualifier"_a = LimitedUInt7(0),
           "recorded_at"_a = py::none())
@@ -980,7 +980,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "counter"_a, "sequence"_a = LimitedUInt5(0),
           "quality"_a = BinaryCounterQuality::None,
@@ -1037,7 +1037,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> single_event = c104.ProtectionEventInfo(state=c104.EventState.ON, elapsed_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> single_event = c104.ProtectionEventInfo(state=c104.EventState.ON, elapsed_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "state"_a, "elapsed_ms"_a = LimitedUInt16(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())
@@ -1090,7 +1090,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "events"_a, "relay_duration_ms"_a = LimitedUInt16(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())
@@ -1144,7 +1144,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "circuits"_a, "relay_operating_ms"_a = LimitedUInt16(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())
@@ -1192,7 +1192,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> status_and_changed = c104.StatusAndChanged(status=c104.PackedSingle.I0|c104.PackedSingle.I5, changed=c104.PackedSingle(15), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+>>> status_and_changed = c104.StatusAndChanged(status=c104.PackedSingle.I0|c104.PackedSingle.I5, changed=c104.PackedSingle(15), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "status"_a, "changed"_a = static_cast<FieldSet16>(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())

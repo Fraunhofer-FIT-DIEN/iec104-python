@@ -80,7 +80,7 @@ Parameters
 ----------
 cert: str
     path to certificate file
-key: bool
+key: str
     path to certificates private key file
 passphrase: str
     password required to decrypt the certificates private key file

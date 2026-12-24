@@ -1,7 +1,7 @@
 .. _c104.UInt16:
 
-Usigned Integer (16-bit)
-########################
+Unsigned Integer (16-bit)
+#########################
 
 .. autoclass:: c104.UInt16
    :members:

@@ -9,3 +9,9 @@ Types
 
 .. doxygenfunction:: printDebugMessage
    :project: iec104-python
+
+.. doxygenfunction:: enableDebug
+   :project: iec104-python
+
+.. doxygenfunction:: disableDebug
+   :project: iec104-python

@@ -170,8 +170,8 @@ Step 4: events while no connection is there
   True for a report that was kept.
 * In the default mode the same ``transmit`` returns False and the report is gone. This alone can be a reason to use
   ``SINGLE_REDUNDANCY_GROUP``, even with a single connection.
-* The buffer holds 100 messages; beyond that the oldest are dropped. Only spontaneous reports are kept, not periodic
-  ones and not answers.
+* The buffer holds at least 100 messages, more when they are short; beyond that the oldest are dropped. While no
+  connection is started only spontaneous reports are kept, not periodic ones and not answers.
 * A report counts as delivered when the client acknowledged it. What was sent but not acknowledged when a
   connection broke is sent again on the next one, so a client can see a report twice, never not at all.
   ``Server.queued_message_count`` counts the reports that wait or are not acknowledged yet.

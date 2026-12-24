@@ -12,6 +12,9 @@ List
    cs101qualifierofcommand
    cs101qualifierofcounterinterrogation
    cs101qualifierofinterrogation
+   cs101qualifierofresetprocess
+   cs101kindofparameter
+   infocategory
    unexpectedmessagecause
    debug
    doublepointvalue

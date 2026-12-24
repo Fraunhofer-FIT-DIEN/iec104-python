@@ -120,7 +120,7 @@ class BinaryCmd(Information):
 
         Example
         -------
-        >>> binary_cmd = c104.BinaryCmd(blob=c104.Byte32(1234), recorded_at=datetime.datetime.now(datetime.utc))
+        >>> binary_cmd = c104.BinaryCmd(blob=c104.Byte32(1234), recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def blob(self) -> Byte32:
@@ -160,7 +160,7 @@ class BinaryCounterInfo(Information):
 
         Example
         -------
-        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def counter(self) -> int:
@@ -232,7 +232,7 @@ class BinaryInfo(Information):
 
         Example
         -------
-        >>> binary_info = c104.BinaryInfo(blob=c104.Byte32(2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> binary_info = c104.BinaryInfo(blob=c104.Byte32(2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def blob(self) -> Byte32:
@@ -1839,7 +1839,7 @@ class Debug:
         """
 class Double:
     """
-    This enum contains all valid IEC60870 step command values to identify and send step commands.
+    This enum contains all valid IEC60870 double point values to interpret and send double point information and commands.
     """
     INDETERMINATE: typing.ClassVar[Double]
     INTERMEDIATE: typing.ClassVar[Double]
@@ -1871,7 +1871,7 @@ class DoubleCmd(Information):
 
         Example
         -------
-        >>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> double_cmd = c104.DoubleCmd(state=c104.Double.ON, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def qualifier(self) -> Qoc | int:
@@ -1914,7 +1914,7 @@ class DoubleInfo(Information):
 
         Example
         -------
-        >>> double_info = c104.DoubleInfo(state=c104.Double.ON, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> double_info = c104.DoubleInfo(state=c104.Double.ON, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def quality(self) -> Quality:
@@ -2543,7 +2543,7 @@ class NormalizedCmd(Information):
 
         Example
         -------
-        >>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+        >>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def qualifier(self) -> UInt7:
@@ -2630,7 +2630,7 @@ class NormalizedInfo(Information):
 
         Example
         -------
-        >>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def actual(self) -> NormalizedFloat:
@@ -3376,7 +3376,7 @@ class ProtectionCircuitInfo(Information):
 
         Example
         -------
-        >>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> output_circuits = c104.ProtectionCircuitInfo(circuits=c104.OutputCircuits.PhaseL1|c104.OutputCircuits.PhaseL2, relay_operating_ms=35000, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def circuits(self) -> OutputCircuits:
@@ -3423,7 +3423,7 @@ class ProtectionEventInfo(Information):
 
         Example
         -------
-        >>> single_event = c104.ProtectionEventInfo(state=c104.EventState.ON, elapsed_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> single_event = c104.ProtectionEventInfo(state=c104.EventState.ON, elapsed_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def elapsed_ms(self) -> UInt16:
@@ -3470,7 +3470,7 @@ class ProtectionStartInfo(Information):
 
         Example
         -------
-        >>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def events(self) -> StartEvents:
@@ -3788,7 +3788,7 @@ class ScaledCmd(Information):
 
         Example
         -------
-        >>> scaled_cmd = c104.ScaledCmd(target=c104.Int16(-2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+        >>> scaled_cmd = c104.ScaledCmd(target=c104.Int16(-2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def qualifier(self) -> UInt7:
@@ -3831,7 +3831,7 @@ class ScaledInfo(Information):
 
         Example
         -------
-        >>> scaled_info = c104.ScaledInfo(actual=c104.Int16(-2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> scaled_info = c104.ScaledInfo(actual=c104.Int16(-2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def actual(self) -> Int16:
@@ -3871,7 +3871,7 @@ class Server:
         select_timeout_ms: int
             execution for points in SELECT_AND_EXECUTE mode must arrive within this interval to succeed
         max_connections: int
-            maximum number of clients allowed to connect
+            maximum number of clients allowed to connect, 0 and every value above 100 = 100, the limit of lib60870
         transport_security: c104.TransportSecurity, optional
             TLS configuration object
         mode: c104.ServerMode
@@ -4901,7 +4901,7 @@ class Server:
     @property
     def queued_message_count(self) -> int:
         """
-        number of ASDUs waiting in the event buffers of the redundancy groups, summed over all groups; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP and before the first start (read-only)
+        number of ASDUs waiting in the event buffers of the redundancy groups, summed over the groups added by add_redundancy_group; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP, in mode MULTIPLE_REDUNDANCY_GROUPS without an added group and before the first start (read-only)
         """
     @property
     def redundancy_groups(self) -> list[str]:
@@ -4911,8 +4911,7 @@ class Server:
     @property
     def max_connections(self) -> int:
         """
-        maximum number of open connections, 0 = no limit. While the server is running, a lower limit applies to new
-        connections immediately, a higher limit takes effect at the next start()
+        maximum number of open connections, 0 and every value above 100 = 100, the limit of lib60870. While the server is running, a lower limit applies to new connections immediately, a higher limit takes effect at the next start()
         """
     @max_connections.setter
     def max_connections(self, value: int) -> None:
@@ -5107,7 +5106,7 @@ class ShortCmd(Information):
 
         Example
         -------
-        >>> short_cmd = c104.ShortCmd(target=-23.45, qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.utc))
+        >>> short_cmd = c104.ShortCmd(target=-23.45, qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def qualifier(self) -> UInt7:
@@ -5154,7 +5153,7 @@ class ShortInfo(Information):
 
         Example
         -------
-        >>> short_info = c104.ShortInfo(actual=23.45, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> short_info = c104.ShortInfo(actual=23.45, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def actual(self) -> float:
@@ -5198,7 +5197,7 @@ class SingleCmd(Information):
 
         Example
         -------
-        >>> single_cmd = c104.SingleCmd(on=True, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> single_cmd = c104.SingleCmd(on=True, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def on(self) -> bool:
@@ -5241,7 +5240,7 @@ class SingleInfo(Information):
 
         Example
         -------
-        >>> single_info = c104.SingleInfo(on=True, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> single_info = c104.SingleInfo(on=True, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def on(self) -> bool:
@@ -5594,7 +5593,7 @@ class StatusAndChanged(Information):
 
         Example
         -------
-        >>> status_and_changed = c104.StatusAndChanged(status=c104.PackedSingle.I0|c104.PackedSingle.I5, changed=c104.PackedSingle(15), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> status_and_changed = c104.StatusAndChanged(status=c104.PackedSingle.I0|c104.PackedSingle.I5, changed=c104.PackedSingle(15), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def changed(self) -> PackedSingle:
@@ -5654,7 +5653,7 @@ class StepCmd(Information):
 
         Example
         -------
-        >>> step_cmd = c104.StepCmd(direction=c104.Step.HIGHER, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> step_cmd = c104.StepCmd(direction=c104.Step.HIGHER, qualifier=c104.Qoc.SHORT_PULSE, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def direction(self) -> Step:
@@ -5699,7 +5698,7 @@ class StepInfo(Information):
 
         Example
         -------
-        >>> step_info = c104.StepInfo(position=c104.Int7(2), transient=False, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.utc))
+        >>> step_info = c104.StepInfo(position=c104.Int7(2), transient=False, quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def position(self) -> Int7:
@@ -6116,7 +6115,7 @@ class TransportSecurity:
         ----------
         cert: str
             path to certificate file
-        key: bool
+        key: str
             path to certificates private key file
         passphrase: str
             password required to decrypt the certificates private key file

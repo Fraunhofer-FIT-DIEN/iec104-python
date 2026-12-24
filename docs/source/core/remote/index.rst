@@ -6,6 +6,7 @@ Remote
 
    connection
    redundancygroup
+   peer
    filetransfererror
    transportsecurity
    message/index

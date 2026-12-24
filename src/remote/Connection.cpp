@@ -2164,7 +2164,8 @@ void Connection::refuseWaitInCallback(const char *name,
         std::string(name) +
         " cannot wait for the response in a callback: the callback blocks "
         "the thread that called it until the response or the timeout. Call "
-        "it with wait_for_response=False or from another thread");
+        "it from another thread, or with wait_for_response=False where the "
+        "call has this parameter");
   }
 }
 
@@ -2175,8 +2176,8 @@ bool Connection::sendFromOwnThread(const char *name,
     throw std::runtime_error(
         std::string(name) +
         " cannot wait for the response in a callback: the callback blocks "
-        "the thread that receives it. Call it with wait_for_response=False "
-        "or from another thread");
+        "the thread that receives it. Call it from another thread, or with "
+        "wait_for_response=False where the call has this parameter");
   }
   return sendLater(std::move(work));
 }
