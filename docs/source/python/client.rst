@@ -30,9 +30,11 @@ The server must keep one process image for the connections of a group, for c104 
 Calls from callbacks
 --------------------
 
-The callbacks of a client, its connections and its points run on the receive thread of the connection. What a
-callback may call, and what is sent only after it returned, is described in :ref:`c104.SecurityAudits` under "Sending from a
-callback". ``Client.stop()`` raises ``RuntimeError`` in every callback of the client.
+The callbacks of a client, its connections and its points run on the receive thread of the connection;
+``Point.on_timer`` runs on the thread of the client. What a callback may call, and
+what is sent only after it returned, is described in :ref:`c104.SecurityAudits` under "Sending from a callback". No
+callback waits: ``Client.stop()``, ``Server.stop()`` and every call that waits for a response raise ``RuntimeError`` in
+every callback.
 
 Command timeout
 ---------------

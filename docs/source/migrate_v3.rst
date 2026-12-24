@@ -303,8 +303,29 @@ If ``Point.on_receive`` returns ``FAILURE``, raises or returns an invalid value,
 after the callback returned. ``Point.info = info`` stores a copy, so the assigned object is never changed and several
 points no longer share one object.
 
-``Server.stop()`` and ``Client.stop()`` raise ``RuntimeError`` inside a callback of the same server or client (v2:
-deadlock); call them from another thread.
+A callback never waits, neither for a response nor for a thread. A callback blocks the thread that called it, and
+two objects whose callbacks waited for each other never returned:
+
+* A call that waits for a response of the remote side raises ``RuntimeError`` in every callback: ``Point.read``,
+  ``Point.transmit`` of a command, the file transfers and the commands of ``Connection`` with
+  ``wait_for_response=True`` (v2: possible in the callbacks that do not run on the thread of a connection, for example
+  ``Point.on_timer`` and the callbacks of a server; a deadlock in a callback of the same connection). Send without waiting and handle the answer in its own callback, or hand the call to another
+  thread:
+
+  >>> def on_timer(point: c104.Point) -> None:
+  ...     connection.interrogation(common_address=47, wait_for_response=False)  # v2: waited for the result
+  ...     work.put(point.read)  # or: a worker thread of the application calls it and gets the result
+
+* In a callback of a connection, everything sent on a client connection, the same or another one, is sent after the
+  callback returned; the return value only says that the call is queued (v2: a call on another connection ran at once).
+* ``Server.stop()`` and ``Client.stop()`` raise ``RuntimeError`` in every callback, also in a callback of another
+  object (v2: deadlock in a callback of the same object, possible in all others); call them from another thread.
+* ``Connection.connect()``, ``Connection.disconnect()``, ``Client.remove_connection()``, ``Client.disconnect_all()``
+  and ``Client.reconnect_all()`` return at once in every callback, the link is closed or opened afterwards (v2: they
+  returned when it was done, except in a callback of the same connection, where they blocked forever).
+
+A call that waits for a response returns ``False`` as soon as the connection is closed (v2: after the command
+timeout). See :ref:`c104.SecurityAudits`, section "Sending from a callback".
 
 Select and execute
 ------------------
@@ -326,7 +347,8 @@ Transport security
 >>> server_tls = c104.TransportSecurity(validate=True, only_known=True)
 >>> client_tls = c104.TransportSecurity(validate=True, only_known=True)
 
-* A ``c104.TransportSecurity`` is read-only as soon as it is passed to ``c104.Client``.
+* A ``c104.TransportSecurity`` is read-only as soon as it is passed to a ``c104.Server`` or a ``c104.Client``; a setter
+  then raises ``ValueError``.
 
 Other changes
 -------------

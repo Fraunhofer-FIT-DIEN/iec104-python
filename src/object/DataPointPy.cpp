@@ -250,8 +250,8 @@ SUCCESS and NONE keep the received value. Exceptions are passed to **sys.unraisa
 
 A magic point (**Station.add_magic_point**) takes the information of every command it receives. On a server it confirms in the type of the request and, after a positive execute, sends the commanded state in the matching monitoring type at the same address: with cause RETURN_INFO_REMOTE for single, double and step position, else SPONTANEOUS. A select is confirmed without keeping a selection. On a client it takes every monitoring type and every parameter of measured values that arrives at its address, also the return information of a command it sent itself. **previous_info** is None while the point had no information.
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -307,8 +307,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -367,8 +367,8 @@ Interval-based (``report_ms``-driven) dispatch only happens while the server has
 client connection. With no connected client the periodic timers do not fire and this callback is not
 called until a client is connected again.
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -424,8 +424,8 @@ The timer callback only fires while the server has at least one active client co
 connected client the periodic timer is not dispatched and this callback is not called until a client
 is connected again.
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.

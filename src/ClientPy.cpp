@@ -114,7 +114,7 @@ disconnect all connections and stop client
 Raises
 ------
 RuntimeError
-    if called from a callback of this client, stop() would wait for the thread the callback is running on
+    if called from a callback, of this client or of another object: stop() waits for threads, and a callback must not wait
 
 Example
 -------
@@ -206,7 +206,8 @@ Example
 
 close and remove an existing remote server connection from this client
 
-A removed connection cannot be connected again, add a new connection instead.
+A removed connection cannot be connected again, add a new connection instead. Called from a callback, the call returns
+at once and the connection is closed afterwards.
 
 Parameters
 ----------
@@ -269,6 +270,8 @@ Example
 
 close and reopen all connections
 
+Called from a callback, the call returns at once and the connections are closed and opened afterwards.
+
 Example
 -------
 >>> my_client.reconnect_all()
@@ -277,6 +280,8 @@ Example
            R"def(disconnect_all(self: c104.Client) -> None
 
 close all connections
+
+Called from a callback, the call returns at once and the connections are closed afterwards.
 
 Example
 -------
@@ -319,8 +324,8 @@ Callable Returns
 -----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -368,8 +373,8 @@ Callable Returns
 -----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -420,8 +425,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.

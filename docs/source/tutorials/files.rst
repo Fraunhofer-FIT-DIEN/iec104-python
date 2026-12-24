@@ -158,8 +158,8 @@ Step 4: delete
 it when a new file appears, for example a disturbance record.
 
 ``Connection.on_file_directory`` gets the whole directory, also one that the server had to send in several
-messages. To fetch a file right away, hand the work to another thread: ``read_file`` in the callback itself would
-wait for an answer on the thread that receives it (:ref:`c104.Callbacks`).
+messages. To fetch a file right away, hand the work to another thread: ``read_file`` in the callback itself raises
+``RuntimeError``, because it would wait for answers on the thread that receives them (:ref:`c104.Callbacks`).
 
 Step 5: a failed transfer
 -------------------------

@@ -404,8 +404,11 @@ def render_callbacks() -> str:
         "* A callback should return quickly: while it runs, the connection it belongs to handles nothing else. "
         "Work that takes time belongs on another thread; a command is then answered later with "
         "``IncomingMessage.confirm`` (:doc:`../tutorials/modbus`).",
-        "* ``Server.stop()`` and ``Client.stop()`` cannot be called from a callback of the same server or client "
-        "(``RuntimeError``). What else may be called from a callback: :ref:`c104.SecurityAudits`, section "
+        "* A callback never waits: ``Server.stop()``, ``Client.stop()`` and every call that waits for a response "
+        "of the remote side (``Point.read``, ``Point.transmit`` of a command, the file transfers, the commands of "
+        "``Connection`` with ``wait_for_response=True``) raise ``RuntimeError`` in every callback. Send with "
+        "``wait_for_response=False`` or from another thread. ``Connection.connect()`` and "
+        "``Connection.disconnect()`` return at once in a callback. More: :ref:`c104.SecurityAudits`, section "
         '"Sending from a callback".',
         "",
     ]

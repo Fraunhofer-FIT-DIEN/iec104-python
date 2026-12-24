@@ -238,6 +238,8 @@ Example
 
 close connection to remote terminal unit (server)
 
+Called from a callback, the call returns at once and the connection is closed afterwards.
+
 Example
 -------
 >>> my_connection.disconnect()
@@ -791,8 +793,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -851,8 +853,8 @@ bool
     True claims the ASDU, False leaves it to the connection
 
 The callable runs on the communication thread of the connection and blocks it until it returns: no further message
-of this connection is handled meanwhile. **Server.stop()** and **Client.stop()** of the owning instance wait for that
-thread and raise a **RuntimeError** when called from within the callable.
+of this connection is handled meanwhile. **Server.stop()**, **Client.stop()** and every call that waits for a response
+of the remote side raise a **RuntimeError** in a callable.
 
 Example
 -------
@@ -977,8 +979,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -1028,8 +1030,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.
@@ -1078,8 +1080,8 @@ Callable Returns
 ----------------
 None
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.

@@ -217,7 +217,7 @@ per call stops all of that, and two objects whose callbacks wait for each other 
 ``Connection.on_unexpected_message``), or hand the call to another thread, as the worker above does.
 
 Until v2 such a call was possible in the callbacks that do not run on the thread of a connection, for example
-``Point.on_timer``, the callbacks of a server and ``Client.on_station_initialized``.
+``Point.on_timer`` and the callbacks of a server.
 
 **No callback waits for a thread.** ``Client.stop`` and ``Server.stop`` wait until the threads of the object have
 ended and raise a ``RuntimeError`` in every callback, also in a callback of another object; until v2 only the callbacks

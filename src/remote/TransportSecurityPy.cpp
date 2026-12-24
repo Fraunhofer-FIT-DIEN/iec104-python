@@ -411,8 +411,8 @@ None
 If the callable raises an exception, the exception is passed to **sys.unraisablehook** with the callable as object and
 the callable stays registered.
 
-The callable runs on an internal communication thread. **Server.stop()** and **Client.stop()** of the owning instance wait for that thread and
-raise a **RuntimeError** when called from within the callable; call them from another thread instead.
+The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
 thread after the call returned.

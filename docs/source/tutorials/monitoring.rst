@@ -33,7 +33,7 @@ A server can report a point in several ways. This tutorial adds them one by one 
      - ``c104.Batch``
      - as given
 
-The fourth way, on request of the client, is the subject of :doc:`discovery`.
+A sixth way, on request of the client, is the subject of :doc:`discovery`.
 
 The client is the same in all steps: one callback prints whatever arrives.
 

@@ -39,7 +39,7 @@ side demands other values. **Both sides must use the same values**; nothing in t
    * - w
      - ``receive_window_size``
      - 8
-     - a receiver acknowledges at the latest after w frames; at most two thirds of k
+     - a receiver acknowledges at the latest after w frames; must not exceed k, the standard recommends at most two thirds of k
 
 What they mean in practice:
 
