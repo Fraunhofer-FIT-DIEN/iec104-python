@@ -1,7 +1,8 @@
 Migrating to v3
 ===============
 
-This page lists the changes of c104 3.0.0 that may require changes in your code, with before/after examples.
+This page lists the changes of c104 3 that may require changes in your code, with before/after examples. A change that
+came after 3.0.0 names its version.
 The complete list is in the :doc:`changelog`.
 
 Timestamps are c104.DateTime
@@ -305,7 +306,8 @@ If ``Point.on_receive`` returns ``FAILURE``, raises or returns an invalid value,
 after the callback returned. ``Point.info = info`` stores a copy, so the assigned object is never changed and several
 points no longer share one object.
 
-A callback never waits, neither for a response nor for a thread. A callback blocks the thread that called it, and
+Since 3.0.1 a callback never waits, neither for a response nor for a thread (3.0.0 refused this only in a callback of
+the same connection, client or server). A callback blocks the thread that called it, and
 two objects whose callbacks waited for each other never returned:
 
 * A call that waits for a response of the remote side raises ``RuntimeError`` in every callback: ``Point.read``,
@@ -327,8 +329,8 @@ two objects whose callbacks waited for each other never returned:
   and ``Client.reconnect_all()`` return at once in every callback, the link is closed or opened afterwards (v2: they
   returned when it was done, except in a callback of the same connection, where they blocked forever).
 
-A call that waits for a response returns ``False`` as soon as the connection is closed (v2: after the command
-timeout). See :ref:`c104.SecurityAudits`, section "Sending from a callback".
+A call that waits for a response returns ``False`` as soon as the connection is closed (since 3.0.1, before: after the
+command timeout). See :ref:`c104.SecurityAudits`, section "Sending from a callback".
 
 Select and execute
 ------------------
@@ -363,7 +365,7 @@ Other changes
 * ``c104.StepInfo`` takes ``position`` as documented (v2: ``state``).
 * A number outside the range of its class (``c104.UInt7(200)``) raises ``OverflowError`` (v2: ``IndexError``).
 * ``point.related_io_address`` is ``None`` if it was not set (v2: 0, which is a valid address).
-* ``connection.disconnected_at`` is ``None`` for a connection that was never open (v2: 1970-01-01).
+* ``connection.disconnected_at`` is ``None`` for a connection that was never open (since 3.0.1, before: 1970-01-01).
 * ``repr(point)`` contains ``timestamped``.
 
 Common address of a station
