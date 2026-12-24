@@ -270,10 +270,10 @@ void Connection::clearSpontaneousDirectory() {
 }
 
 void Connection::beginFileTransfer() {
-  if (isOwnThread()) {
+  if (isOwnThread() || Module::CallbackScope::active()) {
     throw std::runtime_error(
-        "A file transfer cannot run in a callback of the same connection: the "
-        "callback blocks the thread that receives the answers. Call it from "
+        "A file transfer cannot run in a callback: the callback blocks the "
+        "thread that called it until the transfer ended. Call it from "
         "another thread");
   }
   std::lock_guard<std::mutex> const lock(file_inbox_mutex);

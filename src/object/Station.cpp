@@ -312,6 +312,10 @@ Station::addMagicPoint(const std::uint_fast32_t informationObjectAddress) {
 }
 
 bool Station::removePoint(const std::uint_fast32_t informationObjectAddress) {
+  // declared before the lock: the last reference to the point may be dropped
+  // here, and its callbacks release python objects, whose finalizers may call
+  // back into this station; that must not happen under points_mutex
+  std::shared_ptr<DataPoint> point;
   std::scoped_lock<Module::GilAwareMutex> const lock(points_mutex);
 
   DEBUG_PRINT(Debug::Station,
@@ -322,7 +326,7 @@ bool Station::removePoint(const std::uint_fast32_t informationObjectAddress) {
     return false;
   }
 
-  auto const point = it->second;
+  point = it->second;
   pointIoaMap.erase(it);
   points.erase(std::remove(points.begin(), points.end(), point), points.end());
   {

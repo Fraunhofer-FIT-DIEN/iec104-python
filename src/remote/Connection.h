@@ -416,6 +416,19 @@ public:
   void setClosed();
 
   /**
+   * @brief let every call that waits for a response return now, as failed:
+   * the link is closed and no response can arrive
+   */
+  void abortPendingResponses();
+
+  /**
+   * @brief the client stops: drop a pending initialization and wake everyone
+   * who waits for a response, so the thread of the client can be joined
+   * without waiting for a command timeout
+   */
+  void abortForStop();
+
+  /**
    * @brief close the socket of a connection that opened after disconnect()
    * was requested while it was still connecting (OPEN_AWAIT_CLOSED)
    * @details runs on a neutral thread started by setOpen(), so it neither
@@ -988,12 +1001,28 @@ private:
   void connectImpl(bool automatic);
 
   /**
-   * @brief check if the calling thread runs a handler of this connection
+   * @brief check if the calling thread runs a handler of this connection or
+   * the ASDU handler of any connection
    * @details true on the receive thread inside a lib60870 handler (and on a
    * TLS event thread, see Module::ScopedThreadOwner::ANY); closing the
-   * lib60870 connection there would join the calling thread (SECURITY.md M2)
+   * lib60870 connection there would join the calling thread (SECURITY.md M2).
+   * Also true inside the ASDU handler of another connection: lib60870 holds
+   * the state lock of that connection there, so two connections whose
+   * callbacks send on or close each other would wait for each other forever
    */
   bool isOwnThread() const noexcept;
+
+  /**
+   * @brief must a close or reopen of the link, which joins the receive
+   * thread, run on a neutral thread? True on a receive thread and inside
+   * every python callback: the callback of another object may be waited for
+   * by exactly the thread that would be joined here
+   */
+  bool joinsLater() const noexcept;
+
+  /// @brief key for Module::ScopedThreadOwner: the calling thread runs the
+  /// ASDU handler of some connection, with the lib60870 state lock held
+  inline static const char asduHandlerTag{0};
 
   /**
    * @brief run a send once the current callback returned: lib60870 holds the
@@ -1004,7 +1033,18 @@ private:
   bool sendLater(std::function<void(Connection &)> work);
 
   /**
-   * @brief a command issued from a callback of this connection: sent once
+   * @brief refuse a call that waits for a response inside a python callback
+   * of any object, on any thread: the callback would block its thread (a
+   * receive thread, the run thread of a client or server, the caller) until
+   * the response or the timeout
+   * @param name name of the call for the message
+   * @param wait_for_response the call is refused only if it waits
+   * @throws std::runtime_error inside a python callback
+   */
+  static void refuseWaitInCallback(const char *name, bool wait_for_response);
+
+  /**
+   * @brief a command issued from a callback of a connection: sent once
    * the callback returned
    * @throws std::runtime_error if the caller wants to wait for the response,
    * which the blocked thread itself would have to receive
@@ -1118,6 +1158,12 @@ private:
    * handler
    */
   void setState(ConnectionState connectionState);
+
+  /**
+   * @brief change the state only if it still is the expected one, and notify
+   * @return if the state was changed
+   */
+  bool transition(ConnectionState expected, ConnectionState desired);
 
   /**
    * @brief emit the state change callback and diagnostic for a transition that

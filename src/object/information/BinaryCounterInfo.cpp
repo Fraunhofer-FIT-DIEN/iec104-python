@@ -125,11 +125,16 @@ void BinaryCounterInfo::setQualityImpl(const InfoQuality val) {
 
 std::string BinaryCounterInfo::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " counter=" << std::to_string(counter)
-      << ", sequence=" << std::to_string(sequence.get())
-      << ", quality=" << BinaryCounterQuality_toString(quality);
-  if (frozen.has_value()) {
-    oss << ", frozen=" << std::to_string(frozen->value);
+  {
+    // value members are written under the state mutex, a freeze requested by
+    // a master runs on a lib60870 thread
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " counter=" << std::to_string(counter)
+        << ", sequence=" << std::to_string(sequence.get())
+        << ", quality=" << BinaryCounterQuality_toString(quality);
+    if (frozen.has_value()) {
+      oss << ", frozen=" << std::to_string(frozen->value);
+    }
   }
   oss << ", " << Information::base_toString() << ">";
   return oss.str();

@@ -52,8 +52,12 @@ void ShortInfo::setQualityImpl(const InfoQuality val) {
 
 std::string ShortInfo::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " actual=" << std::to_string(actual)
-      << ", quality=" << Quality_toString(quality) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " actual=" << std::to_string(actual)
+        << ", quality=" << Quality_toString(quality) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }

@@ -401,17 +401,20 @@ bool IncomingMessage::requireConfirmation() const {
 }
 
 bool IncomingMessage::isSelectCommand() const {
-  auto cmd = std::dynamic_pointer_cast<Object::Command>(info);
+  // getInfo(): next() replaces the information under access_mutex
+  auto cmd = std::dynamic_pointer_cast<Object::Command>(getInfo());
   return cmd && cmd->isSelectable() && cmd->isSelect();
 }
 
 std::string IncomingMessage::toString() const {
+  // getInfo(): next() replaces the information under access_mutex
+  const auto current = getInfo();
   std::ostringstream oss;
   oss << "<c104.IncomingMessage common_address="
       << std::to_string(commonAddress)
       << ", io_address=" << std::to_string(informationObjectAddress)
       << ", type=" << TypeID_toString(type)
-      << ", info=" << (info ? info->name() : "none")
+      << ", info=" << (current ? current->name() : "none")
       << ", cot=" << CS101_CauseOfTransmission_toString(causeOfTransmission)
       << ", number_of_objects=" << std::to_string(numberOfObjects)
       << ", test=" << bool_toString(test)

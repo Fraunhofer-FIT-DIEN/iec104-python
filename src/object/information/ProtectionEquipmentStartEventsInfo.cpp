@@ -51,9 +51,13 @@ void ProtectionEquipmentStartEventsInfo::setQualityImpl(const InfoQuality val) {
 
 std::string ProtectionEquipmentStartEventsInfo::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " events=" << StartEvents_toString(events)
-      << ", relay_duration_ms=" << std::to_string(relay_duration_ms.get())
-      << ", quality=" << Quality_toString(quality) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " events=" << StartEvents_toString(events)
+        << ", relay_duration_ms=" << std::to_string(relay_duration_ms.get())
+        << ", quality=" << Quality_toString(quality) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }

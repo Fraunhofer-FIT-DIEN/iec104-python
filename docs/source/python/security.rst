@@ -189,19 +189,39 @@ Sending from a callback
 
 lib60870 holds the lock of a client connection while it calls the handler of a received ASDU. Whatever a callback
 of a ``Connection`` (``Point.on_receive`` of a client-sided point, ``Connection.on_receive_asdu``,
-``Client.on_new_point`` ...) sends on the **same** connection is therefore sent after the callback returned:
+``Client.on_new_point`` ...) sends on a client connection, the same or **another** one, is therefore sent after the
+callback returned:
 
 * ``send_asdu``, ``send_raw``, ``mute``, ``unmute`` and every command called with ``wait_for_response=False`` are
   queued; the return value only says that the call is queued.
-* A call that waits for the response raises a ``RuntimeError``: ``Point.read``, ``Point.transmit`` of a command, the
-  file transfers and the commands of ``Connection`` with ``wait_for_response=True``. The blocked thread itself would
-  have to receive the response. Hand such a call to another thread, as the worker above does.
+* A call that waits for the response raises a ``RuntimeError``, see below.
 
-Calls on another connection and every send of a server from its own callbacks are not affected: they run at once and
-return the real result, as in v2.
+``Connection.connect``, ``Connection.disconnect``, ``Client.remove_connection``, ``Client.disconnect_all`` and
+``Client.reconnect_all`` called in such a callback return at once as well; the connection is closed or opened after the
+callback returned.
 
-One combination can still block, as in v2: two client connections whose callbacks act on **each other** at the same
-moment. A callback of connection X that sends on, disconnects or removes connection Y waits for the lock of Y; if a
-callback of Y does the same with X at that moment, both wait forever. A callback that acts on another connection in
-one direction only (a proxy from A to B, a callback of a server that sends on a client connection) cannot run into
-this. Where both directions are needed, hand the call to another thread, as the worker above does.
+Until v2 a call on **another** connection ran at once and returned the real result. Two client connections whose
+callbacks sent on, disconnected or removed **each other** at the same moment then waited for each other forever. Where
+the real result is needed, hand the call to another thread, as the worker above does.
+
+Every send of a server from its own callbacks and a callback of a server that sends on a client connection without
+waiting are not affected: they run at once and return the real result.
+
+**No callback waits for a response.** In every callback, of a client, a connection, a server, a point or a
+``TransportSecurity``, on whatever thread it runs, a call that waits for the remote side raises a ``RuntimeError``:
+``Point.read``, ``Point.transmit`` of a command, the file transfers and the commands of ``Connection`` with
+``wait_for_response=True``. A callback blocks the thread that called it: a thread that receives messages, the thread of
+a client that also reconnects and runs the timers, or a thread of a server that serves a peer. A wait of some seconds
+per call stops all of that, and two objects whose callbacks wait for each other never return. Send with
+``wait_for_response=False`` and handle the answer in its own callback (``Point.on_receive``,
+``Connection.on_unexpected_message``), or hand the call to another thread, as the worker above does.
+
+Until v2 such a call was possible in the callbacks that do not run on the thread of a connection, for example
+``Point.on_timer``, the callbacks of a server and ``Client.on_station_initialized``.
+
+**No callback waits for a thread.** ``Client.stop`` and ``Server.stop`` wait until the threads of the object have
+ended and raise a ``RuntimeError`` in every callback, also in a callback of another object; until v2 only the callbacks
+of the same object were refused. ``Connection.connect``, ``Connection.disconnect``, ``Client.remove_connection``,
+``Client.disconnect_all`` and ``Client.reconnect_all`` return at once in every callback, the link is closed or opened
+afterwards; until v2 this was so only in a callback of a connection. Two objects whose callbacks stopped or closed
+**each other** at the same moment waited for each other forever.

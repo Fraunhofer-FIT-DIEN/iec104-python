@@ -47,8 +47,12 @@ void BinaryInfo::setQualityImpl(const InfoQuality val) {
 
 std::string BinaryInfo::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " blob=" << Byte32_toString(blob)
-      << ", quality=" << Quality_toString(quality) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " blob=" << Byte32_toString(blob)
+        << ", quality=" << Quality_toString(quality) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }

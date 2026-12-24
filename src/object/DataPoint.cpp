@@ -451,6 +451,14 @@ std::shared_ptr<Information> DataPoint::getInfo() const {
   return info;
 }
 
+void DataPoint::makeParameterWritable() {
+  std::lock_guard<std::mutex> const lock(info_mutex);
+  const auto parameter = std::dynamic_pointer_cast<Parameter>(info);
+  if (parameter && parameter->isReadonly()) {
+    info = parameter->writableCopy();
+  }
+}
+
 void DataPoint::normalizeTimeTag(Information &target, const bool timestamped) {
   if (timestamped) {
     if (!target.getRecordedAt().has_value()) {

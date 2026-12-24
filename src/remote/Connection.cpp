@@ -220,6 +220,23 @@ void Connection::setState(ConnectionState connectionState) {
   }
 }
 
+bool Connection::transition(ConnectionState expected,
+                            const ConnectionState desired) {
+  // connect(), disconnect() and the events of the receive thread decide on
+  // the state they read: a plain store would overwrite a transition another
+  // thread made in between and leave the connection in a state nobody leaves
+  const ConnectionState prev = expected;
+  if (prev == desired) {
+    // nothing to change and nothing to notify
+    return state.load() == desired;
+  }
+  if (!state.compare_exchange_strong(expected, desired)) {
+    return false;
+  }
+  notifyStateChange(prev, desired);
+  return true;
+}
+
 void Connection::notifyStateChange(ConnectionState prev,
                                    ConnectionState connectionState) {
   // the notification allocates and schedules: contain it here so a state
@@ -312,33 +329,68 @@ void Connection::connectImpl(const bool automatic) {
     return;
   }
 
-  ConnectionState const current = state.load();
-  if (current == OPEN || current == OPEN_MUTED || CLOSED_AWAIT_OPEN == current)
-    return;
+  // every transition is a compare and exchange: on a concurrent change the
+  // decision is taken again for the new state
+  for (;;) {
+    ConnectionState const current = state.load();
+    if (current == OPEN || current == OPEN_MUTED ||
+        CLOSED_AWAIT_OPEN == current)
+      return;
 
-  if (current == OPEN_AWAIT_CLOSED) {
+    if (current == OPEN_AWAIT_CLOSED) {
+      if (!transition(OPEN_AWAIT_CLOSED, CLOSED_AWAIT_OPEN)) {
+        continue;
+      }
+      // the pending close completes the connect: setOpen() of a pending
+      // opening, the reconnect of setClosed(), or closePendingOpen()
+      DEBUG_PRINT(Debug::Connection,
+                  "connect] Wait for closing before reconnecting to " +
+                      getConnectionString());
+      return;
+    }
+
+    // connect: leave CLOSED under parameters_mutex, so a protocol parameter
+    // write either completes before lib60870 reads the block or is refused.
+    // The notification runs after the unlock: it takes the callback mutex,
+    // and a python thread waiting there re-acquires the GIL, which must never
+    // happen under a plain mutex another thread may wait for with the GIL
+    bool changed = false;
+    {
+      std::lock_guard<std::mutex> const params_lock(parameters_mutex);
+      ConnectionState expected = current;
+      changed = state.compare_exchange_strong(expected, CLOSED_AWAIT_OPEN);
+      if (changed) {
+        everConnected.store(true);
+      }
+    }
+    if (changed) {
+      notifyStateChange(current, CLOSED_AWAIT_OPEN);
+      break;
+    }
+  }
+
+  // disconnect() sets keepClosed before it reads the state, and the state is
+  // published above before keepClosed is read here: one of both sees the
+  // other. A disconnect() that came between the test at the top and the
+  // transition may have returned already, so this reconnect gives up.
+  if (automatic && keepClosed.load()) {
+    if (!transition(CLOSED_AWAIT_OPEN, CLOSED)) {
+      // disconnect() saw the pending opening and waits for it to be closed
+      transition(OPEN_AWAIT_CLOSED, CLOSED);
+    }
     DEBUG_PRINT(Debug::Connection,
-                "connect] Wait for closing before reconnecting to " +
+                "connect] Skip reconnect, disconnected by the user: " +
                     getConnectionString());
-    setState(CLOSED_AWAIT_OPEN);
     return;
   }
 
   DEBUG_PRINT(Debug::Connection,
               "connect] Asynchronous connect to " + getConnectionString());
 
-  // connect: leave CLOSED under parameters_mutex, so a protocol parameter
-  // write either completes before lib60870 reads the block or is refused
-  {
-    std::lock_guard<std::mutex> const params_lock(parameters_mutex);
-    everConnected.store(true);
-    setState(CLOSED_AWAIT_OPEN);
-  }
-
-  if (isOwnThread()) {
-    // called from a callback on our own receive thread (SECURITY.md M2):
-    // CS104_Connection_close() would join this very thread, so the reopen
-    // runs on a neutral thread once the handler returned
+  if (joinsLater()) {
+    // called from a callback (SECURITY.md M2): CS104_Connection_close()
+    // would join a receive thread, this very one or one whose callback waits
+    // for the thread of this callback, so the reopen runs on a neutral thread
     try {
       runDetached([](Connection &self) { self.reopenLink(); });
     } catch (...) {
@@ -350,8 +402,31 @@ void Connection::connectImpl(const bool automatic) {
   reopenLink();
 }
 
+bool Connection::joinsLater() const noexcept {
+  return isOwnThread() || Module::CallbackScope::active();
+}
+
+void Connection::abortPendingResponses() {
+  {
+    std::lock_guard<Module::GilAwareMutex> const lock(
+        expectedResponseMap_mutex);
+    for (auto &entry : expectedResponseMap) {
+      if (entry.second >= COMMAND_AWAIT_CON) {
+        entry.second = COMMAND_FAILURE;
+      }
+    }
+  }
+  response_wait.notify_all();
+}
+
+void Connection::abortForStop() {
+  cancelInit();
+  abortPendingResponses();
+}
+
 bool Connection::isOwnThread() const noexcept {
-  return Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey);
+  return Module::ScopedThreadOwner::isCurrentThreadOwnedBy(instanceKey) ||
+         Module::ScopedThreadOwner::isCurrentThreadOwnedBy(&asduHandlerTag);
 }
 
 void Connection::runDetached(void (*work)(Connection &)) {
@@ -377,35 +452,41 @@ void Connection::disconnect() {
   // sticks: a reconnect queued by an earlier connection loss must not undo it
   keepClosed.store(true);
 
-  ConnectionState const current = state.load();
-  if (CLOSED == current || OPEN_AWAIT_CLOSED == current) {
-    return;
-  }
+  // every transition is a compare and exchange: on a concurrent change (the
+  // link was lost, the pending opening failed) the decision is taken again
+  bool awaitingReconnect = false;
+  for (;;) {
+    ConnectionState const current = state.load();
+    if (CLOSED == current || OPEN_AWAIT_CLOSED == current) {
+      return;
+    }
 
-  if (current == CLOSED_AWAIT_OPEN) {
-    // closing now would block up to t0 in the pending socket connect; the
-    // connection is closed by setClosed() if the attempt fails, or by
-    // closePendingOpen() on a neutral thread once it opened (independent of
-    // the client's run thread, which may be stopped by then)
-    DEBUG_PRINT(Debug::Connection,
-                "connect] Wait for opening before closing to " +
-                    getConnectionString());
-    setState(OPEN_AWAIT_CLOSED);
-    return;
+    if (current == CLOSED_AWAIT_OPEN) {
+      // closing now would block up to t0 in the pending socket connect; the
+      // connection is closed by setClosed() if the attempt fails, or by
+      // closePendingOpen() on a neutral thread once it opened (independent of
+      // the client's run thread, which may be stopped by then)
+      if (!transition(CLOSED_AWAIT_OPEN, OPEN_AWAIT_CLOSED)) {
+        continue;
+      }
+      DEBUG_PRINT(Debug::Connection,
+                  "connect] Wait for opening before closing to " +
+                      getConnectionString());
+      return;
+    }
+
+    awaitingReconnect = CLOSED_AWAIT_RECONNECT == current;
+    if (awaitingReconnect || transition(current, OPEN_AWAIT_CLOSED)) {
+      break;
+    }
   }
 
   // a pending initialization of this opening is pointless from now on
   cancelInit();
 
-  bool const awaitingReconnect = CLOSED_AWAIT_RECONNECT == current;
-  if (!awaitingReconnect) {
-    setState(OPEN_AWAIT_CLOSED);
-  }
-
-  if (isOwnThread()) {
-    // called from a callback on our own receive thread (SECURITY.md M2):
-    // close on a neutral thread once the handler returned, the CLOSED event
-    // completes the transition as usual
+  if (joinsLater()) {
+    // called from a callback (SECURITY.md M2): close on a neutral thread,
+    // the CLOSED event completes the transition as usual
     if (awaitingReconnect) {
       runDetached([](Connection &self) { self.closeLink(true); });
     } else {
@@ -424,9 +505,14 @@ void Connection::closeLink(const bool awaitingReconnect) {
     CS104_Connection_close(connection);
   }
   if (awaitingReconnect) {
-    // CLOSED (parameters writable) only once the receive thread is gone
-    setState(CLOSED);
+    // CLOSED (parameters writable) only once the receive thread is gone; not
+    // if a connect() took over meanwhile
+    transition(CLOSED_AWAIT_RECONNECT, CLOSED);
   }
+  // otherwise the CLOSED event of the receive thread completes the transition:
+  // disconnect() and that event change the state by compare and exchange, so
+  // the event either came first (then disconnect() saw its state) or sees
+  // OPEN_AWAIT_CLOSED
 
   // print
   DEBUG_PRINT(Debug::Connection,
@@ -441,9 +527,9 @@ void Connection::detach() {
     client.reset();
   }
 
-  if (isOwnThread()) {
-    // remove_connection() from a callback on our own receive thread
-    // (SECURITY.md M2): close on a neutral thread once the handler returned
+  if (joinsLater()) {
+    // remove_connection() from a callback (SECURITY.md M2): close on a
+    // neutral thread
     cancelInit();
     runDetached([](Connection &self) {
       {
@@ -572,7 +658,11 @@ void Connection::runInit(const std::uint_fast64_t claim,
     case INIT_ALL:
       interrogation(IEC60870_GLOBAL_COMMON_ADDRESS, CS101_COT_ACTIVATION,
                     QOI_STATION, true);
-      clockSync(IEC60870_GLOBAL_COMMON_ADDRESS, true);
+      // closed, reopened, detached or the client stops: the second step
+      // would wait for its response on behalf of a past generation
+      if (initClaim.load() == claim) {
+        clockSync(IEC60870_GLOBAL_COMMON_ADDRESS, true);
+      }
       break;
     case INIT_INTERROGATION:
       interrogation(IEC60870_GLOBAL_COMMON_ADDRESS, CS101_COT_ACTIVATION,
@@ -708,12 +798,13 @@ void Connection::setMuted(bool value) {
   } else {
     ++stopConfirmations;
   }
+  // compare and exchange: a disconnect() that left OPEN meanwhile stays
   ConnectionState current = state.load();
   if (OPEN == current && value) {
     // print
     DEBUG_PRINT(Debug::Connection,
                 "set_muted] Muted connection to " + getConnectionString());
-    setState(OPEN_MUTED);
+    transition(OPEN, OPEN_MUTED);
   } else if (OPEN_MUTED == current && !value) {
     // print
     DEBUG_PRINT(Debug::Connection,
@@ -764,7 +855,7 @@ void Connection::setMuted(bool value) {
       break;
     }
     default:
-      setState(OPEN);
+      transition(OPEN_MUTED, OPEN);
     }
   }
 }
@@ -780,6 +871,26 @@ void Connection::setOpen() {
     DEBUG_PRINT(Debug::Connection,
                 "set_open] Already opened to " + getConnectionString());
     return;
+  }
+
+  // compare and exchange: a disconnect() that changes the state right now
+  // (to OPEN_AWAIT_CLOSED, it returns and relies on this thread) must not be
+  // overwritten by the opening
+  while (OPEN_AWAIT_CLOSED != current) {
+    // a new opening starts a new initialization generation
+    cancelInit();
+    ++connectionCount;
+    connectedAt.store(std::chrono::system_clock::now());
+    // set the state before scheduling unmute: the task may run immediately
+    // and unmute() does nothing unless the connection is already open
+    if (transition(current, OPEN_MUTED)) {
+      break;
+    }
+    --connectionCount;
+    current = state.load();
+    if (OPEN == current || OPEN_MUTED == current) {
+      return;
+    }
   }
 
   if (OPEN_AWAIT_CLOSED == current) {
@@ -805,14 +916,6 @@ void Connection::setOpen() {
     }
     return;
   }
-
-  // a new opening starts a new initialization generation
-  cancelInit();
-  ++connectionCount;
-  connectedAt.store(std::chrono::system_clock::now());
-  // set the state before scheduling unmute: the task may run immediately and
-  // unmute() does nothing unless the connection is already open
-  setState(OPEN_MUTED);
 
   // in a redundancy group the other open members stay stopped (G2)
   if (INIT_MUTED != init && claimStart()) {
@@ -844,8 +947,15 @@ void Connection::setOpen() {
 }
 
 void Connection::closePendingOpen() {
-  if (state.load() != OPEN_AWAIT_CLOSED) {
-    return; // connect() or another close took over meanwhile
+  ConnectionState const current = state.load();
+  if (current == CLOSED_AWAIT_OPEN) {
+    // connect() revoked the disconnect() after setOpen() had left the opened
+    // socket to this thread: nobody else adopts it, so open the link again
+    reopenLink();
+    return;
+  }
+  if (current != OPEN_AWAIT_CLOSED) {
+    return; // another close took over meanwhile
   }
   cancelInit();
   {
@@ -857,9 +967,7 @@ void Connection::closePendingOpen() {
   }
   // normally the CLOSED event already moved the state on; a handler that
   // could not run (instance gone, shutdown) must not leave it wedged
-  if (state.load() == OPEN_AWAIT_CLOSED) {
-    setState(CLOSED);
-  }
+  transition(OPEN_AWAIT_CLOSED, CLOSED);
   DEBUG_PRINT(Debug::Connection,
               "close_pending_open] Closed " + getConnectionString());
 }
@@ -867,7 +975,7 @@ void Connection::closePendingOpen() {
 void Connection::setClosed() {
   // DO NOT LOCK connection_mutex: disconnect locks
   transferStarted.store(false);
-  ConnectionState const current = state.load();
+  ConnectionState current = state.load();
 
   if (CLOSED == current) {
     // print
@@ -881,17 +989,28 @@ void Connection::setClosed() {
   cancelInit();
   // a directory the server did not finish belongs to the closed connection
   clearSpontaneousDirectory();
+  // no response arrives on a closed link: whoever waits for one returns now
+  // instead of after the command timeout
+  abortPendingResponses();
 
   if (CLOSED_AWAIT_OPEN != current && CLOSED_AWAIT_RECONNECT != current) {
     // set disconnected if connected previously
     disconnectedAt.store(std::chrono::system_clock::now());
   }
 
-  // controlled close or connection lost?
-  if (OPEN_AWAIT_CLOSED == current) {
-    setState(CLOSED);
-  } else {
-    setState(CLOSED_AWAIT_RECONNECT);
+  // controlled close or connection lost? Compare and exchange: a
+  // disconnect() that moves to OPEN_AWAIT_CLOSED right now returns and
+  // relies on this event to reach CLOSED
+  bool controlled = false;
+  for (;;) {
+    controlled = OPEN_AWAIT_CLOSED == current;
+    if (CLOSED == current ||
+        transition(current, controlled ? CLOSED : CLOSED_AWAIT_RECONNECT)) {
+      break;
+    }
+    current = state.load();
+  }
+  if (!controlled && CLOSED != current) {
     if (auto c = getClient()) {
 
       std::weak_ptr<Connection> weakSelf =
@@ -1214,25 +1333,26 @@ Connection::addStation(std::uint_fast16_t commonAddress) {
 }
 
 bool Connection::removeStation(std::uint_fast16_t commonAddress) {
+  // declared before the lock: the last reference to a station may be dropped
+  // here, and its points release python callables, whose finalizers may call
+  // back into this connection; that must not happen under stations_mutex
+  std::vector<std::shared_ptr<Object::Station>> removed;
   std::lock_guard<Module::GilAwareMutex> const lock(stations_mutex);
 
   DEBUG_PRINT(Debug::Connection,
               "remove_station] CA " + std::to_string(commonAddress));
 
-  size_t originalSize = stations.size();
-
-  // Use std::erase_if to find and remove the entry
-  std::erase_if(stations, [commonAddress](
+  std::erase_if(stations, [commonAddress, &removed](
                               const std::shared_ptr<Object::Station> &station) {
-    // Check if the current DataPoint matches the provided address
     if (station->getCommonAddress() == commonAddress) {
       station->detach();
+      removed.push_back(station);
       return true;
     }
     return false;
   });
 
-  return (stations.size() < originalSize); // Success if the size decreased
+  return !removed.empty();
 }
 
 void Connection::setOnReceiveRawCallback(py::object &callable) {
@@ -1414,6 +1534,7 @@ bool Connection::interrogation(std::uint_fast16_t commonAddress,
     throw std::invalid_argument("Invalid qualifier " +
                                 std::to_string(qualifier));
 
+  refuseWaitInCallback("interrogation", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread(
         "interrogation", wait_for_response, [=](Connection &self) {
@@ -1464,6 +1585,7 @@ bool Connection::counterInterrogation(
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("counter_interrogation", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread(
         "counter_interrogation", wait_for_response, [=](Connection &self) {
@@ -1518,6 +1640,7 @@ bool Connection::clockSync(std::uint_fast16_t commonAddress,
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("clock_sync", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread("clock_sync", wait_for_response,
                              [=](Connection &self) {
@@ -1562,6 +1685,7 @@ bool Connection::resetProcess(const std::uint_fast16_t commonAddress,
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("reset_process", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread(
         "reset_process", wait_for_response, [=](Connection &self) {
@@ -1615,6 +1739,7 @@ bool Connection::test(std::uint_fast16_t commonAddress, bool with_time,
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("test", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread("test", wait_for_response, [=](Connection &self) {
       self.test(commonAddress, with_time, false);
@@ -1746,6 +1871,7 @@ bool Connection::setPeriodicTransmission(
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("set_periodic_transmission", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread(
         "set_periodic_transmission", wait_for_response, [=](Connection &self) {
@@ -1807,6 +1933,7 @@ bool Connection::command(std::shared_ptr<Message::OutgoingMessage> message,
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("A command", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread(
         "A command", wait_for_response,
@@ -1860,6 +1987,7 @@ bool Connection::read(std::shared_ptr<Object::DataPoint> point,
   if (!isStarted())
     return false;
 
+  refuseWaitInCallback("read", wait_for_response);
   if (isOwnThread()) {
     return sendFromOwnThread("read", wait_for_response, [=](Connection &self) {
       self.read(point, false);
@@ -2029,15 +2157,26 @@ bool Connection::sendLater(std::function<void(Connection &)> work) {
   return true;
 }
 
+void Connection::refuseWaitInCallback(const char *name,
+                                      const bool wait_for_response) {
+  if (wait_for_response && Module::CallbackScope::active()) {
+    throw std::runtime_error(
+        std::string(name) +
+        " cannot wait for the response in a callback: the callback blocks "
+        "the thread that called it until the response or the timeout. Call "
+        "it with wait_for_response=False or from another thread");
+  }
+}
+
 bool Connection::sendFromOwnThread(const char *name,
                                    const bool wait_for_response,
                                    std::function<void(Connection &)> work) {
   if (wait_for_response) {
     throw std::runtime_error(
         std::string(name) +
-        " cannot wait for the response in a callback of the same connection: "
-        "the callback blocks the thread that receives it. Call it with "
-        "wait_for_response=False or from another thread");
+        " cannot wait for the response in a callback: the callback blocks "
+        "the thread that receives it. Call it with wait_for_response=False "
+        "or from another thread");
   }
   return sendLater(std::move(work));
 }
@@ -2046,7 +2185,7 @@ bool Connection::sendAsdu(const std::string &data) {
   Module::ScopedGilRelease const scoped("Connection.send_asdu");
   sCS101_StaticASDU buffer;
   if (isOwnThread()) {
-    // called from a callback of this connection: see sendLater. Without
+    // called from a callback of a connection: see sendLater. Without
     // connection_mutex: lib60870 holds its state lock here, and a sender on
     // another thread waits for that lock with connection_mutex held
     asduFromBytes(buffer, CS104_Connection_getAppLayerParameters(connection),
@@ -2072,7 +2211,7 @@ bool Connection::sendRaw(const std::string &frame) {
   }
   Module::ScopedGilRelease const scoped("Connection.send_raw");
   if (isOwnThread()) {
-    // called from a callback of this connection: see sendLater
+    // called from a callback of a connection: see sendLater
     return isOpen() &&
            sendLater([frame](Connection &self) { self.sendRaw(frame); });
   }
@@ -2106,6 +2245,10 @@ bool Connection::asduHandler(void *parameter, int address, CS101_ASDU asdu) {
     // instance, so the marker is still active when the shared_ptr is
     // released at the end of scope.
     Module::ScopedThreadOwner const owner(parameter);
+    // lib60870 holds the state lock of this connection until the handler
+    // returns: every connection defers its sends and closes on this thread,
+    // see isOwnThread()
+    Module::ScopedThreadOwner const handlerOwner(&asduHandlerTag);
     const auto instance = getInstance(parameter);
     // the client stays known to this thread when a callback removes the
     // connection from it: Client.stop() must still refuse to wait for us

@@ -38,8 +38,12 @@ void SingleCmd::setValueImpl(const InfoValue val) { on = std::get<bool>(val); }
 
 std::string SingleCmd::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " on=" << bool_toString(on) << ", qualifier="
-      << QualifierOfCommand_toString(static_cast<int>(qualifier)) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " on=" << bool_toString(on) << ", qualifier="
+        << QualifierOfCommand_toString(static_cast<int>(qualifier)) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }

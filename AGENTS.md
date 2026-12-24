@@ -16,7 +16,7 @@ The `c104` package wraps `lib60870-C` (+ mbedtls) via pybind11.
 | Path | Purpose |
 |------|----------|
 | `c104/` | Python package: re-exports `_c104` C++ extension and configures logging; `config.py` saves and loads servers and clients as YAML (pure Python, PyYAML optional). A new setting of Server, Client, Connection, Station or Point must be added to the tables at the top of `config.py`. |
-| `src/` | C++ core and bindings: `python.cpp` (module entry), `Client`, `Server` (+ `ServerFile.cpp` file transfer), `ProtocolParameters`, `object/` (Station, DataPoint, DateTime, FileInfo, `information/` classes), `transformer/` (codec, type and cause rules), `remote/` (Connection + `ConnectionFile.cpp`, `ConnectionRedundancy.cpp`, TransportSecurity, `message/`), `module/` (GIL, callbacks, threads). |
+| `src/` | C++ core and bindings: `python.cpp` (module entry), `Client`, `Server` (+ `ServerFile.cpp` file transfer), `ProtocolParameters`, `object/` (Station, DataPoint, DateTime, FileInfo, `information/` classes), `transformer/` (codec, type and cause rules), `remote/` (Connection + `ConnectionFile.cpp`, `ConnectionRedundancy.cpp`, TransportSecurity, `message/`), `module/` (GIL, callbacks, threads), `mbedtls/` (settings added to the mbedtls configuration and its mutex functions, mbedtls is built with `MBEDTLS_THREADING_C`). |
 | `depends/` | Git submodules: `lib60870`, `mbedtls`, `pybind11`, `catch`. |
 | `tests/` | Verification: Python scripts and C++ Catch2 tests. |
 | `bin/` | Build & tool scripts (Linux/Windows/Docs). |

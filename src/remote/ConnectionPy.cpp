@@ -292,7 +292,7 @@ cause: c104.Cot
 qualifier: c104.Qoi
     qualifier of interrogation
 wait_for_response: bool
-    block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+    block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 
 Returns
 -------
@@ -329,7 +329,7 @@ qualifier: c104.Rqt
 freeze: c104.Frz
     counter behaviour
 wait_for_response: bool
-    block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+    block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 
 Returns
 -------
@@ -359,7 +359,7 @@ Parameters
 common_address: int
     station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
 wait_for_response: bool
-    block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+    block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 date_time: c104.DateTime | datetime.datetime, optional
     time to send; the client's current OS time (taken when the command is sent) if None. A naive datetime is local time.
 
@@ -642,7 +642,7 @@ common_address: int
 qualifier: c104.Qrp
     kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
 wait_for_response: bool
-    block call until command success or failure response (ACT_CON) received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+    block call until command success or failure response (ACT_CON) received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 
 Returns
 -------
@@ -671,7 +671,7 @@ common_address: int
 with_time: bool
     deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
 wait_for_response: bool
-    block call until command success or failure response received? In a callback of the same connection only False is possible (RuntimeError otherwise), the command is then sent after the callback returned.
+    block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 
 Returns
 -------
@@ -876,7 +876,7 @@ Only the length is checked. Type identification, number of objects, cause of tra
 information objects are sent unchanged, valid or not: this is a tool for conformance and security tests and for
 gateways. The connection wraps the ASDU into an I frame and counts the sequence numbers. No answer is awaited.
 
-Called from a callback of this connection, the ASDU is sent after the callback returned and the return value only
+Called from a callback of a connection, the ASDU is sent after the callback returned and the return value only
 says that it is queued.
 
 Parameters
@@ -920,7 +920,7 @@ The connection does not count the frame. An I format frame leaves both sides wit
 server then closes the connection (wrong send sequence number) or does so once t1 expired for a frame the
 connection never acknowledges. Use **send_asdu** to send an ASDU within the sequence.
 
-Called from a callback of this connection, the octets are written after the callback returned and the return value
+Called from a callback of a connection, the octets are written after the callback returned and the return value
 only says that they are queued.
 
 Parameters

@@ -41,11 +41,16 @@ void setDebug(Debug mode) { GLOBAL_DEBUG_MODE.store(mode); }
 Debug getDebug() { return GLOBAL_DEBUG_MODE.load(); }
 
 void enableDebug(Debug mode) {
-  GLOBAL_DEBUG_MODE.store(GLOBAL_DEBUG_MODE.load() | mode);
+  // compare and exchange: a concurrent enable or disable must not get lost
+  Debug current = GLOBAL_DEBUG_MODE.load();
+  while (!GLOBAL_DEBUG_MODE.compare_exchange_weak(current, current | mode)) {
+  }
 }
 
 void disableDebug(Debug mode) {
-  GLOBAL_DEBUG_MODE.store(GLOBAL_DEBUG_MODE.load() & ~mode);
+  Debug current = GLOBAL_DEBUG_MODE.load();
+  while (!GLOBAL_DEBUG_MODE.compare_exchange_weak(current, current & ~mode)) {
+  }
 }
 
 void printDebugMessage(const Debug mode, const std::string &message) {

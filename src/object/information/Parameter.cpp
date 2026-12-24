@@ -57,9 +57,13 @@ std::shared_ptr<Information> Parameter::writableCopy() const {
 
 std::string Parameter::parameter_toString(const std::string &value) const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " value=" << value
-      << ", kind=" << KindOfParameter_toString(kind) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " value=" << value
+        << ", kind=" << KindOfParameter_toString(kind) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }
 

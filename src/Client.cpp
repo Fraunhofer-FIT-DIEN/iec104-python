@@ -69,8 +69,14 @@ Client::~Client() {
   // (connect/disconnect task), which joins this very thread -> deadlock, or
   // inside interrogation()/clockSync() waiting for a response this thread
   // would deliver.
-  bool onConnectionThread = false;
-  if (!onRunThread) {
+  // receiveThreadTag: a receive thread of a connection that was removed from
+  // this client meanwhile is not found in the list below
+  // The same holds inside every other python callback: the run thread may
+  // run a callback that waits for the thread of that callback
+  bool onConnectionThread =
+      Module::ScopedThreadOwner::isCurrentThreadOwnedBy(&receiveThreadTag) ||
+      Module::CallbackScope::active();
+  if (!onRunThread && !onConnectionThread) {
     for (auto &c : getConnections()) {
       if (Module::ScopedThreadOwner::isCurrentThreadOwnedBy(
               c->getCallbackKey())) {
@@ -227,6 +233,14 @@ void Client::stop() {
         "would wait for the thread the callback is running on; call it from "
         "another thread");
   }
+  // a callback of another object: stop() waits for threads whose callbacks
+  // may wait for the thread of this callback in the same way
+  if (Module::CallbackScope::active()) {
+    throw std::runtime_error(
+        "Client.stop() cannot be called from a callback, it waits for the "
+        "threads of the client while the callback blocks its own thread; "
+        "call it from another thread");
+  }
 
   Module::ScopedGilRelease const scoped("Client.stop");
   std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
@@ -236,6 +250,12 @@ void Client::stop() {
   if (!enabled.compare_exchange_strong(expected, false)) {
     DEBUG_PRINT(Debug::Client, "stop] Already stopped");
     return;
+  }
+
+  // an initialization on the run thread waits for responses: wake it, and
+  // every other waiting call, instead of joining for a command timeout
+  for (auto &c : getConnections()) {
+    c->abortForStop();
   }
 
   stopRunThread();

@@ -47,6 +47,31 @@ using namespace pybind11::literals;
 namespace Module {
 
 /**
+ * @brief Marks the current thread as running a python callback.
+ *
+ * A callback blocks the thread that called it: a receive thread of lib60870,
+ * the run thread of a client or server, or the thread of the caller. A call
+ * that waits for a response of the remote side is therefore refused inside
+ * every callback, see Remote::Connection::refuseWaitInCallback(). Scopes nest.
+ */
+class CallbackScope {
+public:
+  CallbackScope() noexcept { ++depth(); }
+  ~CallbackScope() { --depth(); }
+  CallbackScope(const CallbackScope &) = delete;
+  CallbackScope &operator=(const CallbackScope &) = delete;
+
+  /// @brief does the current thread run a python callback right now?
+  static bool active() noexcept { return depth() > 0; }
+
+private:
+  static int &depth() noexcept {
+    thread_local int value = 0;
+    return value;
+  }
+};
+
+/**
  * @brief The CallbackBase class.
  *
  * This class represents a base class for callback functions.
@@ -472,6 +497,7 @@ public:
     std::string result_type{"None"};
     bool called = false;
     try {
+      CallbackScope const scope;
       py::object res = cb(std::forward<Types>(values)...);
       called = true;
 
@@ -542,7 +568,10 @@ public:
 
     bool success = false;
     try {
-      cb(std::forward<Types>(values)...);
+      {
+        CallbackScope const scope;
+        cb(std::forward<Types>(values)...);
+      }
       success = true;
     } catch (py::error_already_set &e) {
       this->reportException(cb, e);

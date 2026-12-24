@@ -529,12 +529,13 @@ TLSConfiguration TransportSecurity::get(const Role role) {
     }
     boundRole = role;
     readonly.store(true);
-  }
-  // set the debug handler for the whole lifetime of this configuration
-  if (DEBUG_ANY(Debug::Server | Debug::Client)) {
-    TLSConfiguration_setDebugHandler(config, debug_handler);
-  } else {
-    TLSConfiguration_setDebugHandler(config, nullptr);
+    // set the debug handler for the whole lifetime of this configuration;
+    // under config_mutex, a second get() writes the same native field
+    if (DEBUG_ANY(Debug::Server | Debug::Client)) {
+      TLSConfiguration_setDebugHandler(config, debug_handler);
+    } else {
+      TLSConfiguration_setDebugHandler(config, nullptr);
+    }
   }
   return config;
 }

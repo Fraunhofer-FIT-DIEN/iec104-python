@@ -86,6 +86,11 @@ struct Selection {
 struct PeerConnectionState {
   std::uint64_t id;
   bool active;
+  /// @brief number lib60870 gave this peer on its connection object, which
+  /// is handed to the next peer after a close: a raw send or a close names it
+  /// and is refused under the lock of the connection if another peer has
+  /// taken the object meanwhile
+  std::uint64_t generation{0};
   /// @brief handle of this connection for python
   std::shared_ptr<Remote::Peer> peer{};
 };
@@ -343,7 +348,10 @@ public:
    * buffer (G1)
    */
   bool canTransmitEvent() const {
-    return enabled.load() && (hasActiveConnections() || buffersEvents());
+    // queuesReady: enabled turns true before CS104_Slave_start() created the
+    // event buffers, lib60870 does not test them for NULL
+    return enabled.load() && queuesReady.load() &&
+           (hasActiveConnections() || buffersEvents());
   }
 
   /**
@@ -1387,8 +1395,10 @@ private:
   /// buffers in CS104_Slave_start(). Never held while waiting for a thread.
   mutable std::mutex queue_mutex{};
 
-  /// @brief the event buffers exist (set after the first start)
-  bool queuesReady{false};
+  /// @brief the event buffers exist (set after the first start, cleared while
+  /// a start replaces them); written under queue_mutex, read without it by
+  /// the senders
+  std::atomic_bool queuesReady{false};
 
   /// @brief lib60870 objects of redundancyGroups, owned by the slave
   std::vector<CS104_RedundancyGroup> groupHandles;

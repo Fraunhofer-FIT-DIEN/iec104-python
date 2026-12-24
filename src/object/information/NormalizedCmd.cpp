@@ -50,8 +50,12 @@ void NormalizedCmd::setValueImpl(const InfoValue val) {
 
 std::string NormalizedCmd::toString() const {
   std::ostringstream oss;
-  oss << "<c104." << name() << " target=" << std::to_string(target.get())
-      << ", qualifier=" << std::to_string(qualifier.get()) << ", "
-      << Information::base_toString() << ">";
+  {
+    // value members are written under the state mutex
+    std::lock_guard<std::mutex> const lock(stateMutex());
+    oss << "<c104." << name() << " target=" << std::to_string(target.get())
+        << ", qualifier=" << std::to_string(qualifier.get()) << ", ";
+  }
+  oss << Information::base_toString() << ">";
   return oss.str();
 }

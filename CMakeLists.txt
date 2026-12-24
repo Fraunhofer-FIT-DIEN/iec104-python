@@ -165,6 +165,12 @@ else()
     message(FATAL_ERROR "> mbedtls not found")
   endif()
 endif()
+# mbedtls with mutexes: every TLS connection has its own thread, and all of them
+# share the PSA key store, the session cache and the random number generator.
+# The settings are added to the default configuration of mbedtls, the mutex
+# functions come from src/mbedtls/Threading.cpp.
+include_directories(src/mbedtls)
+add_definitions(-DMBEDTLS_USER_CONFIG_FILE="c104_mbedtls_config.h")
 add_subdirectory(depends/lib60870/lib60870-C)
 list(APPEND c104_PRIVATE_LIBRARIES lib60870)
 list(APPEND c104_tests_PRIVATE_LIBRARIES lib60870)
@@ -232,6 +238,9 @@ set(c104_SOURCES
     src/remote/Helper.h
     src/remote/Peer.h
     src/remote/Helper.cpp
+    src/mbedtls/c104_mbedtls_config.h
+    src/mbedtls/threading_alt.h
+    src/mbedtls/Threading.cpp
     src/remote/TransportSecurity.cpp
     src/remote/TransportSecurity.h
     src/remote/Connection.cpp

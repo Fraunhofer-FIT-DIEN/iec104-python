@@ -167,7 +167,7 @@ More about commands:
   command is answered later from another thread.
 * Commands with time tag (``timestamped=True`` on the command point) let the server drop commands that arrive too
   late: ``Server.max_command_delay`` and ``Server.on_late_command``.
-* A command sent from a callback of the same connection cannot wait for its confirmation, see
+* A command sent from a callback cannot wait for its confirmation, see
   :ref:`c104.SecurityAudits`, section "Sending from a callback".
 
 Next: :doc:`discovery`.

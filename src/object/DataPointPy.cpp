@@ -455,7 +455,7 @@ Raises
 ValueError
     parent station or connection reference is invalid or called from remote terminal unit (server) context
 RuntimeError
-    called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
+    called in a callback, which blocks the thread that called it until the response; call it from another thread
 
 Example
 -------
@@ -497,7 +497,7 @@ ValueError
 ValueError
     test is True for a client-sided point (a server refuses commands with the test bit)
 RuntimeError
-    called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
+    called in a callback, which blocks the thread that called it until the response; call it from another thread
 ValueError
     the point is a magic point without information
 
@@ -562,7 +562,7 @@ Raises
 ValueError
     the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
 RuntimeError
-    called in a callback of the same connection, which blocks the thread that receives the response; call it from another thread
+    called in a callback, which blocks the thread that called it until the response; call it from another thread
 
 Example
 -------

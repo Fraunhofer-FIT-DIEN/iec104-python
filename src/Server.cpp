@@ -442,8 +442,10 @@ void Server::start() {
     // CS104_Slave_start() (re)creates the event buffers that
     // getQueuedMessageCount() reads
     std::lock_guard<std::mutex> const queue_lock(queue_mutex);
+    // no sender may enqueue while lib60870 replaces the buffers
+    queuesReady.store(false);
     CS104_Slave_start(slave);
-    queuesReady = true;
+    queuesReady.store(true);
   }
 
   if (!CS104_Slave_isRunning(slave)) {
@@ -670,6 +672,14 @@ void Server::stop() {
         "would wait for the thread the callback is running on; call it from "
         "another thread");
   }
+  // a callback of another object: stop() waits for threads whose callbacks
+  // may wait for the thread of this callback in the same way
+  if (Module::CallbackScope::active()) {
+    throw std::runtime_error(
+        "Server.stop() cannot be called from a callback, it waits for the "
+        "threads of the server while the callback blocks its own thread; "
+        "call it from another thread");
+  }
 
   Module::ScopedGilRelease const scoped("Server.stop");
   std::lock_guard<std::mutex> const lifecycle(lifecycle_mutex);
@@ -700,6 +710,17 @@ void Server::stop() {
     fileTransfers.clear();
   }
   clearSelections();
+
+  // a handler of a connection thread may have scheduled a task after the run
+  // thread dropped its queue; such a task must not run after the next start
+  {
+    std::priority_queue<Task> dropped;
+    {
+      std::lock_guard<std::mutex> const lock(runThread_mutex);
+      std::swap(tasks, dropped);
+    }
+    // dropped is destroyed here, outside of runThread_mutex
+  }
 
   DEBUG_PRINT(Debug::Server, "stop] Stopped");
 }
@@ -805,24 +826,26 @@ Server::addStation(std::uint_fast16_t commonAddress) {
 }
 
 bool Server::removeStation(std::uint_fast16_t commonAddress) {
+  // declared before the lock: the last reference to a station may be dropped
+  // here, and its points release python callables, whose finalizers may call
+  // back into this server; that must not happen under station_mutex
+  std::vector<std::shared_ptr<Object::Station>> removed;
   std::lock_guard<Module::GilAwareMutex> const lock(station_mutex);
 
   DEBUG_PRINT(Debug::Server,
               "remove_station] CA " + std::to_string(commonAddress));
 
-  size_t originalSize = stations.size();
-
-  std::erase_if(stations, [commonAddress](
+  std::erase_if(stations, [commonAddress, &removed](
                               const std::shared_ptr<Object::Station> &station) {
-    // Check if the current DataPoint matches the provided address
     if (station->getCommonAddress() == commonAddress) {
       station->detach();
+      removed.push_back(station);
       return true;
     }
     return false;
   });
 
-  return (stations.size() < originalSize); // Success if the size decreased
+  return !removed.empty();
 }
 
 void Server::cleanupSelections() {
@@ -1074,6 +1097,8 @@ PeerConnectionState Server::newPeerState(IMasterConnection connection,
   return PeerConnectionState{
       .id = id,
       .active = active,
+      // called from a handler of this connection only, as lib60870 asks
+      .generation = CS104_Slave_getConnectionGeneration(connection),
       .peer = std::make_shared<Remote::Peer>(connection, id, address)};
 }
 
@@ -1155,6 +1180,7 @@ bool Server::sendRaw(const std::string &frame,
     return false;
   }
   Module::ScopedGilRelease const scoped("Server.send_raw");
+  std::uint64_t generation = 0;
   {
     // the peer must still be the user of its connection object
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
@@ -1162,17 +1188,20 @@ bool Server::sendRaw(const std::string &frame,
     if (it == connectionMap.end() || it->second.id != peer->getId()) {
       return false;
     }
+    generation = it->second.generation;
   }
   // Not under connection_mutex: lib60870 writes under the state lock of the
   // connection and reports ACTIVATED / DEACTIVATED while it holds that lock,
   // and the event handler takes connection_mutex. A closed connection is
-  // refused by lib60870 itself (it checks under the state lock).
+  // refused by lib60870 itself (it checks under the state lock), and so is a
+  // connection object that was handed to the next peer after the test above:
+  // lib60870 compares the generation under the same lock.
   // lib60870 takes a mutable buffer and does not change it
   std::string buffer(frame);
   const auto size = static_cast<int>(buffer.size());
-  return CS104_Slave_sendMessage(slave, peer->getConnection(),
-                                 reinterpret_cast<uint8_t *>(buffer.data()),
-                                 size) == size;
+  return CS104_Slave_sendMessageEx(slave, peer->getConnection(), generation,
+                                   reinterpret_cast<uint8_t *>(buffer.data()),
+                                   size) == size;
 }
 
 CS101_SlavePlugin_Result Server::pluginAsduHandler(void *parameter,
@@ -1372,6 +1401,7 @@ void Server::handleResetProcess(IMasterConnection connection, CS101_ASDU asdu,
 
 void Server::closeConnection(IMasterConnection connection,
                              const std::uint64_t connectionId) {
+  std::uint64_t generation = 0;
   {
     std::lock_guard<Module::GilAwareMutex> const lock(connection_mutex);
     auto it = connectionMap.find(connection);
@@ -1380,12 +1410,15 @@ void Server::closeConnection(IMasterConnection connection,
                                  "or reused, skip");
       return;
     }
+    generation = it->second.generation;
   }
   DEBUG_PRINT(Debug::Server, "close_connection] Close after reset process");
   // not under connection_mutex: the close takes the state lock of the
   // connection, and lib60870 reports ACTIVATED/DEACTIVATED with that lock
-  // held to a handler that takes connection_mutex (as in sendRaw)
-  IMasterConnection_close(connection);
+  // held to a handler that takes connection_mutex (as in sendRaw). The
+  // generation keeps the close away from a peer that took the connection
+  // object after the test above
+  CS104_Slave_closeConnection(slave, connection, generation);
 }
 
 void Server::setOnUnexpectedMessageCallback(py::object &callable) {
@@ -2438,12 +2471,8 @@ void Server::handleParameter(
     state = point->onReceive(message);
     if (state != RESPONSE_STATE_FAILURE) {
       // the loaded value is the server's own value in operation now
-      if (auto loaded =
-              std::dynamic_pointer_cast<Object::Parameter>(point->getInfo())) {
-        if (loaded->isReadonly()) {
-          point->setInfo(loaded->writableCopy());
-        }
-      }
+      // in one step: a value another thread assigns at this moment stays
+      point->makeParameterWritable();
     }
   }
   if (state == RESPONSE_STATE_NONE) {
@@ -2471,6 +2500,12 @@ void Server::dropReplies(IMasterConnection connection) {
 void Server::sendEndOfInitialization(
     const std::uint_fast16_t commonAddress,
     const CS101_CauseOfInitialization cause) const {
+
+  // lib60870 creates the event buffers in CS104_Slave_start() and does not
+  // test them for NULL: nothing to signal to before the first start
+  if (!queuesReady.load()) {
+    return;
+  }
 
   Module::ScopedGilRelease const scoped("Server.send");
 

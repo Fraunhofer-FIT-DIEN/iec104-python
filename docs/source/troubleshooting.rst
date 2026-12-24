@@ -165,8 +165,9 @@ and the debug output show which of these it was:
   ``Server.require_command_time_tag`` refused it (:doc:`tutorials/timestamps`).
 * The server answered ``ResponseState.NONE`` and never called ``IncomingMessage.confirm``.
 
-``RuntimeError: A command cannot wait for the response in a callback of the same connection``
-    A callback runs on the thread that would receive the answer. Send from another thread, or use
+``RuntimeError: A command cannot wait for the response in a callback``
+    A callback blocks the thread that called it, often the thread that would receive the answer; no callback may
+    wait for a response of the remote side. Send from another thread, or use
     ``wait_for_response=False`` where a method offers it (:ref:`c104.SecurityAudits`, section "Sending from a
     callback").
 
@@ -200,8 +201,7 @@ The program does not end
 
 Call ``client.stop()`` and ``server.stop()`` before the program ends, best in a ``finally`` block. Both wait for
 their threads; called from a callback of the same server or client they raise ``RuntimeError`` instead of waiting
-for themselves. Two client connections whose callbacks act on each other at the same moment can wait for each other
-forever (:ref:`c104.SecurityAudits`).
+for themselves.
 
 Warnings after the update to version 3
 --------------------------------------

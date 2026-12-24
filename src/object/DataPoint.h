@@ -486,6 +486,13 @@ public:
   std::shared_ptr<Information> getInfo() const;
 
   /**
+   * @brief replace a read-only parameter (as received) by a writable copy,
+   * test and exchange under one lock: an information another thread assigns
+   * meanwhile is not overwritten by a copy of the previous one
+   */
+  void makeParameterWritable();
+
+  /**
    * @brief Sets a new information object for the DataPoint.
    * @param new_info A shared pointer to the new Information object.
    * @throws std::invalid_argument if the type of the DataPoint is unsupported
