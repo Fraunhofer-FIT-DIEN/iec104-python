@@ -305,7 +305,8 @@ The control station (without the lines of station 48, whose voltage keeps arrivi
    <-- CA 47 IOA 100 Cot.SPONTANEOUS: 231.00
 
 The lines with ``INTERROGATED_BY_STATION`` may arrive twice: the front server announces its stations (end of
-initialization) after the first interrogation, and the client then interrogates again.
+initialization) after the first interrogation, and the client then interrogates again
+(``Connection.reinit_on_end_of_initialization``).
 
 IOA 103 of station 48 is missing: it is in ``HIDDEN``. After the reconnect the proxy interrogates the outstation
 again; ``on_monitor`` sees that the mirror differs and reports the fresh values.

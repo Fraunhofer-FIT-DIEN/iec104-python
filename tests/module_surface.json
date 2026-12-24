@@ -1348,7 +1348,7 @@
     "peers": "property:057116ffcfc3e798",
     "port": "property:2258f86a1f6b8764",
     "protocol_parameters": "property:6cca55651b942c0e",
-    "queued_message_count": "property:ca9b169bb3bcb5bf",
+    "queued_message_count": "property:1ebbfb12a1e409c0",
     "redundancy_groups": "property:bbd798d2221f1740",
     "remove_station": "callable:1d506d36061022a2",
     "require_command_time_tag": "property:3446d4a4e3c601f9",

@@ -40,6 +40,21 @@ class ApiGapsTest(unittest.TestCase):
             server.stop()
         self.assertEqual(c104.Server(ip="127.0.0.1", port=25363).queued_message_count, 0)
 
+    def test_queued_message_count_without_an_added_group(self):
+        # MULTIPLE_REDUNDANCY_GROUPS without add_redundancy_group: one group for all clients, and it is counted
+        server = c104.Server(ip="127.0.0.1", port=25364, mode=c104.ServerMode.MULTIPLE_REDUNDANCY_GROUPS)
+        server.auto_end_of_initialization = False
+        point = server.add_station(common_address=5).add_point(io_address=11, type=c104.Type.M_SP_NA_1)
+        for _ in range(2):  # the group is not created a second time by a restart
+            server.start()
+            try:
+                self.assertEqual(server.redundancy_groups, [])
+                before = server.queued_message_count
+                self.assertTrue(point.transmit(cause=c104.Cot.SPONTANEOUS))
+                self.assertEqual(server.queued_message_count, before + 1)
+            finally:
+                server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

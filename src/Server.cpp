@@ -444,6 +444,13 @@ void Server::start() {
     std::lock_guard<std::mutex> const queue_lock(queue_mutex);
     // no sender may enqueue while lib60870 replaces the buffers
     queuesReady.store(false);
+    if (mode == CS104_MODE_MULTIPLE_REDUNDANCY_GROUPS && groupHandles.empty()) {
+      // without a group lib60870 would create this group for every client
+      // itself, out of reach for getQueuedMessageCount(); the slave owns it
+      CS104_RedundancyGroup group = CS104_RedundancyGroup_create(nullptr);
+      CS104_Slave_addRedundancyGroup(slave, group);
+      groupHandles.push_back(group);
+    }
     CS104_Slave_start(slave);
     queuesReady.store(true);
   }

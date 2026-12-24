@@ -4901,7 +4901,7 @@ class Server:
     @property
     def queued_message_count(self) -> int:
         """
-        number of ASDUs waiting in the event buffers of the redundancy groups, summed over the groups added by add_redundancy_group; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP, in mode MULTIPLE_REDUNDANCY_GROUPS without an added group and before the first start (read-only)
+        number of ASDUs waiting in the event buffers of the redundancy groups, summed over all groups; always 0 in mode CONNECTION_IS_REDUNDANCY_GROUP and before the first start (read-only)
         """
     @property
     def redundancy_groups(self) -> list[str]:
