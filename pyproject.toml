@@ -75,7 +75,8 @@ requires = [
 build-backend = "setuptools.build_meta"
 
 [tool.cibuildwheel]
-# used by .github/workflows/publish-to-pypi.yml; CPython 3.9 to 3.15 including the free-threaded builds
+# used by .github/workflows/publish-to-pypi.yml; CPython 3.9 to 3.15 and the free-threaded builds 3.14t and 3.15t.
+# 3.13t is experimental in CPython and not built by default (enable = ["cpython-freethreading"] would add it)
 build = "cp3*"
 # not built: 32 bit, musl libc
 skip = ["*-musllinux_*"]

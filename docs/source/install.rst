@@ -27,7 +27,7 @@ What is supported
    * - Item
      - Supported
    * - Python
-     - CPython 3.9 to 3.15, also the free-threaded builds 3.13t to 3.15t
+     - CPython 3.9 to 3.15, also the free-threaded builds 3.14t and 3.15t; 3.13t is built from the source package
    * - Linux
      - x86-64 and ARM 64 bit with glibc (manylinux); not Alpine (musl)
    * - Windows
