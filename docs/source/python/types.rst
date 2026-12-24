@@ -333,6 +333,9 @@ Every type identification of IEC 60870-5-101 and IEC 60870-5-104 the module know
    * - 112
      - ``P_ME_NC_1``
      - :ref:`c104.ShortParameter`
+   * - 113
+     - ``P_AC_NA_1``
+     - parameter activation: ``Point.set_periodic_transmission``, ``Server.on_parameter_activation``
    * - 120
      - ``F_FR_NA_1``
      - file transfer, handled by the module: :ref:`c104.FileTransfer`

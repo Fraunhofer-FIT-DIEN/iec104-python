@@ -109,7 +109,7 @@ const std::map<std::string, int> kExpectedInit = {
     {"NONE", INIT_NONE},
 };
 
-// Type: IEC60870_5_TypeID -- the full set declared in c104/__init__.pyi (56).
+// Type: IEC60870_5_TypeID -- the full set declared in c104/__init__.pyi.
 // The .pyi does not document numeric TypeID values, so only the exact name set
 // is enforced here.
 const std::set<std::string> kExpectedTypeNames = {
@@ -124,9 +124,9 @@ const std::set<std::string> kExpectedTypeNames = {
     "M_ME_NC_1", "M_ME_ND_1", "M_ME_TA_1", "M_ME_TB_1", "M_ME_TC_1",
     "M_ME_TD_1", "M_ME_TE_1", "M_ME_TF_1", "M_PS_NA_1", "M_SP_NA_1",
     "M_SP_TA_1", "M_SP_TB_1", "M_ST_NA_1", "M_ST_TA_1", "M_ST_TB_1",
-    "P_ME_NA_1", "P_ME_NB_1", "P_ME_NC_1", "F_FR_NA_1", "F_SR_NA_1",
-    "F_SC_NA_1", "F_LS_NA_1", "F_AF_NA_1", "F_SG_NA_1", "F_DR_TA_1",
-    "F_SC_NB_1",
+    "P_ME_NA_1", "P_ME_NB_1", "P_ME_NC_1", "P_AC_NA_1", "F_FR_NA_1",
+    "F_SR_NA_1", "F_SC_NA_1", "F_LS_NA_1", "F_AF_NA_1", "F_SG_NA_1",
+    "F_DR_TA_1", "F_SC_NB_1",
 };
 
 // ---------------------------------------------------------------------------

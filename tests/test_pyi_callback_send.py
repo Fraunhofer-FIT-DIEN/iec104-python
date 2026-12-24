@@ -81,7 +81,7 @@ class CallbackSendTest(unittest.TestCase):
 
     def test_commands_without_waiting_are_sent_after_the_callback(self):
         con = self.connection
-        # by type identification: P_AC_NA_1 (113) has no member in c104.Type
+        # by type identification, 113 is P_AC_NA_1
         calls = {
             100: lambda: con.interrogation(common_address=1, wait_for_response=False),
             101: lambda: con.counter_interrogation(common_address=1, wait_for_response=False),

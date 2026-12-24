@@ -6729,6 +6729,7 @@ class Type:
     P_ME_NA_1: typing.ClassVar[Type]
     P_ME_NB_1: typing.ClassVar[Type]
     P_ME_NC_1: typing.ClassVar[Type]
+    P_AC_NA_1: typing.ClassVar[Type]
     F_AF_NA_1: typing.ClassVar[Type]
     F_DR_TA_1: typing.ClassVar[Type]
     F_FR_NA_1: typing.ClassVar[Type]

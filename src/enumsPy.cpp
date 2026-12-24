@@ -136,6 +136,7 @@ void init_enums(py::module_ &m) {
       .value("P_ME_NA_1", IEC60870_5_TypeID::P_ME_NA_1)
       .value("P_ME_NB_1", IEC60870_5_TypeID::P_ME_NB_1)
       .value("P_ME_NC_1", IEC60870_5_TypeID::P_ME_NC_1)
+      .value("P_AC_NA_1", IEC60870_5_TypeID::P_AC_NA_1)
       .value("F_FR_NA_1", IEC60870_5_TypeID::F_FR_NA_1)
       .value("F_SR_NA_1", IEC60870_5_TypeID::F_SR_NA_1)
       .value("F_SC_NA_1", IEC60870_5_TypeID::F_SC_NA_1)

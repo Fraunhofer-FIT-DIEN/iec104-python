@@ -16,6 +16,15 @@ def wait_for(predicate, timeout_s=10.0, interval_s=0.05):
     return False
 
 
+class ParameterActivationTypeTest(unittest.TestCase):
+    def test_type_has_a_name(self):
+        self.assertEqual(int(c104.Type.P_AC_NA_1), 113)
+        self.assertEqual(c104.Type(113).name, "P_AC_NA_1")
+        # a message type only: there is no point of this type
+        with self.assertRaises(ValueError):
+            c104.Information.from_type(c104.Type.P_AC_NA_1)
+
+
 class ParameterActivationTest(unittest.TestCase):
     def setUp(self):
         self.answer = c104.ResponseState.SUCCESS

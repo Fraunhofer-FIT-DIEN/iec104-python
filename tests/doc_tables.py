@@ -49,6 +49,7 @@ TYPES_WITHOUT_CLASS = {
     "C_RP_NA_1": "reset process: ``Connection.reset_process``, ``Server.on_reset_process``",
     "C_CD_NA_1": "delay acquisition: not part of IEC 60870-5-104, not supported",
     "C_TS_TA_1": "test command: ``Connection.test``; the server mirrors it",
+    "P_AC_NA_1": "parameter activation: ``Point.set_periodic_transmission``, ``Server.on_parameter_activation``",
     "F_FR_NA_1": FILE_TRANSFER,
     "F_SR_NA_1": FILE_TRANSFER,
     "F_SC_NA_1": FILE_TRANSFER,
