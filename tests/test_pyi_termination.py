@@ -45,7 +45,7 @@ class TerminationLoopbackTest(unittest.TestCase):
             self.sbo.command_mode = c104.CommandMode.SELECT_AND_EXECUTE
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.stop()
         self.fail("no loopback connection")

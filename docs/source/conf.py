@@ -14,7 +14,7 @@ copyright = "2020-2026, Fraunhofer Institute for Applied Information Technology 
 author = "Martin Unkel <martin.unkel@fit.fraunhofer.de>"
 
 release = "3.0"
-version = "3.0.0"
+version = "3.0.1"
 
 
 # -- General configuration ---------------------------------------------------

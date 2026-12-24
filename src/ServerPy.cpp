@@ -70,6 +70,8 @@ Raises
 ------
 ValueError
     a value is out of range
+TypeError
+    a value is negative, name_of_file is above 65535 or status is above 255
 
 Example
 -------
@@ -139,6 +141,13 @@ mode: c104.ServerMode
     SINGLE_REDUNDANCY_GROUP shares one process image and one event buffer between all connections, only the
     connection that received STARTDT last carries user data;
     MULTIPLE_REDUNDANCY_GROUPS does the same per redundancy group, see add_redundancy_group
+
+Raises
+------
+ValueError
+    ip is no IPv4 address, port is not in 1..65535, tick_rate_ms is below 50
+TypeError
+    a number is negative or max_connections is above 255
 
 Example
 -------
@@ -269,7 +278,7 @@ Example
           "60870-5-104 clause 8): no confirmation, no selection is created or "
           "consumed, on_receive is not called, only on_late_command is "
           "notified. Clock synchronization commands are not checked. Must be "
-          "positive.")
+          "positive, otherwise ValueError is raised.")
       .def_property(
           "require_command_time_tag", &Server::isRequireCommandTimeTag,
           &Server::setRequireCommandTimeTag,
@@ -289,18 +298,21 @@ Example
                     &Server::setMaxFileSize,
                     "int: largest file in octets that is sent or received, "
                     "default 1048576 (1 MiB), 1..16777215. Received data is "
-                    "bounded while it arrives.")
+                    "bounded while it arrives. Raises ValueError outside the "
+                    "range.")
       .def_property(
           "max_file_sections", &Server::getMaxFileSections,
           &Server::setMaxFileSections,
-          "int: largest number of sections of a file, default 255, 1..255")
-      .def_property("file_transfer_timeout_ms",
-                    &Server::getFileTransferTimeout_ms,
-                    &Server::setFileTransferTimeout_ms,
-                    "int: supervision time of a file transfer step in "
-                    "milliseconds, default 3000; when it elapses the server "
-                    "aborts the transfer (as sender with LSQ 2, as receiver "
-                    "with SCQ 3, IEC 60870-5-101 7.4.11.2.7)")
+          "int: largest number of sections of a file, default 255, 1..255. "
+          "Raises ValueError outside the range.")
+      .def_property(
+          "file_transfer_timeout_ms", &Server::getFileTransferTimeout_ms,
+          &Server::setFileTransferTimeout_ms,
+          "int: supervision time of a file transfer step in "
+          "milliseconds, default 3000; when it elapses the server "
+          "aborts the transfer (as sender with LSQ 2, as receiver "
+          "with SCQ 3, IEC 60870-5-101 7.4.11.2.7). Raises ValueError "
+          "for 0.")
       .def_property(
           "auto_end_of_initialization", &Server::isAutoEndOfInitialization,
           &Server::setAutoEndOfInitialization,
@@ -356,7 +368,7 @@ Example
                     "101..255 = 100, the limit of lib60870. "
                     "While the server is running, a lower limit applies to new "
                     "connections immediately, a higher limit takes effect at "
-                    "the next start()",
+                    "the next start(). Raises TypeError above 255.",
                     py::return_value_policy::copy)
       .def("start", &Server::start, R"def(start(self: c104.Server) -> None
 

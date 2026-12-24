@@ -43,7 +43,7 @@ class ResetProcessLoopbackTest(unittest.TestCase):
             self.connection.add_station(common_address=6)
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.stop()
         self.fail("no loopback connection")

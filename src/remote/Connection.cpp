@@ -1514,10 +1514,12 @@ Connection::getConnectedAt() const {
 
 std::optional<std::chrono::system_clock::time_point>
 Connection::getDisconnectedAt() const {
-  if (!isOpen()) {
-    return disconnectedAt.load();
+  const auto last = disconnectedAt.load();
+  // the initial value: this connection was never open
+  if (isOpen() || last == std::chrono::system_clock::time_point{}) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return last;
 }
 
 bool Connection::interrogation(std::uint_fast16_t commonAddress,

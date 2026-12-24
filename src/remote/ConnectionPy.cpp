@@ -217,7 +217,7 @@ Example
       .def_property_readonly(
           "disconnected_at", &Remote::Connection::getDisconnectedAt,
           "datetime.datetime | None : datetime of last connection closing, if "
-          "connection is closed; 1970-01-01 (UTC) if it was never open "
+          "connection is closed; None if it is open or was never open "
           "(read-only)")
       .def_property_readonly(
           "protocol_parameters",
@@ -313,6 +313,8 @@ Raises
 ------
 ValueError
     qualifier is invalid
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------
@@ -345,6 +347,11 @@ Returns
 -------
 bool
     True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
+
+Raises
+------
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------
@@ -382,6 +389,8 @@ Raises
 ------
 ValueError
     date_time cannot be represented as CP56Time2a (years 2000 to 2099 in the station's timezone)
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------
@@ -647,7 +656,8 @@ Example
       .def_property("max_file_size", &Remote::Connection::getMaxFileSize,
                     &Remote::Connection::setMaxFileSize,
                     "int: largest file in octets that read_file accepts, "
-                    "default 1048576 (1 MiB), 1..16777215")
+                    "default 1048576 (1 MiB), 1..16777215. Raises ValueError "
+                    "outside the range.")
       .def(
           "reset_process", &Remote::Connection::resetProcess,
           R"def(reset_process(self: c104.Connection, common_address: int, qualifier: c104.Qrp = c104.Qrp.GENERAL_RESET, wait_for_response: bool = True) -> bool
@@ -670,6 +680,11 @@ Returns
 -------
 bool
     True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+Raises
+------
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------
@@ -704,6 +719,8 @@ Raises
 ------
 ValueError
     if with_time is False
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------

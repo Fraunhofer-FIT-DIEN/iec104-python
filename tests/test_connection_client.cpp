@@ -206,9 +206,8 @@ TEST_CASE("Connection basic getters", "[connection]") {
   REQUIRE(conn->isOpen() == false);
   REQUIRE(conn->isMuted() == false);
   REQUIRE(conn->getConnectedAt().has_value() == false);
-  // a closed connection that was never explicitly opened still yields a value
-  // (the default-constructed epoch time_point) from getDisconnectedAt()
-  REQUIRE(conn->getDisconnectedAt().has_value() == true);
+  // never opened: there is no time of closing either
+  REQUIRE(conn->getDisconnectedAt().has_value() == false);
   REQUIRE(conn->getParameters() != nullptr);
   REQUIRE(conn->toString().find("<104.Connection") != std::string::npos);
 }
@@ -276,9 +275,8 @@ TEST_CASE("Connection setClosed paths", "[connection][state]") {
   // setClosed() on CLOSED -> already closed early return
   conn->setClosed();
   REQUIRE(conn->getState() == ConnectionState::CLOSED);
-  // closed (never explicitly opened) connection still reports a disconnect
-  // time: getDisconnectedAt returns the default epoch time_point
-  REQUIRE(conn->getDisconnectedAt().has_value() == true);
+  // never opened: there is no time of closing either
+  REQUIRE(conn->getDisconnectedAt().has_value() == false);
 
   // setOpen then setClosed -> schedules reconnect task, state
   // CLOSED_AWAIT_RECONNECT

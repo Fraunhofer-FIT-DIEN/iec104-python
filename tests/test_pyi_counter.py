@@ -83,7 +83,7 @@ class CounterLoopbackTest(unittest.TestCase):
             self.server.start()
             for client in self.clients:
                 client.start()
-            if all(wait_for(lambda c=c: c.is_connected, 3.0) for c in self.connections):
+            if all(wait_for(lambda c=c: c.is_started, 3.0) for c in self.connections):
                 return
             self.stop()
         self.fail("no loopback connection")

@@ -56,7 +56,7 @@ class ParameterActivationTest(unittest.TestCase):
             self.cl_command = cl_station.add_point(io_address=30, info=c104.SingleCmd(True))
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.client.stop()
             self.server.stop()

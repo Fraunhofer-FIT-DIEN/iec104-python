@@ -363,6 +363,7 @@ Other changes
 * ``c104.StepInfo`` takes ``position`` as documented (v2: ``state``).
 * A number outside the range of its class (``c104.UInt7(200)``) raises ``OverflowError`` (v2: ``IndexError``).
 * ``point.related_io_address`` is ``None`` if it was not set (v2: 0, which is a valid address).
+* ``connection.disconnected_at`` is ``None`` for a connection that was never open (v2: 1970-01-01).
 * ``repr(point)`` contains ``timestamped``.
 
 Common address of a station

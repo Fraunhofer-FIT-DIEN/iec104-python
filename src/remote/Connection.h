@@ -611,8 +611,8 @@ public:
 
   /**
    * @brief getter for disconnectedAt
-   * @return the time point the last connection was disconnected, if currently
-   * not connected, optional
+   * @return the time point the last connection was disconnected, nothing if
+   * currently connected or never connected
    */
   std::optional<std::chrono::system_clock::time_point>
   getDisconnectedAt() const;

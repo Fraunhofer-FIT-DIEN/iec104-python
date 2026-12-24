@@ -24,7 +24,7 @@ class TestCommandLoopbackTest(unittest.TestCase):
             self.connection = self.client.add_connection(ip="127.0.0.1", port=port, init=c104.Init.NONE)
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.client.stop()
             self.server.stop()

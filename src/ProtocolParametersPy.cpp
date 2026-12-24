@@ -39,7 +39,8 @@ void init_protocol_parameters(py::module_ &m) {
       "This class is used to configure protocol parameters for server and "
       "client. Values are validated against the IEC 60870-5-104 ranges and "
       "can only be modified while the owning server is stopped or the owning "
-      "connection is closed.")
+      "connection is closed: a value outside its range raises ValueError, a "
+      "change while running raises RuntimeError.")
       .def_property(
           "send_window_size", &ProtocolParameters::getSendWindowSize,
           &ProtocolParameters::setSendWindowSize,

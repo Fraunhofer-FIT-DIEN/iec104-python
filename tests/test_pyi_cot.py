@@ -65,7 +65,7 @@ class CauseLoopbackTest(unittest.TestCase):
             self._add_points()
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0) and wait_for(
+            if wait_for(lambda: self.connection.is_started, 3.0) and wait_for(
                 lambda: self.server.has_active_connections, 3.0
             ):
                 return

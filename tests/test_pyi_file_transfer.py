@@ -76,7 +76,7 @@ class FileTransferTest(unittest.TestCase):
             self.connection.on_file_directory(callable=on_file_directory)
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.client.stop()
             self.server.stop()

@@ -331,6 +331,13 @@ class Client:
         transport_security : c104.TransportSecurity, optional
             TLS configuration object
 
+        Raises
+        ------
+        ValueError
+            tick_rate_ms is below 50
+        TypeError
+            a number is negative
+
         Example
         -------
         >>> my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=10000)
@@ -799,6 +806,8 @@ class Connection:
         ------
         ValueError
             date_time cannot be represented as CP56Time2a (years 2000 to 2099 in the station's timezone)
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -839,6 +848,11 @@ class Connection:
         -------
         bool
             True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
+
+        Raises
+        ------
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -897,6 +911,8 @@ class Connection:
         ------
         ValueError
             qualifier is invalid
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -1454,7 +1470,7 @@ class Connection:
     @property
     def max_file_size(self) -> int:
         """
-        largest file in octets that read_file accepts, default 1048576 (1 MiB), 1..16777215
+        largest file in octets that read_file accepts, default 1048576 (1 MiB), 1..16777215. Raises ValueError outside the range.
         """
     @max_file_size.setter
     def max_file_size(self, value: int) -> None:
@@ -1479,6 +1495,11 @@ class Connection:
         -------
         bool
             True, if the command was sent (and confirmed positively if wait_for_response), False otherwise
+
+        Raises
+        ------
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -1508,6 +1529,8 @@ class Connection:
         ------
         ValueError
             if with_time is False
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -1576,7 +1599,7 @@ class Connection:
     @property
     def disconnected_at(self) -> datetime.datetime | None:
         """
-        datetime of last connection closing, if connection is closed; 1970-01-01 (UTC) if it was never open
+        datetime of last connection closing, if connection is closed; None if it is open or was never open
         """
     @property
     def has_stations(self) -> bool:
@@ -2278,6 +2301,8 @@ class FileInfo:
         ------
         ValueError
             a value is out of range
+        TypeError
+            a value is negative, name_of_file is above 65535 or status is above 255
 
         Example
         -------
@@ -3025,6 +3050,8 @@ class Point:
         ------
         ValueError
             the point is no state, measured value or counter point, or the connection reference is invalid
+        RuntimeError
+            wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
         Example
         -------
@@ -3047,6 +3074,8 @@ class Point:
             the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
         RuntimeError
             called in a callback, which blocks the thread that called it until the response; call it from another thread
+        RuntimeError
+            the same command is waiting for its response in another thread
 
         Example
         -------
@@ -3306,6 +3335,8 @@ class Point:
             parent station or connection reference is invalid or called from remote terminal unit (server) context
         RuntimeError
             called in a callback, which blocks the thread that called it until the response; call it from another thread
+        RuntimeError
+            the same command is waiting for its response in another thread
 
         Example
         -------
@@ -3347,6 +3378,8 @@ class Point:
             called in a callback, which blocks the thread that called it until the response; call it from another thread
         ValueError
             the point is a magic point without information
+        RuntimeError
+            the same command is waiting for its response in another thread
 
         Returns
         -------
@@ -3362,7 +3395,7 @@ class Point:
     @property
     def command_mode(self) -> CommandMode:
         """
-        command transmission mode (direct or select-and-execute)
+        command transmission mode (direct or select-and-execute). Raises ValueError if SELECT_AND_EXECUTE is set for a point that is no command, for a bitstring command or a magic point.
         """
     @command_mode.setter
     def command_mode(self, value: CommandMode) -> None:
@@ -3451,7 +3484,7 @@ class Point:
     @property
     def related_io_address(self) -> int | None:
         """
-        io_address of a related monitoring point or None
+        io_address of a related monitoring point or None. Raises ValueError for a client-sided or magic point and for an address above 16777215.
         """
     @related_io_address.setter
     def related_io_address(self, value: int | None) -> None:
@@ -3501,7 +3534,7 @@ class Point:
         """
         interval in milliseconds between periodic transmission
 
-        0 = no periodic transmission. Measured values are sent with PERIODIC, states with BACKGROUND_SCAN and counters with SPONTANEOUS (IEC 60870-5-104 clause 9).
+        0 = no periodic transmission. Measured values are sent with PERIODIC, states with BACKGROUND_SCAN and counters with SPONTANEOUS (IEC 60870-5-104 clause 9). Raises ValueError if the value is no multiple of tick_rate_ms of the server, and for a point that is client-sided, magic or no state, measured value or counter.
         """
     @report_ms.setter
     def report_ms(self, value: int) -> None:
@@ -3765,7 +3798,7 @@ class ProtocolParameters:
     """
     This class is used to configure protocol parameters for server and client.
     Values are validated against the IEC 60870-5-104 ranges and can only be modified
-    while the owning server is stopped or the owning connection is closed.
+    while the owning server is stopped or the owning connection is closed: a value outside its range raises ValueError, a change while running raises RuntimeError.
     """
     @property
     def confirm_interval(self) -> int:
@@ -4193,6 +4226,13 @@ class Server:
             SINGLE_REDUNDANCY_GROUP shares one process image and one event buffer between all connections, only the
             connection that received STARTDT last carries user data;
             MULTIPLE_REDUNDANCY_GROUPS does the same per redundancy group, see add_redundancy_group
+
+        Raises
+        ------
+        ValueError
+            ip is no IPv4 address, port is not in 1..65535, tick_rate_ms is below 50
+        TypeError
+            a number is negative or max_connections is above 255
 
         Example
         -------
@@ -5223,7 +5263,7 @@ class Server:
     @property
     def max_connections(self) -> int:
         """
-        maximum number of open connections, 0 and 101..255 = 100, the limit of lib60870. While the server is running, a lower limit applies to new connections immediately, a higher limit takes effect at the next start()
+        maximum number of open connections, 0 and 101..255 = 100, the limit of lib60870. While the server is running, a lower limit applies to new connections immediately, a higher limit takes effect at the next start(). Raises TypeError above 255.
         """
     @max_connections.setter
     def max_connections(self, value: int) -> None:
@@ -5332,7 +5372,7 @@ class Server:
     @property
     def max_command_delay(self) -> datetime.timedelta | None:
         """
-        maximum allowed delay of time-tagged commands (C_SC_TA_1 .. C_BO_TA_1), default None = no check as before c104 3.0. A command whose time tag is older than the server clock minus this value, lies further in the future than this value, or is flagged invalid (IV) is dropped without any answer (IEC 60870-5-104 clause 8): no confirmation, no selection is created or consumed, on_receive is not called, only on_late_command is notified. Clock synchronization commands are not checked. Must be positive.
+        maximum allowed delay of time-tagged commands (C_SC_TA_1 .. C_BO_TA_1), default None = no check as before c104 3.0. A command whose time tag is older than the server clock minus this value, lies further in the future than this value, or is flagged invalid (IV) is dropped without any answer (IEC 60870-5-104 clause 8): no confirmation, no selection is created or consumed, on_receive is not called, only on_late_command is notified. Clock synchronization commands are not checked. Must be positive, otherwise ValueError is raised.
         """
     @max_command_delay.setter
     def max_command_delay(self, value: datetime.timedelta | None) -> None:
@@ -5356,7 +5396,7 @@ class Server:
     @property
     def max_file_size(self) -> int:
         """
-        largest file in octets that is sent or received, default 1048576 (1 MiB), 1..16777215. Received data is bounded while it arrives.
+        largest file in octets that is sent or received, default 1048576 (1 MiB), 1..16777215. Received data is bounded while it arrives. Raises ValueError outside the range.
         """
     @max_file_size.setter
     def max_file_size(self, value: int) -> None:
@@ -5364,7 +5404,7 @@ class Server:
     @property
     def max_file_sections(self) -> int:
         """
-        largest number of sections of a file, default 255, 1..255
+        largest number of sections of a file, default 255, 1..255. Raises ValueError outside the range.
         """
     @max_file_sections.setter
     def max_file_sections(self, value: int) -> None:
@@ -5372,7 +5412,7 @@ class Server:
     @property
     def file_transfer_timeout_ms(self) -> int:
         """
-        supervision time of a file transfer step in milliseconds, default 3000; when it elapses the server aborts the transfer (as sender with LSQ 2, as receiver with SCQ 3, IEC 60870-5-101 7.4.11.2.7)
+        supervision time of a file transfer step in milliseconds, default 3000; when it elapses the server aborts the transfer (as sender with LSQ 2, as receiver with SCQ 3, IEC 60870-5-101 7.4.11.2.7). Raises ValueError for 0.
         """
     @file_transfer_timeout_ms.setter
     def file_transfer_timeout_ms(self, value: int) -> None:

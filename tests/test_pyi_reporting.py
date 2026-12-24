@@ -68,7 +68,7 @@ class ReportingLoopbackTest(unittest.TestCase):
             self.cl_point.on_receive(callable=on_receive)
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0):
+            if wait_for(lambda: self.connection.is_started, 3.0):
                 return
             self.client.stop()
             self.server.stop()

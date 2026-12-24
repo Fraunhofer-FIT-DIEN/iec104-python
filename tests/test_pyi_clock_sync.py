@@ -81,7 +81,7 @@ class ClockSyncLoopbackTest(unittest.TestCase):
             self.cl_station.timezone_offset = HOUR
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0) and wait_for(
+            if wait_for(lambda: self.connection.is_started, 3.0) and wait_for(
                 lambda: self.server.has_active_connections, 3.0
             ):
                 return
@@ -160,7 +160,7 @@ class ClockSyncSupervisionTest(unittest.TestCase):
             )
             self.server.start()
             self.client.start()
-            if wait_for(lambda: self.connection.is_connected, 3.0) and wait_for(
+            if wait_for(lambda: self.connection.is_started, 3.0) and wait_for(
                 lambda: self.server.has_active_connections, 3.0
             ):
                 return

@@ -136,7 +136,8 @@ void init_data_point(py::module_ &m) {
                     &Object::DataPoint::getRelatedInformationObjectAddress,
                     &Object::DataPoint::setRelatedInformationObjectAddress,
                     "int | None : io_address of a related monitoring "
-                    "point or None")
+                    "point or None. Raises ValueError for a client-sided or "
+                    "magic point and for an address above 16777215.")
       .def_property(
           "related_io_autoreturn",
           &Object::DataPoint::getRelatedInformationObjectAutoReturn,
@@ -149,7 +150,9 @@ void init_data_point(py::module_ &m) {
       .def_property("command_mode", &Object::DataPoint::getCommandMode,
                     &Object::DataPoint::setCommandMode,
                     "c104.CommandMode : command transmission mode (direct or "
-                    "select-and-execute)",
+                    "select-and-execute). Raises ValueError if "
+                    "SELECT_AND_EXECUTE is set for a point that is no command, "
+                    "for a bitstring command or a magic point.",
                     py::return_value_policy::copy)
       .def_property_readonly("selected_by",
                              &Object::DataPoint::getSelectedByOriginatorAddress,
@@ -160,7 +163,9 @@ void init_data_point(py::module_ &m) {
           "int : interval in milliseconds between periodic "
           "transmission, 0 = no periodic transmission. Measured values are "
           "sent with PERIODIC, states with BACKGROUND_SCAN and counters with "
-          "SPONTANEOUS (IEC 60870-5-104 clause 9).")
+          "SPONTANEOUS (IEC 60870-5-104 clause 9). Raises ValueError if the "
+          "value is no multiple of tick_rate_ms of the server, and for a point "
+          "that is client-sided, magic or no state, measured value or counter.")
       .def_property_readonly("timer_ms",
                              &Object::DataPoint::getTimerInterval_ms,
                              "int : interval in milliseconds between timer "
@@ -458,6 +463,8 @@ ValueError
     parent station or connection reference is invalid or called from remote terminal unit (server) context
 RuntimeError
     called in a callback, which blocks the thread that called it until the response; call it from another thread
+RuntimeError
+    the same command is waiting for its response in another thread
 
 Example
 -------
@@ -502,6 +509,8 @@ RuntimeError
     called in a callback, which blocks the thread that called it until the response; call it from another thread
 ValueError
     the point is a magic point without information
+RuntimeError
+    the same command is waiting for its response in another thread
 
 Returns
 -------
@@ -541,6 +550,8 @@ Raises
 ------
 ValueError
     the point is no state, measured value or counter point, or the connection reference is invalid
+RuntimeError
+    wait_for_response is True in a callback, or the same command is waiting for its response in another thread
 
 Example
 -------
@@ -565,6 +576,8 @@ ValueError
     the point is server-sided, no command point, not in SELECT_AND_EXECUTE mode, or the connection reference is invalid
 RuntimeError
     called in a callback, which blocks the thread that called it until the response; call it from another thread
+RuntimeError
+    the same command is waiting for its response in another thread
 
 Example
 -------

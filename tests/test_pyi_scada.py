@@ -432,11 +432,9 @@ class ConnectionTestCase(unittest.TestCase):
         self.assertIsNotNone(self.connection.protocol_parameters)
         self.assertTrue(0 <= self.connection.originator_address <= 255)
         self.assertIsNotNone(self.connection.state)  # ConnectionState enum
-        # never connected -> connected_at is None, disconnected_at is the
-        # epoch sentinel datetime
+        # never connected: neither time is known
         self.assertIsNone(self.connection.connected_at)
-        self.assertIsInstance(self.connection.disconnected_at,
-                              datetime.datetime)
+        self.assertIsNone(self.connection.disconnected_at)
 
     def test_originator_address_setter(self):
         self.connection.originator_address = 7

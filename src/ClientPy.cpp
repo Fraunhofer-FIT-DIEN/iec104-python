@@ -54,6 +54,13 @@ command_timeout_ms : int
 transport_security : c104.TransportSecurity, optional
     TLS configuration object
 
+Raises
+------
+ValueError
+    tick_rate_ms is below 50
+TypeError
+    a number is negative
+
 Example
 -------
 >>> my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=10000)
