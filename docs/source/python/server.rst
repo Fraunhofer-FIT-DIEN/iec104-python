@@ -38,6 +38,8 @@ In the redundancy group modes:
   a connection of another group is started. Replies are never buffered;
 * the event buffer has room for 100 ASDUs of the maximum size, more when they are short; when it is full, the oldest
   ones are dropped;
+* the events in the buffer survive ``Server.stop()`` and ``Server.start()``: they are sent on the next started
+  connection after the restart;
 * STOPDT on a connection ends its selections (select-and-execute), its pending replies and its file transfer, so a
   switch-over never carries them to the next started connection;
 * replies (ACT_CON, ACT_TERM, interrogation responses) that were sent but not acknowledged before a switch-over are
