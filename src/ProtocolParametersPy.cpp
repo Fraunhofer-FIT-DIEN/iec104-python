@@ -45,7 +45,9 @@ void init_protocol_parameters(py::module_ &m) {
           &ProtocolParameters::setSendWindowSize,
           "int: threshold of unconfirmed outgoing messages, before waiting "
           "for acknowledgments (property name: k), range 1..32767 and not "
-          "smaller than receive_window_size, default 12")
+          "smaller than receive_window_size, default 12; on a connection it "
+          "can "
+          "be changed only before the first connect")
       .def_property(
           "receive_window_size", &ProtocolParameters::getReceiveWindowSize,
           &ProtocolParameters::setReceiveWindowSize,

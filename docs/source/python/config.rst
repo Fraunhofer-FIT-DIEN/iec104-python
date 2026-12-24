@@ -35,7 +35,8 @@ A file
 .. literalinclude:: ../../../examples/plant.yaml
    :language: yaml
 
-* A setting that is left out keeps its default value, and ``save`` leaves out every setting that still has it.
+* A setting that is left out keeps its default value, and ``save`` leaves out every setting that still has it, except
+  ``ip`` and ``port``.
   ``full=True`` writes them all, which is a quick way to see what can be set.
 * The names are the names of the constructor arguments and properties of :ref:`c104.Server`, :ref:`c104.Client`,
   :ref:`c104.Connection`, :ref:`c104.Station` and :ref:`c104.Point`; ``protocol_parameters`` holds those of
@@ -73,7 +74,7 @@ place:
 
 .. code-block:: text
 
-   servers[0].stations[0].points[3]: type: 'M_ME_XX_1' is not a member of c104.Type (M_SP_NA_1, M_SP_TA_1, ...)
+   servers[0].stations[0].points[3]: type: 'M_ME_XX_1' is not a member of c104.Type (M_SP_NA_1, M_SP_TA_1, M_DP_NA_1, ...)
    servers[0].stations[0].points[7]: the station has a point with io_address 100 already
    clients[0].connections[1]: unknown setting keepalive
 

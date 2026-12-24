@@ -74,8 +74,9 @@ void init_data_point(py::module_ &m) {
           [](Object::DataPoint &self, const std::vector<int> &groups) {
             self.setGroups(groups);
           },
-          "tuple[int, ...] : interrogation groups 1..16 (states and measured "
-          "values) or counter interrogation groups 1..4 (counters) of this "
+          "tuple[int, ...] : interrogation groups 1..16 (states, measured "
+          "values and parameters of measured values) or counter interrogation "
+          "groups 1..4 (counters) of this "
           "server-sided point, ascending; assign a list or tuple of int. "
           "Raises "
           "ValueError for other points or groups out of range.")
@@ -125,7 +126,9 @@ void init_data_point(py::module_ &m) {
           &Object::DataPoint::setTimestamped,
           "bool : transmit with time tag (CP56Time2a) unless a transmission "
           "says otherwise. Periodic and background transmissions and "
-          "interrogation responses never carry one. Raises ValueError if the "
+          "responses to a station or group interrogation never carry one, "
+          "responses to a counter interrogation follow this setting. Raises "
+          "ValueError if the "
           "information class has no such form, e.g. "
           "c104.StatusWithChangeDetection "
           "with time tag.")
@@ -161,7 +164,7 @@ void init_data_point(py::module_ &m) {
       .def_property_readonly("timer_ms",
                              &Object::DataPoint::getTimerInterval_ms,
                              "int : interval in milliseconds between timer "
-                             "callbacks, 0 = no periodic transmission")
+                             "callbacks, 0 = no timer callback")
       .def_property(
           "info",
           [](const Object::DataPoint &self)
@@ -270,9 +273,9 @@ Example
 >>>             print("SV] -> RELATED POINT NOT FOUND!")
 >>>     return c104.ResponseState.SUCCESS
 >>>
->>> sv_measurement_point = sv_station_2.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
+>>> sv_measurement_point = sv_station_2.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
 >>> sv_measurement_point.value = 12.34
->>> sv_command_point = sv_station_2.add_point(io_address=12, type=c104.Type.C_SE_NC_1, report_ms=0, related_io_address=sv_measurement_point.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+>>> sv_command_point = sv_station_2.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=sv_measurement_point.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
 >>> sv_command_point.on_receive(callable=on_setpoint_command)
 )def",
           "callable"_a)
@@ -280,7 +283,8 @@ Example
           "on_before_read", &Object::DataPoint::setOnBeforeReadCallback,
           R"def(on_before_read(self: c104.Point, callable: collections.abc.Callable[[c104.Point], None]) -> None
 
-set python callback that will be called on incoming interrogation or read commands to support polling
+set python callback that will be called right before the point is sent as answer to an interrogation, a counter interrogation
+or a read command, or in a batch, to support polling
 
 Parameters
 ----------
@@ -294,7 +298,7 @@ None
 Raises
 ------
 ValueError
-    callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+    callable signature does not match exactly, or the point is client-sided
 
 **Callable signature**
 
@@ -319,7 +323,7 @@ Example
 >>>     print("SV] {0} READ COMMAND on IOA: {1}".format(point.type, point.io_address))
 >>>     point.value = random.randint(-64,63)  # import random
 >>>
->>> step_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ST_TB_1, report_ms=2000)
+>>> step_point = sv_station_2.add_point(io_address=31, info=c104.StepInfo(c104.Int7(0)), timestamped=True, report_ms=2000)
 >>> step_point.on_before_read(callable=on_before_read_steppoint)
 )def",
           "callable"_a)
@@ -328,7 +332,7 @@ Example
           &Object::DataPoint::setOnBeforeAutoTransmitCallback,
           R"def(on_before_auto_transmit(self: c104.Point, callable: collections.abc.Callable[[c104.Point], None]) -> None
 
-set python callback that will be called before server reports a measured value interval-based
+set python callback that will be called right before a periodic report (report_ms) or a background scan of the point
 
 Parameters
 ----------
@@ -342,7 +346,7 @@ None
 Raises
 ------
 ValueError
-    callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+    callable signature does not match exactly, or the point is client-sided
 
 **Callable signature**
 
@@ -379,7 +383,7 @@ Example
 >>>     print("SV] {0} PERIODIC TRANSMIT on IOA: {1}".format(point.type, point.io_address))
 >>>     point.value = c104.Int7(random.randint(-64,63))  # import random
 >>>
->>> step_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ST_TB_1, report_ms=2000)
+>>> step_point = sv_station_2.add_point(io_address=31, info=c104.StepInfo(c104.Int7(0)), timestamped=True, report_ms=2000)
 >>> step_point.on_before_auto_transmit(callable=on_before_auto_transmit_step)
 )def",
           "callable"_a)
@@ -394,7 +398,7 @@ Parameters
 callable: collections.abc.Callable[[c104.Point], None]
     callback function reference
 interval_ms: int
-    interval between two callback executions in milliseconds
+    interval between two callback executions in milliseconds, a positive multiple of tick_rate_ms of the server or client
 
 Returns
 -------
@@ -403,7 +407,7 @@ None
 Raises
 ------
 ValueError
-    callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+    callable signature does not match exactly, or interval_ms is not a positive multiple of tick_rate_ms
 
 **Callable signature**
 
@@ -411,8 +415,6 @@ Callable Parameters
 -------------------
 point: c104.Point
     point instance
-interval_ms: int
-    fixed delay between timer callback execution, default: 0, min: 50
 
 Callable Returns
 ----------------
@@ -434,12 +436,12 @@ Example
 -------
 >>> def on_timer(point: c104.Point) -> None:
 >>>     print("SV] {0} TIMER on IOA: {1}".format(point.type, point.io_address))
->>>     point.value = random.randint(-64,63)  # import random
+>>>     point.value = random.uniform(-1.0, 1.0)  # import random
 >>>
->>> nv_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ME_TD_1)
+>>> nv_point = sv_station_2.add_point(io_address=31, info=c104.NormalizedInfo(c104.NormalizedFloat(0.0)), timestamped=True)
 >>> nv_point.on_timer(callable=on_timer, interval_ms=1000)
 )def",
-          "callable"_a, "interval_ms"_a = 0)
+          "callable"_a, "interval_ms"_a)
       .def("read", &Object::DataPoint::read,
            R"def(read(self: c104.Point) -> bool
 
@@ -478,7 +480,7 @@ Parameters
 cause: c104.Cot
     cause of the transmission
 originator: int
-    server context: an originator address other than 0 selects the recipient; client context: an originator address other than 0 replaces that of the connection for this command
+    server context: originator address written into the message, which still goes to every client; client context: an originator address other than 0 replaces that of the connection for this command
 timestamp: bool, optional
     send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
 strict: bool

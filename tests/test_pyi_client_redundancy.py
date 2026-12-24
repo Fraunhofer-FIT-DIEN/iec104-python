@@ -52,6 +52,20 @@ class ClientRedundancyTest(unittest.TestCase):
             self.assertFalse(started.is_started)
             self.assertTrue(started.is_connected)
             self.assertTrue(started.activate(timeout_ms=3000))
+            # no callback waits, so activate() is refused in one
+            refused = []
+            # the timer runs for a point of the started connection only
+            timer_point = started.get_station(common_address=5).get_point(io_address=11)
+
+            def on_timer(point: c104.Point) -> None:
+                try:
+                    standby.activate(timeout_ms=3000)
+                except RuntimeError as error:
+                    refused.append(str(error))
+
+            timer_point.on_timer(callable=on_timer, interval_ms=50)
+            self.assertTrue(wait_for(lambda: refused))
+            self.assertTrue(started.is_started)
             # connection loss of the started connection
             started.disconnect()
             self.assertTrue(wait_for(lambda: standby.is_started))

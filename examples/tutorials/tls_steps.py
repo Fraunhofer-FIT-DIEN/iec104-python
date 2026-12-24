@@ -50,7 +50,7 @@ def step_1_client(name: str = "client1") -> c104.TransportSecurity:
 
 def step_2_client(hostname: str) -> c104.TransportSecurity:
     tls = step_1_client()
-    # the certificate of the server must carry this name (common name or subject alternative name)
+    # the certificate of the server must carry this name: a subject alternative name, or the common name without any
     tls.set_hostname_verification(hostname=hostname)
     return tls
 

@@ -41,7 +41,7 @@ void init_client(py::module_ &m) {
       "information and connected remote servers")
       .def(
           py::init(&Client::create),
-          R"def(__init__(self: c104.Client, tick_rate_ms: int = 100, command_timeout_ms: int = 10000, transport_security: c104.TransportSecurity = None) -> None
+          R"def(__init__(self: c104.Client, tick_rate_ms: int = 100, command_timeout_ms: int = 10000, transport_security: c104.TransportSecurity | None = None) -> None
 
 create a c104 communication client
 
@@ -122,7 +122,7 @@ Example
 )def")
       .def(
           "add_connection", &Client::addConnection,
-          R"def(add_connection(self: c104.Client, ip: str, port: int = 2404, init = c104.Init.ALL, local_ip: str | None = None, local_port: int = 0) -> c104.Connection | None
+          R"def(add_connection(self: c104.Client, ip: str, port: int = 2404, init: c104.Init = c104.Init.ALL, local_ip: str | None = None, local_port: int = 0) -> c104.Connection | None
 
 add a remote server connection to this client and return the connection object
 
@@ -257,6 +257,11 @@ Returns
 c104.Connection, optional
     connection object, if found else None
 
+Raises
+------
+ValueError
+    neither or both of ip and common_address are given
+
 Example
 -------
 >>> conA = my_client.get_connection(ip="192.168.50.3")
@@ -367,7 +372,7 @@ client: c104.Client
 connection: c104.Connection
     connection reporting station
 common_address: int
-    station common address (value between 1 and 65534)
+    station common address as received; 0 is invalid and cannot be added
 
 Callable Returns
 -----------------
@@ -435,7 +440,7 @@ Example
 -------
 >>> def cl_on_new_point(client: c104.Client, station: c104.Station, io_address: int, point_type: c104.Type) -> None:
 >>>     print("NEW POINT: {1} with IOA {0} | CLIENT OA {2}".format(io_address, point_type, client.originator_address))
->>>     point = station.add_point(io_address=io_address, type=point_type)
+>>>     point = station.add_point(io_address=io_address, info=c104.Information.from_type(point_type))
 >>>
 >>> my_client.on_new_point(callable=cl_on_new_point)
 )def",

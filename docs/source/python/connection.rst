@@ -4,9 +4,10 @@ Connection
 ###########
 
 A connection of a client to one server. It is created with ``Client.add_connection`` and holds the stations of
-this server as the client knows them. Everything a control station asks of an outstation is a method of the
+this server as the client knows them. What a control station asks of an outstation as a whole is a method of the
 connection: ``interrogation``, ``counter_interrogation``, ``clock_sync``, ``test``, ``reset_process`` and the file
-transfer; commands are sent through their points (``Point.transmit``).
+transfer; commands are sent through their points (``Point.transmit``), and so are the read command
+(``Point.read``) and the switch of the periodic transmission (``Point.set_periodic_transmission``).
 
 >>> client = c104.Client()
 >>> connection = client.add_connection(ip="192.168.1.20", port=2404, init=c104.Init.ALL)

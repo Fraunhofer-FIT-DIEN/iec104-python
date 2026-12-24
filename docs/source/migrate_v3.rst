@@ -24,8 +24,8 @@ host, as in v2. Use a DateTime to send time quality flags:
 
 >>> info = c104.SingleInfo(on=True, recorded_at=c104.DateTime(datetime.datetime.now(datetime.timezone.utc), invalid=True))
 
-``.value`` is always timezone-aware, so comparing it with a naive ``datetime.datetime`` raises ``TypeError``, and a
-DateTime is never equal to a ``datetime.datetime``. Compare against a DateTime instead: wrap the datetime to compare
+``.value`` is always timezone-aware: ``<`` or ``>`` against a naive ``datetime.datetime`` raises ``TypeError``, ``==``
+is always False without an error. A DateTime is never equal to a ``datetime.datetime``. Compare against a DateTime instead: wrap the datetime to compare
 instant and time quality flags, or compare the ``.value`` of both to compare only the instant:
 
 >>> c104.DateTime(expected) == point.recorded_at              # instant and flags (invalid, substituted, summer time)
@@ -249,7 +249,7 @@ Read commands
 
 A server answers a read command (C_RD_NA_1) with the requested object and cause ``REQUEST`` only, a refused read with the
 mirrored request and COT 44..47 (IEC 60870-5-101 7.3.4.3). v2 also sent a mirrored read with ``ACTIVATION_CON``.
-``connection.read()`` of c104 completes on the object as before; other masters must not wait for a confirmation.
+``point.read()`` of c104 completes on the object as before; other masters must not wait for a confirmation.
 
 Requests on a stopped connection
 --------------------------------
@@ -259,6 +259,8 @@ without sending while the data transfer is stopped (before STARTDT was confirmed
 after ``connection.mute()``), as IEC 60870-5-104 5.3 requires:
 
 >>> connection.unmute()                # start the data transfer first
+>>> while connection.state != c104.ConnectionState.OPEN:  # and wait for the confirmation
+...     time.sleep(0.05)
 >>> connection.interrogation(common_address=47)
 
 Protocol parameters
@@ -307,16 +309,17 @@ A callback never waits, neither for a response nor for a thread. A callback bloc
 two objects whose callbacks waited for each other never returned:
 
 * A call that waits for a response of the remote side raises ``RuntimeError`` in every callback: ``Point.read``,
-  ``Point.transmit`` of a command, the file transfers and the commands of ``Connection`` with
+  ``Point.transmit`` of a command, the file transfers, ``Connection.activate`` and the commands of ``Connection`` with
   ``wait_for_response=True`` (v2: possible in the callbacks that do not run on the thread of a connection, for example
-  ``Point.on_timer`` and the callbacks of a server; a deadlock in a callback of the same connection). Send without waiting and handle the answer in its own callback, or hand the call to another
-  thread:
+  ``Point.on_timer`` and the callbacks of a server; a deadlock in a callback of the same connection). Send without
+  waiting and handle the answer in its own callback, or hand the call to another thread:
 
   >>> def on_timer(point: c104.Point) -> None:
   ...     connection.interrogation(common_address=47, wait_for_response=False)  # v2: waited for the result
   ...     work.put(point.read)  # or: a worker thread of the application calls it and gets the result
 
-* In a callback of a connection, everything sent on a client connection, the same or another one, is sent after the
+* In a callback on the receive thread of a connection (``Point.on_receive`` of a client, ``Connection.on_receive_asdu``,
+  ``Client.on_new_station``, ``on_new_point``, ``on_station_initialized``), everything sent on a client connection, the same or another one, is sent after the
   callback returned; the return value only says that the call is queued (v2: a call on another connection ran at once).
 * ``Server.stop()`` and ``Client.stop()`` raise ``RuntimeError`` in every callback, also in a callback of another
   object (v2: deadlock in a callback of the same object, possible in all others); call them from another thread.
@@ -357,6 +360,9 @@ Other changes
 * ``c104.ProtectionCircuitInfo`` takes ``circuits`` and ``relay_operating_ms`` as documented (v2: ``events`` and
   ``relay_duration_ms``).
 * A ``c104.Batch`` of type M_EP_TE_1 or M_EP_TF_1 holds one point; a second one raises ``ValueError``.
+* ``c104.StepInfo`` takes ``position`` as documented (v2: ``state``).
+* A number outside the range of its class (``c104.UInt7(200)``) raises ``OverflowError`` (v2: ``IndexError``).
+* ``point.related_io_address`` is ``None`` if it was not set (v2: 0, which is a valid address).
 * ``repr(point)`` contains ``timestamped``.
 
 Common address of a station

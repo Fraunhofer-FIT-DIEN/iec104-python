@@ -31,7 +31,7 @@ Stations and addresses
       One piece of information of a station: a state, a measured value, a counter, a command. ``c104.Point``
 
    information object address
-      IOA: the address of a point, 1 to 16777215, unique within its station.
+      IOA: the address of a point, 1 to 16777215, unique within its station. c104 accepts 0 as well.
 
    information
       What a point holds: value, quality and time. Its class decides the type of the point.
@@ -149,10 +149,10 @@ Frames
 
    STARTDT, STOPDT
       Start and stop of the data transfer. A new connection carries no data until the client sent STARTDT; c104
-      does that at connect. A stopped connection is ``OPEN_MUTED`` in c104.
+      does that at connect, except with ``c104.Init.MUTED`` and for the standby connections of a redundancy group. A stopped connection is ``OPEN_MUTED`` in c104.
 
    TESTFR
-      Test frame: sent when nothing else was sent for the time t3, to see whether the other side is still there.
+      Test frame: sent when nothing was received for the time t3, to see whether the other side is still there.
 
    sequence numbers
       Every I frame carries a send and a receive counter, 15 bits each. They detect lost and repeated frames; a
@@ -164,7 +164,7 @@ Frames
 
    t0, t1, t2, t3
       The four supervision times of a connection: for the connect (t0), for an acknowledgement (t1), until an
-      acknowledgement is sent without data (t2), until a test frame is sent on a silent connection (t3).
+      acknowledgement is sent without data (t2), until a test frame is sent if nothing is received (t3).
       ``c104.ProtocolParameters``
 
    redundancy group

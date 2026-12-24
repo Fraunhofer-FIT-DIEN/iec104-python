@@ -189,6 +189,8 @@ bool Connection::activate(const std::uint_fast32_t timeout_ms) {
         " is not a member of a redundancy group, use unmute() instead");
   }
 
+  refuseWaitInCallback("activate", true);
+
   Module::ScopedGilRelease const scoped("Connection.activate");
   if (!isOpen()) {
     return false;

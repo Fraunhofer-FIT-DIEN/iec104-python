@@ -363,7 +363,7 @@ The setter is available via point.value=xyz)def")
             return Object::StepInfo::create(toNumber<LimitedInt7>(position),
                                             transient, quality, recorded_at);
           }),
-          R"def(__init__(self: c104.StepInfo, position: c104.Int7, transient: bool, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.StepInfo, position: c104.Int7 | int, transient: bool = False, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create step information
 
@@ -418,8 +418,8 @@ Parameters
 ----------
 direction: c104.Step
     Step command direction value, LOWER or HIGHER (INVALID_0 and INVALID_3 raise ValueError, IEC 60870-5-101 7.2.6.17)
-qualifier: c104.Qoc
-    Qualifier of Command
+qualifier: c104.Qoc | int
+    Qualifier of command, 0..31 (4..31 are reserved)
 recorded_at: c104.DateTime | datetime.datetime, optional
     Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -458,7 +458,7 @@ The setter is available via point.value=xyz)def")
             return Object::BinaryInfo::create(toNumber<Byte32>(blob), quality,
                                               recorded_at);
           }),
-          R"def(__init__(self: c104.BinaryInfo, blob: c104.Byte32, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.BinaryInfo, blob: c104.Byte32 | int | bytes, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary information
 
@@ -499,7 +499,7 @@ The setter is available via point.quality=xyz)def")
             return Object::BinaryCmd::create(toNumber<Byte32>(blob),
                                              recorded_at);
           }),
-          R"def(__init__(self: c104.BinaryCmd, blob: c104.Byte32, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.BinaryCmd, blob: c104.Byte32 | int | bytes, recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a binary command
 
@@ -538,7 +538,7 @@ The setter is available via point.value=xyz)def")
             return Object::NormalizedInfo::create(
                 toNumber<NormalizedFloat>(actual), quality, recorded_at);
           }),
-          R"def(__init__(self: c104.NormalizedInfo, actual: c104.NormalizedFloat, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.NormalizedInfo, actual: c104.NormalizedFloat | float, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create normalized measurement information
 
@@ -553,7 +553,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+>>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(0.2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "actual"_a, "quality"_a = Quality::None, "recorded_at"_a = py::none())
       .def_property_readonly("actual", &Object::NormalizedInfo::getActual,
@@ -608,7 +608,7 @@ Example
                 toNumber<NormalizedFloat>(target),
                 toNumber<LimitedUInt7>(qualifier), recorded_at);
           }),
-          R"def(__init__(self: c104.NormalizedCmd, target: c104.NormalizedFloat, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.NormalizedCmd, target: c104.NormalizedFloat | float, qualifier: c104.UInt7 | int = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a normalized set point command
 
@@ -623,7 +623,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
+>>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(0.2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "target"_a, "qualifier"_a = LimitedUInt7(0),
           "recorded_at"_a = py::none())
@@ -652,7 +652,7 @@ The setter is available via point.value=xyz)def")
             return Object::ScaledInfo::create(toNumber<LimitedInt16>(actual),
                                               quality, recorded_at);
           }),
-          R"def(__init__(self: c104.ScaledInfo, actual: c104.Int16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ScaledInfo, actual: c104.Int16 | int, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create scaled measurement information
 
@@ -694,7 +694,7 @@ The setter is available via point.quality=xyz)def")
                                              toNumber<LimitedUInt7>(qualifier),
                                              recorded_at);
           }),
-          R"def(__init__(self: c104.ScaledCmd, target: c104.Int16, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ScaledCmd, target: c104.Int16 | int, qualifier: c104.UInt7 | int = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a scaled set point command
 
@@ -780,7 +780,7 @@ The setter is available via point.quality=xyz)def")
             return Object::ShortCmd::create(
                 target, toNumber<LimitedUInt7>(qualifier), recorded_at);
           }),
-          R"def(__init__(self: c104.ShortCmd, target: float, qualifier: c104.UInt7 = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ShortCmd, target: float, qualifier: c104.UInt7 | int = c104.UInt7(0), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create a short set point command
 
@@ -830,7 +830,7 @@ The setter is available via point.value=xyz)def")
                 return Object::NormalizedParameter::create(
                     toNumber<NormalizedFloat>(value), kind);
               }),
-          R"def(__init__(self: c104.NormalizedParameter, value: c104.NormalizedFloat, kind: c104.Kpa) -> None
+          R"def(__init__(self: c104.NormalizedParameter, value: c104.NormalizedFloat | float, kind: c104.Kpa) -> None
 
 create a parameter of measured values, normalized value (P_ME_NA_1) (IEC 60870-5-101 7.3.5)
 
@@ -875,7 +875,7 @@ Example
                 return Object::ScaledParameter::create(
                     toNumber<LimitedInt16>(value), kind);
               }),
-          R"def(__init__(self: c104.ScaledParameter, value: c104.Int16, kind: c104.Kpa) -> None
+          R"def(__init__(self: c104.ScaledParameter, value: c104.Int16 | int, kind: c104.Kpa) -> None
 
 create a parameter of measured values, scaled value (P_ME_NB_1) (IEC 60870-5-101 7.3.5)
 
@@ -963,7 +963,7 @@ Example
                 counter, toNumber<LimitedUInt5>(sequence), quality,
                 recorded_at);
           }),
-          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5 = c104.UInt5(0), quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.BinaryCounterInfo, counter: int, sequence: c104.UInt5 | int = c104.UInt5(0), quality: c104.BinaryCounterQuality = c104.BinaryCounterQuality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create binary counter information
 
@@ -980,7 +980,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+>>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(5), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "counter"_a, "sequence"_a = LimitedUInt5(0),
           "quality"_a = BinaryCounterQuality::None,
@@ -1020,7 +1020,7 @@ The setter is available via point.quality=xyz)def")
                 state, toNumber<LimitedUInt16>(elapsed_ms), quality,
                 recorded_at);
           }),
-          R"def(__init__(self: c104.ProtectionEventInfo, state: c104.EventState, elapsed_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ProtectionEventInfo, state: c104.EventState, elapsed_ms: c104.UInt16 | int = c104.UInt16(0), quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create event information raised by protection equipment
 
@@ -1028,8 +1028,8 @@ Parameters
 ----------
 state: c104.EventState
     State of the event
-elapsed_ms: c104.UInt16
-    Time in milliseconds elapsed
+elapsed_ms: c104.UInt16 | int
+    Time in milliseconds elapsed, 0..59999
 quality: c104.Quality
     Quality information
 recorded_at: c104.DateTime | datetime.datetime, optional
@@ -1073,7 +1073,7 @@ The setter is available via point.quality=xyz)def")
                 events, toNumber<LimitedUInt16>(relay_duration_ms), quality,
                 recorded_at);
           }),
-          R"def(__init__(self: c104.ProtectionStartInfo, events: c104.StartEvents, relay_duration_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ProtectionStartInfo, events: c104.StartEvents, relay_duration_ms: c104.UInt16 | int = c104.UInt16(0), quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create packed event start information raised by protection equipment
 
@@ -1081,8 +1081,8 @@ Parameters
 ----------
 events: c104.StartEvents
     Set of start events
-relay_duration_ms: c104.UInt16
-    Time in milliseconds of relay duration
+relay_duration_ms: c104.UInt16 | int
+    Time in milliseconds of relay duration, 0..59999
 quality: c104.Quality
     Quality information
 recorded_at: c104.DateTime | datetime.datetime, optional
@@ -1090,7 +1090,7 @@ recorded_at: c104.DateTime | datetime.datetime, optional
 
 Example
 -------
->>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+>>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.General, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
 )def",
           "events"_a, "relay_duration_ms"_a = LimitedUInt16(0),
           "quality"_a = Quality::None, "recorded_at"_a = py::none())
@@ -1127,7 +1127,7 @@ The setter is available via point.quality=xyz)def")
                 circuits, toNumber<LimitedUInt16>(relay_operating_ms), quality,
                 recorded_at);
           }),
-          R"def(__init__(self: c104.ProtectionCircuitInfo, circuits: c104.OutputCircuits, relay_operating_ms: c104.UInt16, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.ProtectionCircuitInfo, circuits: c104.OutputCircuits, relay_operating_ms: c104.UInt16 | int = c104.UInt16(0), quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
 create output circuits information raised by protection equipment
 
@@ -1135,8 +1135,8 @@ Parameters
 ----------
 circuits: c104.OutputCircuits
     Set of output circuits
-relay_operating_ms: c104.UInt16
-    Time in milliseconds of relay operation
+relay_operating_ms: c104.UInt16 | int
+    Time in milliseconds of relay operation, 0..59999
 quality: c104.Quality
     Quality information
 recorded_at: c104.DateTime | datetime.datetime, optional
@@ -1175,9 +1175,9 @@ The setter is available via point.quality=xyz)def")
       "change detection")
       .def(
           py::init(&Object::StatusWithChangeDetection::create),
-          R"def(__init__(self: c104.StatusAndChanged, status: c104.PackedSingle, changed: c104.PackedSingle, quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
+          R"def(__init__(self: c104.StatusAndChanged, status: c104.PackedSingle, changed: c104.PackedSingle = c104.PackedSingle(), quality: c104.Quality = c104.Quality(), recorded_at: c104.DateTime | datetime.datetime | None = None) -> None
 
-create event information raised by protection equipment
+create packed status information with change detection
 
 Parameters
 ----------

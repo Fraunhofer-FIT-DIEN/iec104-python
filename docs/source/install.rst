@@ -35,7 +35,7 @@ What is supported
    * - macOS
      - Intel and Apple silicon
 
-On another system ``pip`` builds the module from its source package. This needs a C++ compiler for C++20 and CMake;
+On another system ``pip`` builds the module from its source package. This needs a C++ compiler for C++20, ``pip`` fetches CMake;
 see the next section.
 
 A virtual environment keeps the installation apart from the system:
@@ -68,8 +68,8 @@ The current development version installs directly from the repository:
 Coming from version 2
 ---------------------
 
-Version 3 changes parts of the API. :doc:`migrate_v3` lists every change with the replacement; the old forms that
-still work warn with ``DeprecationWarning``.
+Version 3 changes parts of the API. :doc:`migrate_v3` lists the changes that can affect your code with the replacement;
+``add_point(type=...)`` still works and warns with ``DeprecationWarning``.
 
 Next
 ----

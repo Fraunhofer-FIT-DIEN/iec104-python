@@ -176,9 +176,10 @@ Step 5: a failed transfer
    CL  FileTransferError: File selection refused by the server
    CL  directory: 1000/1 (24 octets), 1001/1 (35 octets)
 
-``read_file`` and ``read_directory`` raise ``c104.FileTransferError`` if the server refuses, a checksum fails twice,
-a limit is exceeded, the supervision time ends or the connection is lost; ``error.code`` holds the error code of
-the server, if it sent one. ``write_file`` and ``delete_file`` return False for a refusal. After a failure the
+``read_file`` and ``read_directory`` raise ``c104.FileTransferError`` if the server refuses, the checksum of a
+section fails twice or that of the file once, a limit is exceeded, the supervision time ends or the connection is
+lost. ``error.code`` tells what the client found wrong: 2 a checksum, 3 an unexpected message, 5 an unexpected
+section; it is 0 for every other reason. ``write_file`` and ``delete_file`` return False for a refusal. After a failure the
 connection is as usable as before.
 
 What else there is

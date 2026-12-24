@@ -175,7 +175,7 @@ A point has two times:
      - the time of the measurement, set by the application; ``None`` for a point without time tag
      - the time tag of the last message, read-only; ``None`` if it carried none
    * - ``processed_at``
-     - when the information was assigned last
+     - when the information was assigned or sent last
      - when the last message arrived
 
 Which time a server sends:
@@ -183,8 +183,8 @@ Which time a server sends:
 1. The application assigned a whole information with ``recorded_at``: this time, with its flags. This is the right way
    for a value that was measured earlier, for example one read from a device with its own clock.
 2. The application assigned only a value to a point with ``timestamped``: the time of the assignment.
-3. The point has no ``recorded_at`` and is sent with time tag all the same: ``processed_at``. Strictly speaking this
-   time was not taken at the source. With ``Station.auto_time_substituted = True`` such time tags carry the flag
+3. The point has no ``recorded_at`` and is sent with time tag all the same: ``processed_at``, which is then the
+   time of the transmission. Strictly speaking this time was not taken at the source. With ``Station.auto_time_substituted = True`` such time tags carry the flag
    ``SB``; the default is False, as in v2.
 
 A received time tag cannot be changed. To pass it on with another flag, as a gateway may have to, build a new one:

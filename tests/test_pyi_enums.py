@@ -174,6 +174,33 @@ class FlagEnumHelpersTestCase(unittest.TestCase):
 # B) Value classes
 # ---------------------------------------------------------------------------
 
+class FlagEnumInPlaceTestCase(unittest.TestCase):
+    """|=, &= and ^= give a new value and leave the enum member as it is"""
+
+    def test_members_stay_unchanged(self):
+        for name in ("BinaryCounterQuality", "Debug", "OutputCircuits", "PackedSingle", "Quality", "StartEvents"):
+            cls = getattr(c104, name)
+            first, second = [member for member in cls.__members__.values() if member.value][:2]
+            before = (first.value, second.value)
+            with self.subTest(enum=name):
+                flags = first
+                flags |= second
+                self.assertEqual(flags, first | second)
+                flags &= second
+                self.assertEqual(flags, second)
+                flags ^= second
+                self.assertEqual(flags, cls())
+                self.assertEqual((first.value, second.value), before)
+
+    def test_property_of_a_point(self):
+        server = c104.Server()
+        point = server.add_station(common_address=1).add_point(io_address=1, info=c104.SingleInfo(True))
+        point.quality |= c104.Quality.Invalid
+        point.quality |= c104.Quality.Blocked
+        self.assertEqual(point.quality, c104.Quality.Invalid | c104.Quality.Blocked)
+        self.assertNotIn(c104.Quality.Blocked, c104.Quality.Invalid)
+
+
 class Int7TestCase(unittest.TestCase):
     def test_bounds(self):
         v = c104.Int7(42)

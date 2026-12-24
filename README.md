@@ -53,7 +53,7 @@ Install via PyPI: `pip install c104` or from Git: `pip install c104@git+https://
 3. **Custom Windows Build (MSVC)**:
    ```powershell
    cmake -DCMAKE_BUILD_TYPE=Release -G "Visual Studio 17 2022" -B cmake-build-release -A x64 -DPython_EXECUTABLE=C:\PATH_TO_PYTHON\python.exe
-   &"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe" /m /p:Platform=x64 /p:Configuration=Release c104.sln /t:Rebuild
+   &"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe" /m /p:Platform=x64 /p:Configuration=Release cmake-build-release\c104.sln /t:Rebuild
    ```
    Set a valid PATH_TO_PYTHON, if you have multiple python versions. \
    Set a valid path to MSBuild.exe unless msbuild is already in path.
@@ -61,7 +61,7 @@ Install via PyPI: `pip install c104` or from Git: `pip install c104@git+https://
 ## 📚 Documentation & Contribution
 - **API Docs**: See our [ReadTheDocs](https://iec104-python.readthedocs.io/latest/index.html) for detailed class and property references.
 - **Contributing**: Report bugs or submit feature requests via GitHub Issues.
-- **Build Docs**: `python3 bin/build-docs.py` (requires Doxygen & Graphviz).
+- **Build Docs**: `python3 bin/build-docs.py` (requires Doxygen, Graphviz and `python3 -m pip install -r docs/requirements.txt`).
 
 ## ⚖️ Licensing & Dependencies
 Licensed under **GPLv3**.

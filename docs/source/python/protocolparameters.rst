@@ -44,9 +44,12 @@ side demands other values. **Both sides must use the same values**; nothing in t
 What they mean in practice:
 
 * A connection whose cable is pulled is noticed after t3 + t1 at the latest: the test frame after t3 stays
-  unanswered for t1. With the defaults that is 35 seconds. Smaller values notice it sooner and cost more traffic.
-* A sender whose frames are not acknowledged stops after k frames; what it has to send meanwhile waits.
-  ``Connection.is_transmit_buffer_full`` of a client and ``Server.queued_message_count`` show that.
+  unanswered for t1. With the defaults that is 35 seconds. Smaller values notice it sooner and cost more traffic. A
+  client with a t3 smaller than t1 sends a test frame every t3 and closes after the third unanswered one, so after
+  four times t3 (t3 = 10 s: 40 seconds).
+* A sender whose frames are not acknowledged stops after k frames. A server queues what it has to send meanwhile; in
+  the redundancy group modes ``Server.queued_message_count`` shows how much. A client does not queue: a call returns
+  False while ``Connection.is_transmit_buffer_full`` is True.
 
 >>> server = c104.Server()
 >>> server.protocol_parameters.keep_alive_interval = 10
@@ -61,7 +64,8 @@ What they mean in practice:
 
    Protocol parameters can only be modified while the owning ``c104.Server`` is stopped or the owning ``c104.Connection`` is closed; \
    configure them before calling ``server.start()`` / ``client.start()`` / ``connection.connect()``. \
-   Writes while running raise ``RuntimeError``, values outside the IEC 60870-5-104 ranges raise ``ValueError``.
+   Writes while running raise ``RuntimeError``, values outside the IEC 60870-5-104 ranges raise ``ValueError``. \
+   ``send_window_size`` of a connection can only be changed before its first connect.
 
    The window sizes depend on each other (``receive_window_size`` (w) must not exceed ``send_window_size`` (k)), \
    so set ``send_window_size`` first when increasing both and ``receive_window_size`` first when decreasing both.

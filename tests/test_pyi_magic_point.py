@@ -429,6 +429,8 @@ class MagicPointClientTest(unittest.TestCase):
         self.magic.info = c104.SingleCmd(True)
         self.assertTrue(self.magic.transmit(cause=C.ACTIVATION))
         self.assertEqual(self.source.type, c104.Type.C_SC_NA_1)
+        # the return information of the command replaces the information of the magic point
+        self.assertTrue(wait_for(lambda: self.magic.type == c104.Type.M_SP_NA_1))
         self.magic.info = c104.ShortCmd(2.5)
         self.assertTrue(self.magic.transmit(cause=C.ACTIVATION, timestamp=True))
         self.assertEqual(self.source.type, c104.Type.C_SE_TC_1)

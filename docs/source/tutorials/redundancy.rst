@@ -82,8 +82,8 @@ each way gets its own; the callback is the same and asks the point for its conne
 
 * The client opens all connections of the group and starts one. Which one is not fixed: the one that opens first.
   A program that prefers a way activates it, as the script does.
-* The connection that becomes active runs what ``init`` says, here an interrogation. So the client has the whole
-  state on the new way before the first event arrives there.
+* The connection that becomes active runs what ``init`` says, here an interrogation. So the client gets
+  the whole state on the new way without asking. Reports that waited on the server can arrive before it (step 4).
 * The server sends the report once, on the active connection. ``open_connection_count`` and
   ``active_connection_count`` tell the two kinds apart.
 
@@ -166,8 +166,10 @@ Step 4: events while no connection is there
    CL  <-- via 127.0.0.2: Cot.INTERROGATED_BY_STATION 235.0
 
 * In a redundancy group mode the server keeps spontaneous reports while no connection is started, and sends them
-  on the next one that is: in the order they were raised, before the interrogation is answered. ``transmit`` returns
-  True for a report that was kept.
+  on the next one that is, in the order they were raised. ``transmit`` returns True for a report that was kept.
+* The answer to the interrogation does not wait for the kept reports: it can arrive between them, and a report that
+  follows it may carry an older value. The output above shows one possible order. Look at the time tag if the order
+  matters.
 * In the default mode the same ``transmit`` returns False and the report is gone. This alone can be a reason to use
   ``SINGLE_REDUNDANCY_GROUP``, even with a single connection.
 * The buffer holds at least 100 messages, more when they are short; beyond that the oldest are dropped. While no

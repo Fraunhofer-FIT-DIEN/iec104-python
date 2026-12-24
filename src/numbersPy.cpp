@@ -67,9 +67,9 @@ void bind_Number(py::module &m, const std::string &name) {
   using Other = std::conditional_t<WITH_FLOAT, double, long long>;
   auto py_number =
       py::class_<T, std::shared_ptr<T>>(m, name.c_str())
-          .def(py::init<int>(), R"def(__init__(self, value: int) -> None
+          .def(py::init<int>(), R"def(__init__(self, value: int, /) -> None
 
-create a fixed-length integer instance
+create an instance from an integer
 
 Parameters
 ----------
@@ -79,7 +79,9 @@ value: int
 Raises
 ------
 OverflowError
-    cannot convert value to fixed-length integer)def")
+    value is outside the range of this class
+TypeError
+    value is not an integer or exceeds 32 bit)def")
           // Overloading operators with different types
           .def(py::self + int())
           .def(py::self - int())
@@ -128,7 +130,7 @@ OverflowError
   if constexpr (WITH_FLOAT) {
     py_number
         .def(py::init<float>(),
-             R"def(__init__(self, value: int | float) -> None
+             R"def(__init__(self, value: int | float, /) -> None
 
 create a fixed-length float instance
 
@@ -139,8 +141,8 @@ value: int | float
 
 Raises
 ------
-ValueError
-    cannot convert value to fixed-length float)def")
+OverflowError
+    value is outside -1.0..1.0 or NaN)def")
         .def_property_readonly("min", &T::getMin,
                                "float: minimum value (read-only)")
         .def_property_readonly("max", &T::getMax,
@@ -195,7 +197,7 @@ void init_numbers(py::module_ &m) {
 
              return Byte32(static_cast<uint32_t>(number));
            }),
-           R"def(__init__(self, value: typing.Union[bytes, int]) -> None
+           R"def(__init__(self, value: typing.Union[bytes, int], /) -> None
 
 create a fixed-length bytes representation
 

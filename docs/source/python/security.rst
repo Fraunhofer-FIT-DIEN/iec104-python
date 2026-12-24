@@ -66,7 +66,8 @@ On a server, a magic point mirrors what it receives:
   same address, with the cause ``RETURN_INFO_REMOTE`` for single, double and step position and ``SPONTANEOUS`` for the
   others.
 * A select is confirmed without keeping a selection; a deactivation is answered negative.
-* A read command is answered with the current information if it is a monitoring class.
+* A read command is answered with the current information if it is a state or a measured value; counters, protection
+  events and commands are refused.
 
 On a client, a magic point takes every monitoring type and every parameter of measured values that arrives at its
 address, also the return information of a command it sent itself.
@@ -140,8 +141,8 @@ A proxy is a server towards the master and a client towards one or more outstati
 process. Two examples show the two levels:
 
 ``examples/proxy.py``: ASDU level
-    The front server holds no stations and no points. Every ASDU of the master is claimed in
-    ``Server.on_receive_asdu`` and sent to the outstation that owns the common address; every ASDU of an outstation is
+    The front server holds no stations and no points. Every ASDU of the master for a known common address is claimed in
+    ``Server.on_receive_asdu`` and sent to the outstation that owns the address; every ASDU of an outstation is
     claimed in ``Connection.on_receive_asdu`` and sent to the master. The octets pass unchanged, a function decides what
     passes. Sequence numbers, acknowledgements and timers of each connection stay with c104.
 
@@ -188,9 +189,9 @@ Sending from a callback
 -----------------------
 
 lib60870 holds the lock of a client connection while it calls the handler of a received ASDU. Whatever a callback
-of a ``Connection`` (``Point.on_receive`` of a client-sided point, ``Connection.on_receive_asdu``,
-``Client.on_new_point`` ...) sends on a client connection, the same or **another** one, is therefore sent after the
-callback returned:
+on the receive thread of a connection (``Point.on_receive`` of a client-sided point, ``Connection.on_receive_asdu``,
+``Client.on_new_station``, ``Client.on_new_point``, ``Client.on_station_initialized``) sends on a client connection,
+the same or **another** one, is therefore sent after the callback returned:
 
 * ``send_asdu``, ``send_raw``, ``mute``, ``unmute`` and every command called with ``wait_for_response=False`` are
   queued; the return value only says that the call is queued.
@@ -204,13 +205,14 @@ Until v2 a call on **another** connection ran at once and returned the real resu
 callbacks sent on, disconnected or removed **each other** at the same moment then waited for each other forever. Where
 the real result is needed, hand the call to another thread, as the worker above does.
 
-Every send of a server from its own callbacks and a callback of a server that sends on a client connection without
-waiting are not affected: they run at once and return the real result.
+All other callbacks are not affected: a callback of a server, ``Point.on_timer``, ``Connection.on_state_change``,
+``Connection.on_unexpected_message`` and the raw frame callbacks send at once and get the real result, as long as the
+call does not wait. So does every send of a server from its own callbacks.
 
 **No callback waits for a response.** In every callback, of a client, a connection, a server, a point or a
 ``TransportSecurity``, on whatever thread it runs, a call that waits for the remote side raises a ``RuntimeError``:
-``Point.read``, ``Point.transmit`` of a command, the file transfers and the commands of ``Connection`` with
-``wait_for_response=True``. A callback blocks the thread that called it: a thread that receives messages, the thread of
+``Point.read``, ``Point.transmit`` of a command, the file transfers, ``Connection.activate`` and the commands of
+``Connection`` with ``wait_for_response=True``. A callback blocks the thread that called it: a thread that receives messages, the thread of
 a client that also reconnects and runs the timers, or a thread of a server that serves a peer. A wait of some seconds
 per call stops all of that, and two objects whose callbacks wait for each other never return. Send with
 ``wait_for_response=False`` and handle the answer in its own callback (``Point.on_receive``,

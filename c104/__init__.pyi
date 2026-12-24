@@ -93,6 +93,11 @@ class Batch:
         """
         originator address (0-255)
         """
+    @originator_address.setter
+    def originator_address(self, value: int) -> None:
+        """
+        set the originator address (0-255)
+        """
     @property
     def points(self) -> tuple[Point, ...]:
         """
@@ -107,7 +112,7 @@ class BinaryCmd(Information):
     """
     This class represents all specific binary command information
     """
-    def __init__(self, blob: Byte32 | int, recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int | bytes, recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create a binary command
 
@@ -160,7 +165,7 @@ class BinaryCounterInfo(Information):
 
         Example
         -------
-        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(35), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+        >>> counter_info = c104.BinaryCounterInfo(counter=2345, sequence=c104.UInt5(5), quality=c104.BinaryCounterQuality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def counter(self) -> int:
@@ -213,11 +218,28 @@ class BinaryCounterQuality:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: BinaryCounterQuality) -> BinaryCounterQuality:
+        ...
+    def __or__(self, other: BinaryCounterQuality) -> BinaryCounterQuality:
+        ...
+    def __xor__(self, other: BinaryCounterQuality) -> BinaryCounterQuality:
+        ...
+    def __contains__(self, flag: BinaryCounterQuality) -> bool:
+        ...
 class BinaryInfo(Information):
     """
     This class represents all specific binary point information
     """
-    def __init__(self, blob: Byte32 | int, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, blob: Byte32 | int | bytes, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create binary information
 
@@ -269,7 +291,7 @@ class Byte32:
         ...
     def __int__(self) -> int:
         ...
-    def __init__(self, value: bytes | int) -> None:
+    def __init__(self, value: bytes | int, /) -> None:
         """
         create a fixed-length bytes representation
 
@@ -313,7 +335,7 @@ class Client:
         -------
         >>> my_client = c104.Client(tick_rate_ms=100, command_timeout_ms=10000)
         """
-    def add_connection(self, ip: str, port: int = 2404, init: Init | None = Init.ALL, local_ip: str | None = None, local_port: int = 0) -> Connection | None:
+    def add_connection(self, ip: str, port: int = 2404, init: Init = Init.ALL, local_ip: str | None = None, local_port: int = 0) -> Connection | None:
         """
         add a remote server connection to this client and return the connection object
 
@@ -374,10 +396,16 @@ class Client:
         c104.Connection, optional
             connection object, if found else None
 
+        Raises
+        ------
+        ValueError
+            neither or both of ip and common_address are given
+
         Example
         -------
-        >>> con = my_client.get_connection(ip="192.168.50.3", port=2406)
-        >>> con = my_client.get_connection(common_address=4711)
+        >>> conA = my_client.get_connection(ip="192.168.50.3")
+        >>> conB = my_client.get_connection(ip="192.168.50.3", port=2406)
+        >>> conC = my_client.get_connection(common_address=4711)
         """
     def on_new_point(self, callable: collections.abc.Callable[[Client, Station, int, Type], None]) -> None:
         """
@@ -424,7 +452,7 @@ class Client:
         -------
         >>> def cl_on_new_point(client: c104.Client, station: c104.Station, io_address: int, point_type: c104.Type) -> None:
         >>>     print("NEW POINT: {1} with IOA {0} | CLIENT OA {2}".format(io_address, point_type, client.originator_address))
-        >>>     point = station.add_point(io_address=io_address, type=point_type)
+        >>>     point = station.add_point(io_address=io_address, info=c104.Information.from_type(point_type))
         >>>
         >>> my_client.on_new_point(callable=cl_on_new_point)
         """
@@ -455,7 +483,7 @@ class Client:
         connection: c104.Connection
             connection reporting station
         common_address: int
-            station common address (value between 1 and 65534)
+            station common address as received; 0 is invalid and cannot be added
 
         Callable Returns
         -----------------
@@ -694,6 +722,12 @@ class Coi:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class CommandMode:
     """
     This enum contains all command transmission modes a client may use to send commands.
@@ -706,6 +740,12 @@ class CommandMode:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class Connection:
     """
@@ -732,7 +772,7 @@ class Connection:
 
         Example
         -------
-        >>> station = my_connection.add_station(common_address=15)
+        >>> station_1 = my_connection.add_station(common_address=15)
         """
     def clock_sync(self, common_address: int, wait_for_response: bool = True, date_time: DateTime | datetime.datetime | None = None) -> bool:
         """
@@ -744,7 +784,7 @@ class Connection:
         Parameters
         ----------
         common_address: int
-            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+            station common address (1 to 65534; 65535 addresses all stations)
         wait_for_response: bool
             block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
         date_time: c104.DateTime | datetime.datetime, optional
@@ -769,6 +809,11 @@ class Connection:
         """
         initiate connection to remote terminal unit (server) in a background thread (non-blocking)
 
+        Raises
+        ------
+        RuntimeError
+            the connection was removed from its client
+
         Example
         -------
         >>> my_connection.connect()
@@ -780,7 +825,7 @@ class Connection:
         Parameters
         ----------
         common_address: int
-            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+            station common address (1 to 65534; 65535 addresses all stations)
         cause: c104.Cot
             cause of transmission
         qualifier: c104.Rqt
@@ -793,7 +838,7 @@ class Connection:
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
 
         Example
         -------
@@ -835,7 +880,7 @@ class Connection:
         Parameters
         ----------
         common_address: int
-            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+            station common address (1 to 65534; 65535 addresses all stations)
         cause: c104.Cot
             cause of transmission
         qualifier: c104.Qoi
@@ -846,7 +891,7 @@ class Connection:
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
 
         Raises
         ------
@@ -868,7 +913,7 @@ class Connection:
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True if the connection is open and the request (STOPDT) was sent, False otherwise; the confirmation is not awaited
 
         Example
         -------
@@ -913,7 +958,7 @@ class Connection:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+        of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
         combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
@@ -993,7 +1038,7 @@ class Connection:
         Returns
         -------
         bool
-            True if the ASDU was sent; False if the connection is not open or not started or the transmit window is full
+            True if the ASDU was sent; False if the connection is not open or the transmit window is full. On a muted connection the ASDU is sent, and the server may close the connection.
 
         Raises
         ------
@@ -1081,7 +1126,7 @@ class Connection:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+        of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
         combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
@@ -1175,7 +1220,7 @@ class Connection:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+        of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
         combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
@@ -1224,7 +1269,7 @@ class Connection:
         Raises
         ------
         c104.FileTransferError
-            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the reason this client found (2 checksum failed, 3 unexpected service, 5 unexpected name of section) or 0 for every other reason, also when the server refused
 
         Example
         -------
@@ -1256,7 +1301,7 @@ class Connection:
         Raises
         ------
         c104.FileTransferError
-            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+            the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the reason this client found (2 checksum failed, 3 unexpected service, 5 unexpected name of section) or 0 for every other reason, also when the server refused
 
         Example
         -------
@@ -1318,6 +1363,11 @@ class Connection:
         bool
             True if the server confirmed the deletion
 
+        Raises
+        ------
+        c104.FileTransferError
+            another file transfer of this connection is running
+
         Example
         -------
         >>> my_connection.delete_file(common_address=47, io_address=100, name_of_file=1)
@@ -1345,6 +1395,13 @@ class Connection:
         -------
         bool
             True if the server confirmed the range
+
+        Raises
+        ------
+        c104.FileTransferError
+            another file transfer of this connection is running
+        ValueError
+            start or stop is outside of the years 2000 to 2099
 
         Example
         -------
@@ -1381,7 +1438,7 @@ class Connection:
         station: c104.Station
             reporting station (directories of unknown stations are ignored)
         entries: tuple[c104.FileInfo, ...]
-            entries of one ASDU; the last entry of the directory has LFD set by the server
+            all entries of the directory
 
         Callable Returns
         ----------------
@@ -1412,7 +1469,7 @@ class Connection:
         Parameters
         ----------
         common_address: int
-            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+            station common address (1 to 65534; 65535 addresses all stations)
         qualifier: c104.Qrp
             kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
         wait_for_response: bool
@@ -1436,7 +1493,7 @@ class Connection:
         Parameters
         ----------
         common_address: int
-            station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+            station common address (1 to 65534)
         with_time: bool
             deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
         wait_for_response: bool
@@ -1464,7 +1521,7 @@ class Connection:
         Returns
         -------
         bool
-            True, if connection is Open, False otherwise
+            True if the connection is open and the request (STARTDT) was sent, False otherwise; the confirmation is not awaited
 
         Example
         -------
@@ -1519,7 +1576,7 @@ class Connection:
     @property
     def disconnected_at(self) -> datetime.datetime | None:
         """
-        datetime of last connection closing, if connection is closed
+        datetime of last connection closing, if connection is closed; 1970-01-01 (UTC) if it was never open
         """
     @property
     def has_stations(self) -> bool:
@@ -1586,6 +1643,8 @@ class Connection:
         ------
         ValueError
             the connection is not in a redundancy group
+        RuntimeError
+            called in a callback, which must not wait; call it from another thread
 
         Example
         -------
@@ -1658,6 +1717,12 @@ class ConnectionState:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class Cot:
     """
     This enum contains all valid IEC60870 transmission cause identifiers to interpret message context.
@@ -1710,6 +1775,12 @@ class Cot:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class DateTime:
     """
@@ -1837,6 +1908,23 @@ class Debug:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: Debug) -> Debug:
+        ...
+    def __or__(self, other: Debug) -> Debug:
+        ...
+    def __xor__(self, other: Debug) -> Debug:
+        ...
+    def __contains__(self, flag: Debug) -> bool:
+        ...
 class Double:
     """
     This enum contains all valid IEC60870 double point values to interpret and send double point information and commands.
@@ -1850,7 +1938,13 @@ class Double:
     def name(self) -> str:
         ...
     @property
-    def value(self) -> bool:
+    def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class DoubleCmd(Information):
     """
@@ -1950,6 +2044,12 @@ class EventState:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class Frz:
     """
     This enum contains all valid IEC60870 freeze behaviour for a counter interrogation command.
@@ -1964,6 +2064,12 @@ class Frz:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class IncomingMessage:
     """
@@ -2105,7 +2211,7 @@ class IncomingMessage:
     @property
     def raw(self) -> bytes:
         """
-        raw ASDU message bytes
+        the message as APDU: start octet, length, control field filled with zeros, ASDU
         """
     @property
     def raw_explain(self) -> str:
@@ -2134,9 +2240,15 @@ class InfoCategory:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class FileTransferError(RuntimeError):
     """
-    A file transfer failed. The attribute ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0.
+    A file transfer failed. The attribute ``code`` holds the reason this client found (2 checksum failed, 3 unexpected service, 5 unexpected name of section) or 0 for every other reason, also when the server refused.
     """
     code: int
 class FileInfo:
@@ -2307,10 +2419,16 @@ class Init:
     @property
     def value(self) -> int:
         ...
-class Int16:
     def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+class Int16:
+    def __init__(self, value: int, /) -> None:
         """
-        create 16 bit fixed-length signed integer
+        create an instance from an integer
 
         Parameters
         ----------
@@ -2320,7 +2438,9 @@ class Int16:
         Raises
         ------
         OverflowError
-            cannot convert value to 16 bit signed integer
+            value is outside the range of this class
+        TypeError
+            value is not an integer or exceeds 32 bit
         """
     @property
     def max(self) -> int:
@@ -2342,11 +2462,39 @@ class Int16:
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __add__(self, other: Int16 | int) -> int:
+        ...
+    def __sub__(self, other: Int16 | int) -> int:
+        ...
+    def __mul__(self, other: Int16 | int) -> int:
+        ...
+    def __truediv__(self, other: Int16 | int) -> int:
+        ...
+    def __iadd__(self, other: Int16 | int) -> Int16:
+        ...
+    def __isub__(self, other: Int16 | int) -> Int16:
+        ...
+    def __imul__(self, other: Int16 | int) -> Int16:
+        ...
+    def __itruediv__(self, other: Int16 | int) -> Int16:
+        ...
+    def __lt__(self, other: Int16 | int) -> bool:
+        ...
+    def __le__(self, other: Int16 | int) -> bool:
+        ...
+    def __gt__(self, other: Int16 | int) -> bool:
+        ...
+    def __ge__(self, other: Int16 | int) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class Int7:
-    def __init__(self, value: int) -> None:
+    def __init__(self, value: int, /) -> None:
         """
-        create 7 bit fixed-length signed integer
+        create an instance from an integer
 
         Parameters
         ----------
@@ -2356,7 +2504,9 @@ class Int7:
         Raises
         ------
         OverflowError
-            cannot convert value to 7 bit signed integer
+            value is outside the range of this class
+        TypeError
+            value is not an integer or exceeds 32 bit
         """
     @property
     def max(self) -> int:
@@ -2378,6 +2528,34 @@ class Int7:
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __add__(self, other: Int7 | int) -> int:
+        ...
+    def __sub__(self, other: Int7 | int) -> int:
+        ...
+    def __mul__(self, other: Int7 | int) -> int:
+        ...
+    def __truediv__(self, other: Int7 | int) -> int:
+        ...
+    def __iadd__(self, other: Int7 | int) -> Int7:
+        ...
+    def __isub__(self, other: Int7 | int) -> Int7:
+        ...
+    def __imul__(self, other: Int7 | int) -> Int7:
+        ...
+    def __itruediv__(self, other: Int7 | int) -> Int7:
+        ...
+    def __lt__(self, other: Int7 | int) -> bool:
+        ...
+    def __le__(self, other: Int7 | int) -> bool:
+        ...
+    def __gt__(self, other: Int7 | int) -> bool:
+        ...
+    def __ge__(self, other: Int7 | int) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class Kpa:
     """
@@ -2394,6 +2572,12 @@ class Kpa:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class NormalizedParameter(Information):
     """
@@ -2543,7 +2727,7 @@ class NormalizedCmd(Information):
 
         Example
         -------
-        >>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(23.45), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
+        >>> normalized_cmd = c104.NormalizedCmd(target=c104.NormalizedFloat(0.2345), qualifier=c104.UInt7(123), recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def qualifier(self) -> UInt7:
@@ -2568,9 +2752,9 @@ class NormalizedCmd(Information):
         The setter is available via point.value=xyz
         """
 class NormalizedFloat:
-    def __init__(self, value: int | float) -> None:
+    def __init__(self, value: int | float, /) -> None:
         """
-        create normalized float between -1 and 1
+        create a fixed-length float instance
 
         Parameters
         ----------
@@ -2580,7 +2764,7 @@ class NormalizedFloat:
         Raises
         ------
         OverflowError
-            cannot convert value to normalized float
+            value is outside -1.0..1.0 or NaN
         """
     @property
     def max(self) -> float:
@@ -2597,19 +2781,55 @@ class NormalizedFloat:
         """
         the numeric value (read-only)
         """
+    @typing.overload
     def __add__(self, other: NormalizedFloat) -> NormalizedFloat:
         ...
+    @typing.overload
+    def __add__(self, other: int | float) -> float:
+        ...
+    @typing.overload
     def __sub__(self, other: NormalizedFloat) -> NormalizedFloat:
         ...
+    @typing.overload
+    def __sub__(self, other: int | float) -> float:
+        ...
+    @typing.overload
     def __mul__(self, other: NormalizedFloat) -> NormalizedFloat:
         ...
+    @typing.overload
+    def __mul__(self, other: int | float) -> float:
+        ...
+    @typing.overload
     def __truediv__(self, other: NormalizedFloat) -> NormalizedFloat:
+        ...
+    @typing.overload
+    def __truediv__(self, other: int | float) -> float:
         ...
     def __eq__(self, other: object) -> bool:
         ...
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __iadd__(self, other: NormalizedFloat | int | float) -> NormalizedFloat:
+        ...
+    def __isub__(self, other: NormalizedFloat | int | float) -> NormalizedFloat:
+        ...
+    def __imul__(self, other: NormalizedFloat | int | float) -> NormalizedFloat:
+        ...
+    def __itruediv__(self, other: NormalizedFloat | int | float) -> NormalizedFloat:
+        ...
+    def __lt__(self, other: NormalizedFloat | int | float) -> bool:
+        ...
+    def __le__(self, other: NormalizedFloat | int | float) -> bool:
+        ...
+    def __gt__(self, other: NormalizedFloat | int | float) -> bool:
+        ...
+    def __ge__(self, other: NormalizedFloat | int | float) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class NormalizedInfo(Information):
     """
@@ -2630,7 +2850,7 @@ class NormalizedInfo(Information):
 
         Example
         -------
-        >>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(23.45), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+        >>> normalized_info = c104.NormalizedInfo(actual=c104.NormalizedFloat(0.2345), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def actual(self) -> NormalizedFloat:
@@ -2686,10 +2906,27 @@ class OutputCircuits:
         test if no bits are set
         """
     @property
-    def value(self) -> str:
+    def value(self) -> int:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: OutputCircuits) -> OutputCircuits:
+        ...
+    def __or__(self, other: OutputCircuits) -> OutputCircuits:
+        ...
+    def __xor__(self, other: OutputCircuits) -> OutputCircuits:
+        ...
+    def __contains__(self, flag: OutputCircuits) -> bool:
+        ...
 class PackedSingle:
     """
     This enum contains all State bits to interpret and manipulate status with change detection messages.
@@ -2724,6 +2961,23 @@ class PackedSingle:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: PackedSingle) -> PackedSingle:
+        ...
+    def __or__(self, other: PackedSingle) -> PackedSingle:
+        ...
+    def __xor__(self, other: PackedSingle) -> PackedSingle:
+        ...
+    def __contains__(self, flag: PackedSingle) -> bool:
+        ...
 class Peer:
     """
     This class represents one open connection of a client to a server. The server creates it; it is passed to **Server.on_receive_asdu**, listed in **Server.peers** and accepted by **Server.send_asdu** and **Server.send_raw**. After the connection ended it stays readable, but nothing is sent through it anymore.
@@ -2821,7 +3075,7 @@ class Point:
         """
     def on_before_auto_transmit(self, callable: collections.abc.Callable[[Point], None]) -> None:
         """
-        set python callback that will be called before server reports a measured value interval-based
+        set python callback that will be called right before a periodic report (report_ms) or a background scan of the point
 
         Parameters
         ----------
@@ -2835,7 +3089,7 @@ class Point:
         Raises
         ------
         ValueError
-            callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+            callable signature does not match exactly, or the point is client-sided
 
         **Callable signature**
 
@@ -2854,6 +3108,12 @@ class Point:
         **on_before_read** is called when a client sends a command to report a point (interrogation or read).
         **on_before_auto_transmit** is called when the server reports a measured value interval-based.
 
+        Note
+        ----
+        Interval-based (``report_ms``-driven) dispatch only happens while the server has at least one active
+        client connection. With no connected client the periodic timers do not fire and this callback is not
+        called until a client is connected again.
+
         The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
         response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
         **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
@@ -2866,12 +3126,13 @@ class Point:
         >>>     print("SV] {0} PERIODIC TRANSMIT on IOA: {1}".format(point.type, point.io_address))
         >>>     point.value = c104.Int7(random.randint(-64,63))  # import random
         >>>
-        >>> step_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ST_TB_1, report_ms=2000)
+        >>> step_point = sv_station_2.add_point(io_address=31, info=c104.StepInfo(c104.Int7(0)), timestamped=True, report_ms=2000)
         >>> step_point.on_before_auto_transmit(callable=on_before_auto_transmit_step)
         """
     def on_before_read(self, callable: collections.abc.Callable[[Point], None]) -> None:
         """
-        set python callback that will be called on incoming interrogation or read commands to support polling
+        set python callback that will be called right before the point is sent as answer to an interrogation, a counter interrogation
+        or a read command, or in a batch, to support polling
 
         Parameters
         ----------
@@ -2885,7 +3146,7 @@ class Point:
         Raises
         ------
         ValueError
-            callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+            callable signature does not match exactly, or the point is client-sided
 
         **Callable signature**
 
@@ -2910,7 +3171,7 @@ class Point:
         >>>     print("SV] {0} READ COMMAND on IOA: {1}".format(point.type, point.io_address))
         >>>     point.value = random.randint(-64,63)  # import random
         >>>
-        >>> step_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ST_TB_1, report_ms=2000)
+        >>> step_point = sv_station_2.add_point(io_address=31, info=c104.StepInfo(c104.Int7(0)), timestamped=True, report_ms=2000)
         >>> step_point.on_before_read(callable=on_before_read_steppoint)
         """
     def on_receive(self, callable: collections.abc.Callable[[Point, Information, IncomingMessage], ResponseState]) -> None:
@@ -2973,9 +3234,9 @@ class Point:
         >>>             print("SV] -> RELATED POINT NOT FOUND!")
         >>>     return c104.ResponseState.SUCCESS
         >>>
-        >>> sv_measurement_point = sv_station_2.add_point(io_address=11, type=c104.Type.M_ME_NC_1, report_ms=1000)
+        >>> sv_measurement_point = sv_station_2.add_point(io_address=11, info=c104.ShortInfo(0.0), report_ms=1000)
         >>> sv_measurement_point.value = 12.34
-        >>> sv_command_point = sv_station_2.add_point(io_address=12, type=c104.Type.C_SE_NC_1, report_ms=0, related_io_address=sv_measurement_point.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
+        >>> sv_command_point = sv_station_2.add_point(io_address=12, info=c104.ShortCmd(0.0), related_io_address=sv_measurement_point.io_address, related_io_autoreturn=True, command_mode=c104.CommandMode.SELECT_AND_EXECUTE)
         >>> sv_command_point.on_receive(callable=on_setpoint_command)
         """
     def on_timer(self, callable: collections.abc.Callable[[Point], None], interval_ms: int) -> None:
@@ -2987,7 +3248,7 @@ class Point:
         callable: collections.abc.Callable[[c104.Point], None]
             callback function reference
         interval_ms: int
-            interval between two callback executions in milliseconds
+            interval between two callback executions in milliseconds, a positive multiple of tick_rate_ms of the server or client
 
         Returns
         -------
@@ -2996,7 +3257,7 @@ class Point:
         Raises
         ------
         ValueError
-            callable signature does not match exactly, parent station reference is invalid, or function is called from client context
+            callable signature does not match exactly, or interval_ms is not a positive multiple of tick_rate_ms
 
         **Callable signature**
 
@@ -3004,12 +3265,16 @@ class Point:
         -------------------
         point: c104.Point
             point instance
-        interval_ms: int
-            fixed delay between timer callback execution, default: 0, min: 50
 
         Callable Returns
         ----------------
         None
+
+        Note
+        ----
+        The timer callback only fires while the server has at least one active client connection. With no
+        connected client the periodic timer is not dispatched and this callback is not called until a client
+        is connected again.
 
         The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
         response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
@@ -3021,9 +3286,9 @@ class Point:
         -------
         >>> def on_timer(point: c104.Point) -> None:
         >>>     print("SV] {0} TIMER on IOA: {1}".format(point.type, point.io_address))
-        >>>     point.value = random.randint(-64,63)  # import random
+        >>>     point.value = random.uniform(-1.0, 1.0)  # import random
         >>>
-        >>> nv_point = sv_station_2.add_point(io_address=31, type=c104.Type.M_ME_TD_1)
+        >>> nv_point = sv_station_2.add_point(io_address=31, info=c104.NormalizedInfo(c104.NormalizedFloat(0.0)), timestamped=True)
         >>> nv_point.on_timer(callable=on_timer, interval_ms=1000)
         """
     def read(self) -> bool:
@@ -3059,8 +3324,8 @@ class Point:
         ----------
         cause: c104.Cot
             cause of the transmission
-        originator: int, optional
-            server context: an originator address other than 0 selects the recipient; client context: an originator address other than 0 replaces that of the connection for this command
+        originator: int
+            server context: originator address written into the message, which still goes to every client; client context: an originator address other than 0 replaces that of the connection for this command
         timestamp: bool, optional
             send with (True) or without (False) time tag, None follows ``timestamped``. Causes PERIODIC, BACKGROUND_SCAN and the interrogation causes never carry a time tag (IEC 60870-5-104 clause 9).
         strict: bool
@@ -3274,12 +3539,12 @@ class Point:
     @property
     def timer_ms(self) -> int:
         """
-        interval in milliseconds between timer callbacks, 0 = no periodic transmission
+        interval in milliseconds between timer callbacks, 0 = no timer callback
         """
     @property
     def groups(self) -> tuple[int, ...]:
         """
-        interrogation groups 1..16 (states and measured values) or counter interrogation groups 1..4 (counters) of this server-sided point, ascending; assign a list or tuple of int. Raises ValueError for other points or groups out of range.
+        interrogation groups 1..16 (states, measured values and parameters of measured values) or counter interrogation groups 1..4 (counters) of this server-sided point, ascending; assign a list or tuple of int. Raises ValueError for other points or groups out of range.
         """
     @groups.setter
     def groups(self, value: list[int] | tuple[int, ...]) -> None:
@@ -3319,7 +3584,7 @@ class Point:
     @property
     def timestamped(self) -> bool:
         """
-        transmit with time tag (CP56Time2a) unless a transmission says otherwise. Periodic and background transmissions and interrogation responses never carry one. Raises ValueError if the information class has no such form, e.g. c104.StatusWithChangeDetection with time tag.
+        transmit with time tag (CP56Time2a) unless a transmission says otherwise. Periodic and background transmissions and responses to a station or group interrogation never carry one, responses to a counter interrogation follow this setting. Raises ValueError if the information class has no such form, e.g. c104.StatusWithChangeDetection with time tag.
         """
     @timestamped.setter
     def timestamped(self, value: bool) -> None:
@@ -3367,8 +3632,8 @@ class ProtectionCircuitInfo(Information):
         ----------
         circuits: c104.OutputCircuits
             Set of output circuits
-        relay_operating_ms: c104.UInt16
-            Time in milliseconds of relay operation
+        relay_operating_ms: c104.UInt16 | int
+            Time in milliseconds of relay operation, 0..59999
         quality: c104.Quality
             Quality information
         recorded_at: c104.DateTime | datetime.datetime, optional
@@ -3414,8 +3679,8 @@ class ProtectionEventInfo(Information):
         ----------
         state: c104.EventState
             State of the event
-        elapsed_ms: c104.UInt16
-            Time in milliseconds elapsed
+        elapsed_ms: c104.UInt16 | int
+            Time in milliseconds elapsed, 0..59999
         quality: c104.Quality
             Quality information
         recorded_at: c104.DateTime | datetime.datetime, optional
@@ -3461,8 +3726,8 @@ class ProtectionStartInfo(Information):
         ----------
         events: c104.StartEvents
             Set of start events
-        relay_duration_ms: c104.UInt16
-            Time in milliseconds of relay duration
+        relay_duration_ms: c104.UInt16 | int
+            Time in milliseconds of relay duration, 0..59999
         quality: c104.Quality
             Quality information
         recorded_at: c104.DateTime | datetime.datetime, optional
@@ -3470,7 +3735,7 @@ class ProtectionStartInfo(Information):
 
         Example
         -------
-        >>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.ON, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
+        >>> start_events = c104.ProtectionStartInfo(events=c104.StartEvents.General, relay_duration_ms=c104.UInt16(35000), quality=c104.Quality.Invalid, recorded_at=datetime.datetime.now(datetime.timezone.utc))
         """
     @property
     def events(self) -> StartEvents:
@@ -3635,7 +3900,7 @@ class ProtocolParameters:
     @property
     def send_window_size(self) -> int:
         """
-        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size, default 12
+        threshold of unconfirmed outgoing messages, before waiting for acknowledgments (property name: k), range 1..32767 and not smaller than receive_window_size, default 12; on a connection it can be changed only before the first connect
         """
     @send_window_size.setter
     def send_window_size(self, value: int) -> None:
@@ -3673,6 +3938,12 @@ class Qoc:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class Qoi:
     """
     This enum contains all valid IEC60870 qualifier for an interrogation command.
@@ -3701,6 +3972,12 @@ class Qoi:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class Qrp:
     """
     This enum contains all valid IEC60870 qualifier for a reset process command.
@@ -3715,6 +3992,12 @@ class Qrp:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class Quality:
     """
     This enum contains all quality issue bits to interpret and manipulate measurement quality.
@@ -3728,7 +4011,7 @@ class Quality:
     __members__: typing.ClassVar[dict[str, Quality]]
     def is_any(self) -> bool:
         """
-        test if there are any flags set
+        test if there are any bits set
         """
     def is_good(self) -> bool:
         """
@@ -3739,6 +4022,23 @@ class Quality:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: Quality) -> Quality:
+        ...
+    def __or__(self, other: Quality) -> Quality:
+        ...
+    def __xor__(self, other: Quality) -> Quality:
+        ...
+    def __contains__(self, flag: Quality) -> bool:
+        ...
 class ResponseState:
     """
     This enum contains all command response states, that add the ability to control the server command response behaviour via python callbacks return value.
@@ -3752,6 +4052,12 @@ class ResponseState:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class Rqt:
     """
@@ -3768,6 +4074,12 @@ class Rqt:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class ScaledCmd(Information):
     """
@@ -3856,7 +4168,7 @@ class Server:
     """
     This class represents a local server and provides access to meta-information and containing stations
     """
-    def __init__(self, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: TransportSecurity | None = None, mode: ServerMode = ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None:
+    def __init__(self, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms: int = 10000, max_connections: int = 0, transport_security: TransportSecurity | None = None, mode: ServerMode = ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None:
         """
         create a c104 communication server
 
@@ -3871,7 +4183,7 @@ class Server:
         select_timeout_ms: int
             execution for points in SELECT_AND_EXECUTE mode must arrive within this interval to succeed
         max_connections: int
-            maximum number of clients allowed to connect, 0 and every value above 100 = 100, the limit of lib60870
+            maximum number of clients allowed to connect, 0 and 101..255 = 100, the limit of lib60870
         transport_security: c104.TransportSecurity, optional
             TLS configuration object
         mode: c104.ServerMode
@@ -3890,7 +4202,7 @@ class Server:
         """
         add a redundancy group (IEC 60870-5-104 clause 10), only in mode MULTIPLE_REDUNDANCY_GROUPS and only while the server is stopped
 
-        The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused.
+        The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused. Add the groups before the first start: a server that was started without a group keeps the group for all clients.
 
         Parameters
         ----------
@@ -3955,7 +4267,7 @@ class Server:
 
         Example
         -------
-        >>> station_2 = my_server.get_connection(common_address=14)
+        >>> station_2 = my_server.get_station(common_address=14)
         """
     def on_clock_sync(self, callable: collections.abc.Callable[[Server, str, DateTime], ResponseState]) -> None:
         """
@@ -4102,8 +4414,8 @@ class Server:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-        are dropped and a warning is printed to stderr at most every 10 seconds.
+        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+        notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
         -------
@@ -4601,7 +4913,7 @@ class Server:
         Returns
         -------
         bool
-            True if the ASDU was queued; False if the server is not running, the peer is closed or not started, no master is connected or the queue is full
+            True if the ASDU was queued; False if the server is not running; with peer: it is closed or not started or its queue is full; without peer: no connection is started and the mode has no event buffer. A full event buffer drops its oldest entries, the call returns True
 
         Raises
         ------
@@ -4651,7 +4963,7 @@ class Server:
         """
     def on_send_raw(self, callable: collections.abc.Callable[[Server, bytes], None]) -> None:
         """
-        set python callback that will be executed on outgoing messages
+        set python callback that will be executed on outgoing message
 
         Parameters
         ----------
@@ -4687,8 +4999,8 @@ class Server:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-        are dropped and a warning is printed to stderr at most every 10 seconds.
+        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+        notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
         -------
@@ -4736,8 +5048,8 @@ class Server:
         response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message and on_late_command combined), further
-        notifications are dropped and a warning is printed to stderr at most every 10 seconds.
+        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+        notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
         -------
@@ -4786,8 +5098,8 @@ class Server:
         thread after the call returned.
 
         Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-        of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-        are dropped and a warning is printed to stderr at most every 10 seconds.
+        of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+        notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
         Example
         -------
@@ -4812,7 +5124,7 @@ class Server:
 
         Example
         -------
-        >>> station_3.remove_station(common_address=12)
+        >>> my_server.remove_station(common_address=12)
         """
     def start(self) -> None:
         """
@@ -4852,11 +5164,11 @@ class Server:
         Returns
         -------
         bool
-            send success
+            True if the batch was queued; False if it is empty, the server is not running, or no connection is started and the mode has no event buffer
 
         Example
         -------
-        >>> success = my_server.transmit_batch(c104.Batch([point1, point2, point3]))
+        >>> success = my_server.transmit_batch(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=[point1, point2, point3]))
         """
     @property
     def active_connection_count(self) -> int:
@@ -4911,7 +5223,7 @@ class Server:
     @property
     def max_connections(self) -> int:
         """
-        maximum number of open connections, 0 and every value above 100 = 100, the limit of lib60870. While the server is running, a lower limit applies to new connections immediately, a higher limit takes effect at the next start()
+        maximum number of open connections, 0 and 101..255 = 100, the limit of lib60870. While the server is running, a lower limit applies to new connections immediately, a higher limit takes effect at the next start()
         """
     @max_connections.setter
     def max_connections(self, value: int) -> None:
@@ -5068,7 +5380,7 @@ class Server:
     @property
     def auto_end_of_initialization(self) -> bool:
         """
-        every station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3). Stations announcing a remote reset send REMOTE_RESET instead. False restores the behaviour before c104 3.0: only Station.signal_initialized() sends it.
+        every station sends an end of initialization (M_EI_NA_1, cause LOCAL_POWER_ON) when the first connection is started after start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 10.3). Stations announcing a remote reset send REMOTE_RESET instead. False: LOCAL_POWER_ON is not sent, as before c104 3.0; REMOTE_RESET after a reset process command is still sent.
         """
     @auto_end_of_initialization.setter
     def auto_end_of_initialization(self, value: bool) -> None:
@@ -5086,6 +5398,12 @@ class ServerMode:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class ShortCmd(Information):
     """
@@ -5263,7 +5581,7 @@ class SingleInfo(Information):
         """
 class StartEvents:
     """
-    This enum contains all StartEvents issue bits to interpret and manipulate protection equipment messages.
+    This enum contains all start event bits to interpret and manipulate protection equipment messages.
     """
     General: typing.ClassVar[StartEvents]
     InEarthCurrent: typing.ClassVar[StartEvents]
@@ -5285,6 +5603,23 @@ class StartEvents:
         """
         combined bits in integer representation
         """
+    @property
+    def name(self) -> str:
+        ...
+    def __init__(self, value: int = 0) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+    def __and__(self, other: StartEvents) -> StartEvents:
+        ...
+    def __or__(self, other: StartEvents) -> StartEvents:
+        ...
+    def __xor__(self, other: StartEvents) -> StartEvents:
+        ...
+    def __contains__(self, flag: StartEvents) -> bool:
+        ...
 class Station:
     """
     This class represents local or remote stations and provides access to meta information and containing points
@@ -5344,7 +5679,7 @@ class Station:
         related_io_address: int, optional
             related monitoring point identified by information object address, that should be auto transmitted on incoming client command (for control points server-sided only)
         related_io_autoreturn: bool
-            automatic reporting interval in milliseconds (for control points server-sided only)
+            transmit the related point automatically after an accepted client command (for control points server-sided only)
         command_mode: c104.CommandMode
             command transmission mode (direct or select-and-execute)
         type: c104.Type, optional
@@ -5364,11 +5699,11 @@ class Station:
         ValueError
             io_address, info or type is invalid, or the information class has no form as requested by timestamped
         ValueError
-            report_ms, related_io_address or related_auto_return is set, but type is not a monitoring type
+            report_ms is set, but the point is client-sided or no state, measured value or counter, or report_ms is not a multiple of tick_rate_ms of the server
         ValueError
-            related_auto_return is set, but related_io_address is not set
+            related_io_autoreturn is set, but related_io_address is not set
         ValueError
-            related_auto_return is set, but type is not a control type
+            related_io_autoreturn is set, but the point is not a command, or related_io_address is set on a client-sided point
         RuntimeError
             the station's server or client no longer exists
 
@@ -5434,11 +5769,11 @@ class Station:
         Returns
         -------
         bool
-            information, if point was removed
+            True if the point was successfully removed, otherwise False.
 
         Example
         -------
-        >>> sv_station_1.remove_point(io_address=34566)
+        >>> sv_station_1.remove_point(io_address=17)
         """
     def transmit_file_directory(self, entries: list[FileInfo]) -> None:
         """
@@ -5476,6 +5811,11 @@ class Station:
         Returns
         -------
         None
+
+        Raises
+        ------
+        RuntimeError
+            the station is client-sided
 
         Example
         -------
@@ -5576,9 +5916,9 @@ class StatusAndChanged(Information):
     """
     This class represents all specific packed status point information with change detection
     """
-    def __init__(self, status: PackedSingle, changed: PackedSingle, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, status: PackedSingle, changed: PackedSingle = PackedSingle(), quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
-        create event information raised by protection equipment
+        create packed status information with change detection
 
         Parameters
         ----------
@@ -5634,6 +5974,12 @@ class Step:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class StepCmd(Information):
     """
     This class represents all specific step command information
@@ -5646,8 +5992,8 @@ class StepCmd(Information):
         ----------
         direction: c104.Step
             Step command direction value, LOWER or HIGHER (INVALID_0 and INVALID_3 raise ValueError, IEC 60870-5-101 7.2.6.17)
-        qualifier: c104.Qoc
-            Qualifier of Command
+        qualifier: c104.Qoc | int
+            Qualifier of command, 0..31 (4..31 are reserved)
         recorded_at: c104.DateTime | datetime.datetime, optional
             Timestamp contained in the protocol message, or None if the protocol message type does not contain a timestamp.
 
@@ -5681,7 +6027,7 @@ class StepInfo(Information):
     """
     This class represents all specific step point information
     """
-    def __init__(self, position: Int7 | int, transient: bool, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
+    def __init__(self, position: Int7 | int, transient: bool = False, quality: Quality = Quality(), recorded_at: DateTime | datetime.datetime | None = None) -> None:
         """
         create step information
 
@@ -5926,6 +6272,12 @@ class TlsCipher:
     @property
     def value(self) -> int:
         ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
 class TlsEventLevel:
     """
     This enum contains the severity levels of TLS security events.
@@ -5939,6 +6291,12 @@ class TlsEventLevel:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class TlsVersion:
     """
@@ -5957,6 +6315,12 @@ class TlsVersion:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 class TransportSecurity:
     """
@@ -6023,8 +6387,7 @@ class TransportSecurity:
         The callback only reports events, it cannot change the decision taken by the TLS layer. Unlike the other settings,
         the callback can also be set or changed after the configuration has been passed to a client or server.
         The callback runs on a thread of its own, shortly after the event, and events arrive in the order they were raised.
-        The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send,
-        disconnect or stop like any other code.
+        The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send without waiting and disconnect.
 
         Parameters
         ----------
@@ -6062,7 +6425,7 @@ class TransportSecurity:
         If the callable raises an exception, the exception is passed to **sys.unraisablehook** with the callable as object and
         the callable stays registered.
 
-        The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+        The callable runs on an internal thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
         response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
         **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
         **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate
@@ -6189,7 +6552,7 @@ class TransportSecurity:
         """
         set up hostname verification
 
-        Configure a hostname to verify the peers certificate by validating the CN or SAN records (with wildcard support).
+        Configure a hostname to verify the peers certificate by validating the SAN records, or the CN if the certificate has no SAN records (with wildcard support).
 
         Parameters
         ----------
@@ -6238,7 +6601,7 @@ class TransportSecurity:
         ValueError
             config is readonly and cannot be modified further
         ValueError
-            value too small or too large
+            interval is not between 5 minutes and 1 day
 
         Example
         -------
@@ -6268,7 +6631,7 @@ class TransportSecurity:
         ValueError
             config is readonly and cannot be modified further
         ValueError
-            value too small or too large
+            interval is not between 5 minutes and 7 days
 
         Example
         -------
@@ -6306,7 +6669,7 @@ class TransportSecurity:
         """
 class Type:
     """
-    This enum contains all valid IEC60870 message types to interpret or create points.
+    This enum contains the IEC60870 message types. Only types of process information, commands and parameters of measured values can be used to create points; types with a CP24Time2a time tag are not supported by IEC 60870-5-104.
     """
     C_BO_NA_1: typing.ClassVar[Type]
     C_BO_TA_1: typing.ClassVar[Type]
@@ -6381,10 +6744,16 @@ class Type:
     @property
     def value(self) -> int:
         ...
-class UInt16:
     def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
+        ...
+class UInt16:
+    def __init__(self, value: int, /) -> None:
         """
-        create 16 bit fixed-length unsigned integer
+        create an instance from an integer
 
         Parameters
         ----------
@@ -6394,7 +6763,9 @@ class UInt16:
         Raises
         ------
         OverflowError
-            cannot convert value to 16-bit unsigned integer
+            value is outside the range of this class
+        TypeError
+            value is not an integer or exceeds 32 bit
         """
     @property
     def max(self) -> int:
@@ -6416,11 +6787,39 @@ class UInt16:
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __add__(self, other: UInt16 | int) -> int:
+        ...
+    def __sub__(self, other: UInt16 | int) -> int:
+        ...
+    def __mul__(self, other: UInt16 | int) -> int:
+        ...
+    def __truediv__(self, other: UInt16 | int) -> int:
+        ...
+    def __iadd__(self, other: UInt16 | int) -> UInt16:
+        ...
+    def __isub__(self, other: UInt16 | int) -> UInt16:
+        ...
+    def __imul__(self, other: UInt16 | int) -> UInt16:
+        ...
+    def __itruediv__(self, other: UInt16 | int) -> UInt16:
+        ...
+    def __lt__(self, other: UInt16 | int) -> bool:
+        ...
+    def __le__(self, other: UInt16 | int) -> bool:
+        ...
+    def __gt__(self, other: UInt16 | int) -> bool:
+        ...
+    def __ge__(self, other: UInt16 | int) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class UInt5:
-    def __init__(self, value: int) -> None:
+    def __init__(self, value: int, /) -> None:
         """
-        create 5 bit fixed-length unsigned int
+        create an instance from an integer
 
         Parameters
         ----------
@@ -6430,7 +6829,9 @@ class UInt5:
         Raises
         ------
         OverflowError
-            cannot convert value to 5-bit unsigned integer
+            value is outside the range of this class
+        TypeError
+            value is not an integer or exceeds 32 bit
         """
     @property
     def max(self) -> int:
@@ -6452,11 +6853,39 @@ class UInt5:
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __add__(self, other: UInt5 | int) -> int:
+        ...
+    def __sub__(self, other: UInt5 | int) -> int:
+        ...
+    def __mul__(self, other: UInt5 | int) -> int:
+        ...
+    def __truediv__(self, other: UInt5 | int) -> int:
+        ...
+    def __iadd__(self, other: UInt5 | int) -> UInt5:
+        ...
+    def __isub__(self, other: UInt5 | int) -> UInt5:
+        ...
+    def __imul__(self, other: UInt5 | int) -> UInt5:
+        ...
+    def __itruediv__(self, other: UInt5 | int) -> UInt5:
+        ...
+    def __lt__(self, other: UInt5 | int) -> bool:
+        ...
+    def __le__(self, other: UInt5 | int) -> bool:
+        ...
+    def __gt__(self, other: UInt5 | int) -> bool:
+        ...
+    def __ge__(self, other: UInt5 | int) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class UInt7:
-    def __init__(self, value: int) -> None:
+    def __init__(self, value: int, /) -> None:
         """
-        create 7 bit fixed-length unsigned int
+        create an instance from an integer
 
         Parameters
         ----------
@@ -6466,7 +6895,9 @@ class UInt7:
         Raises
         ------
         OverflowError
-            cannot convert value to 7-bit unsigned integer
+            value is outside the range of this class
+        TypeError
+            value is not an integer or exceeds 32 bit
         """
     @property
     def max(self) -> int:
@@ -6488,6 +6919,34 @@ class UInt7:
     def __ne__(self, other: object) -> bool:
         ...
     def __hash__(self) -> int:
+        ...
+    def __add__(self, other: UInt7 | int) -> int:
+        ...
+    def __sub__(self, other: UInt7 | int) -> int:
+        ...
+    def __mul__(self, other: UInt7 | int) -> int:
+        ...
+    def __truediv__(self, other: UInt7 | int) -> int:
+        ...
+    def __iadd__(self, other: UInt7 | int) -> UInt7:
+        ...
+    def __isub__(self, other: UInt7 | int) -> UInt7:
+        ...
+    def __imul__(self, other: UInt7 | int) -> UInt7:
+        ...
+    def __itruediv__(self, other: UInt7 | int) -> UInt7:
+        ...
+    def __lt__(self, other: UInt7 | int) -> bool:
+        ...
+    def __le__(self, other: UInt7 | int) -> bool:
+        ...
+    def __gt__(self, other: UInt7 | int) -> bool:
+        ...
+    def __ge__(self, other: UInt7 | int) -> bool:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __float__(self) -> float:
         ...
 class Umc:
     """
@@ -6508,6 +6967,12 @@ class Umc:
         ...
     @property
     def value(self) -> int:
+        ...
+    def __init__(self, value: int) -> None:
+        ...
+    def __int__(self) -> int:
+        ...
+    def __index__(self) -> int:
         ...
 def disable_debug(mode: Debug) -> None:
     """

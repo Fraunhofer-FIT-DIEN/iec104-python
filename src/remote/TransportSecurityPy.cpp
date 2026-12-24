@@ -189,7 +189,7 @@ Example
 
 set up hostname verification
 
-Configure a hostname to verify the peers certificate by validating the CN or SAN records (with wildcard support).
+Configure a hostname to verify the peers certificate by validating the SAN records, or the CN if the certificate has no SAN records (with wildcard support).
 
 Parameters
 ----------
@@ -242,7 +242,7 @@ Raises
 ValueError
     config is readonly and cannot be modified further
 ValueError
-    value too small or too large
+    interval is not between 5 minutes and 1 day
 
 Example
 -------
@@ -276,7 +276,7 @@ Raises
 ValueError
     config is readonly and cannot be modified further
 ValueError
-    value too small or too large
+    interval is not between 5 minutes and 7 days
 
 Example
 -------
@@ -372,8 +372,7 @@ mismatch, no shared cipher), insecure TLS versions, and session establishment, r
 The callback only reports events, it cannot change the decision taken by the TLS layer. Unlike the other settings,
 the callback can also be set or changed after the configuration has been passed to a client or server.
 The callback runs on a thread of its own, shortly after the event, and events arrive in the order they were raised.
-The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send,
-disconnect or stop like any other code.
+The TLS layer raises them while it holds internal locks, so the callback is not called from there: it may send without waiting and disconnect.
 
 Parameters
 ----------
@@ -411,7 +410,7 @@ None
 If the callable raises an exception, the exception is passed to **sys.unraisablehook** with the callable as object and
 the callable stays registered.
 
-The callable runs on an internal communication thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
+The callable runs on an internal thread and must not wait: **Server.stop()**, **Client.stop()** and every call that waits for a
 response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 **Connection.connect()**, **Connection.disconnect()**, **Client.disconnect_all()**, **Client.reconnect_all()** and
 **Client.remove_connection()** may be called: closing the connection the callable runs for is completed on a separate

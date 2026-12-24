@@ -23,7 +23,7 @@ This script runs a server and a client in one process. The server offers one mea
 it; the client receives it.
 
 .. literalinclude:: ../../examples/tutorials/first_steps_1.py
-   :start-after: PORT = 2404
+   :start-at: import time
 
 .. code-block:: text
 

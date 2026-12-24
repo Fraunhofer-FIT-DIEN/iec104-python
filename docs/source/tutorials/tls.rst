@@ -99,8 +99,9 @@ Step 2: the client checks the name of the server
 .. literalinclude:: ../../../examples/tutorials/tls_steps.py
    :pyobject: step_2_client
 
-The name is compared with the common name (CN) and the subject alternative names of the certificate. The certificate
-of the test server carries the common name ``Local Test Server 1``; a real one carries the host name.
+The name is compared with the subject alternative names of the certificate; the common name (CN) counts only if the
+certificate has none. The certificate of the test server carries only the common name ``Local Test Server 1``; a real
+one carries the host name.
 
 A failed handshake only shows as a connection that does not open. ``TransportSecurity.on_event`` tells the reason:
 
@@ -172,7 +173,8 @@ server.
      - a certificate on the list; authority and validity period are not checked
    * - ``False``
      - ``False``
-     - **everybody**: encrypted, but nobody is authenticated. Do not use it
+     - in effect **everybody**: whoever sends the certificate of its own authority along is accepted. Encrypted, but
+       nobody is authenticated. Do not use it
 
 Step 4: TLS version and cipher suites
 -------------------------------------

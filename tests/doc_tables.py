@@ -94,7 +94,8 @@ CALLBACKS = {
         "the command is dropped without any trace",
     ),
     ("Server", "on_unexpected_message"): (
-        "a message arrives that the server cannot handle: unknown type, cause, station or address",
+        "a message arrives that does not fit: a type that is not a command, another type than that of the point, a "
+        "wrong cause, an unknown station or address. A type c104 does not support is only answered",
         NOTIFICATION,
         "the message is answered as the protocol demands, nothing is reported",
     ),
@@ -150,12 +151,13 @@ CALLBACKS = {
         "server: every command is **confirmed**; client: the information is taken",
     ),
     ("Point", "on_before_read"): (
-        "server: right before the point is sent as answer to an interrogation or a read command",
+        "server: right before the point is sent as answer to an interrogation, a counter interrogation or a read "
+        "command, or in a batch",
         "nothing; the place to fetch a fresh value",
         "the point is sent as it is",
     ),
     ("Point", "on_before_auto_transmit"): (
-        "server: right before a periodic report (``report_ms``) of the point",
+        "server: right before a periodic report (``report_ms``) or a background scan of the point",
         "nothing; the place to fetch a fresh value",
         "the point is sent as it is",
     ),
@@ -186,7 +188,8 @@ CALLBACKS = {
         "nothing",
     ),
     ("Connection", "on_unexpected_message"): (
-        "a message arrives that the connection cannot handle: unknown type, cause, station or address",
+        "a message arrives that does not fit: another type than that of the point, a wrong cause, an unknown station "
+        "or address. A type c104 does not support is dropped without a report",
         NOTIFICATION,
         "the message is ignored, nothing is reported",
     ),
@@ -393,13 +396,15 @@ def render_callbacks() -> str:
         "* A callback is set with the method of its name: ``server.on_clock_sync(callable=my_function)``. Setting "
         "it again replaces it.",
         "* The function must have exactly the **parameter names and annotations** shown below; only the name of "
-        "the function is free. Anything else is refused with ``ValueError``, and the message names the expected "
+        "the function is free, and further parameters are allowed if they have a default value. Anything else is "
+        "refused with ``ValueError``, and the message names the expected "
         "signature. Copy the line from the block below the table. With Python 3.9, annotations like "
         "``c104.Station | None`` need ``from __future__ import annotations`` at the top of the file.",
         "* A callback that raises an exception or returns something else than announced counts as a refusal, "
         "where it has a choice. The exception does not stop the program: it goes to ``sys.unraisablehook``, which "
         "prints it to stderr. The callback stays set.",
-        "* Callbacks run on threads of the module, not on the thread of the application. Guard data that both "
+        "* Callbacks run on threads of the module, not on the thread of the application, except "
+        "``Point.on_before_read``: ``Server.transmit_batch`` calls it on the thread of its caller. Guard data that both "
         "use, for example with a ``threading.Lock``, or hand the work to a queue (:doc:`../tutorials/asyncio`).",
         "* A callback should return quickly: while it runs, the connection it belongs to handles nothing else. "
         "Work that takes time belongs on another thread; a command is then answered later with "

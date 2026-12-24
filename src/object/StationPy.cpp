@@ -261,7 +261,7 @@ report_ms: int
 related_io_address: int, optional
     related monitoring point identified by information object address, that should be auto transmitted on incoming client command (for control points server-sided only)
 related_io_autoreturn: bool
-    automatic reporting interval in milliseconds (for control points server-sided only)
+    transmit the related point automatically after an accepted client command (for control points server-sided only)
 command_mode: c104.CommandMode
     command transmission mode (direct or select-and-execute)
 type: c104.Type, optional
@@ -281,11 +281,11 @@ TypeError
 ValueError
     io_address, info or type is invalid, or the information class has no form as requested by timestamped
 ValueError
-    report_ms, related_io_address or related_auto_return is set, but type is not a monitoring type
+    report_ms is set, but the point is client-sided or no state, measured value or counter, or report_ms is not a multiple of tick_rate_ms of the server
 ValueError
-    related_auto_return is set, but related_io_address is not set
+    related_io_autoreturn is set, but related_io_address is not set
 ValueError
-    related_auto_return is set, but type is not a control type
+    related_io_autoreturn is set, but the point is not a command, or related_io_address is set on a client-sided point
 RuntimeError
     the station's server or client no longer exists
 
@@ -444,6 +444,11 @@ cause: c104.Coi
 Returns
 -------
 None
+
+Raises
+------
+RuntimeError
+    the station is client-sided
 
 Example
 -------

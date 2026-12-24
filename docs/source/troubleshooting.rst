@@ -37,10 +37,11 @@ with ``python3 -u`` or set ``PYTHONUNBUFFERED=1``.
 A network recorder such as Wireshark shows the same frames and knows the protocol; with TLS it shows only the
 encrypted data, while the two callbacks still show the content.
 
-**Messages nobody waited for.** ``on_unexpected_message`` of a server or a connection reports every message that
+**Messages nobody waited for.** ``on_unexpected_message`` of a server or a connection reports most messages that
 could not be handled, with a cause (``c104.Umc``): ``UNKNOWN_CA``, ``UNKNOWN_IOA``, ``UNKNOWN_TYPE_ID``,
 ``MISMATCHED_TYPE_ID``, ``UNKNOWN_COT``, ``INVALID_COT``. Set it in every program under development; most "the value
-does not arrive" problems end here.
+does not arrive" problems end here. Not reported are types c104 does not support, file transfer that is switched off
+and commands to the global common address that need a single station; the raw frames above show them.
 
 **Exceptions in callbacks** do not stop the program and do not reach your ``try``. They are printed to stderr as
 ``Exception ignored in: <function ...>`` with the traceback. Watch stderr.
@@ -86,29 +87,31 @@ The state of a connection tells how far it got (``connection.state``, ``Connecti
    * - ``CLOSED``
      - not connected and not trying: the client is not started, or ``disconnect()`` was called
    * - ``CLOSED_AWAIT_OPEN``
-     - trying for the first time; it stays here while nobody answers
+     - a connect is running, for at most ``connection_timeout`` (t0, 30 seconds)
    * - ``CLOSED_AWAIT_RECONNECT``
-     - the connection was lost, the client tries again by itself
+     - the connect failed or the connection was lost, the client tries again by itself after a second
    * - ``OPEN_MUTED``
-     - connected, but the data transfer is not started (no STARTDT yet, or ``mute()`` was called)
+     - connected, but the data transfer is not started (no STARTDT yet, or ``mute()`` was called),
+       or the interrogation and clock synchronization at connect (``init``) still run
    * - ``OPEN``
      - connected, data is transferred
    * - ``OPEN_AWAIT_CLOSED``
      - closing
 
-If it stays in ``CLOSED_AWAIT_OPEN``:
+If it only changes between ``CLOSED_AWAIT_OPEN`` and ``CLOSED_AWAIT_RECONNECT``:
 
 * Is the server started, and does it listen on an address the client can reach? A server on ``127.0.0.1`` is not
   reachable from another computer.
 * Do address and port match? Is a firewall between the two?
-* Does the server refuse the client? ``Server.on_connect`` returning False, raising or having a wrong return type
-  refuses; ``max_connections`` limits the number; in ``MULTIPLE_REDUNDANCY_GROUPS`` mode a client that matches no
-  group is refused.
 * With TLS: both sides need it, and the handshake must succeed. ``TransportSecurity.on_event`` tells why it failed
   (:doc:`tutorials/tls`).
 
-If the connection opens and closes again and again, the other side closes it: look at its log. A server closes a
-connection that sends data before the data transfer is started.
+If the connection opens and closes again and again, the other side closes it, look at its log:
+
+* Does the server refuse the client? ``Server.on_connect`` returning False, raising or having a wrong return type
+  refuses; ``max_connections`` limits the number; in ``MULTIPLE_REDUNDANCY_GROUPS`` mode a client that matches no
+  group is refused.
+* A server closes a connection that sends data before the data transfer is started.
 
 A callback is refused
 ---------------------
@@ -205,7 +208,7 @@ their threads; called from a callback, of whatever object, they raise ``RuntimeE
 Warnings after the update to version 3
 --------------------------------------
 
-``DeprecationWarning`` names what changed and what to use instead; :doc:`migrate_v3` lists everything. By default
+``DeprecationWarning`` names what changed and what to use instead; :doc:`migrate_v3` describes the changes. By default
 Python shows these warnings only for code of the main script; ``python3 -W default`` shows them all.
 
 Still stuck

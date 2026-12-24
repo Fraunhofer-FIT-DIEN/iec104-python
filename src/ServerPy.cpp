@@ -114,7 +114,7 @@ Example
       "information and containing stations")
       .def(
           py::init(&Server::create),
-          R"def(__init__(self: c104.Server, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms = 10000, max_connections: int = 0, transport_security: c104.TransportSecurity = None, mode: c104.ServerMode = c104.ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None
+          R"def(__init__(self: c104.Server, ip: str = "0.0.0.0", port: int = 2404, tick_rate_ms: int = 100, select_timeout_ms: int = 10000, max_connections: int = 0, transport_security: c104.TransportSecurity | None = None, mode: c104.ServerMode = c104.ServerMode.CONNECTION_IS_REDUNDANCY_GROUP) -> None
 
 create a c104 communication server
 
@@ -129,7 +129,7 @@ tick_rate_ms: int
 select_timeout_ms: int
     execution for points in SELECT_AND_EXECUTE mode must arrive within this interval to succeed
 max_connections: int
-    maximum number of clients allowed to connect, 0 and every value above 100 = 100, the limit of lib60870
+    maximum number of clients allowed to connect, 0 and 101..255 = 100, the limit of lib60870
 transport_security: c104.TransportSecurity, optional
     TLS configuration object
 mode: c104.ServerMode
@@ -168,7 +168,7 @@ Example
 
 add a redundancy group (IEC 60870-5-104 clause 10), only in mode MULTIPLE_REDUNDANCY_GROUPS and only while the server is stopped
 
-The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused.
+The connections of a client whose IP address is listed join the group. They share one event buffer; only the connection that received STARTDT last carries user data. A group without addresses takes every client that no other group lists. Without any group, all clients form one group. A client that matches no group is refused. Add the groups before the first start: a server that was started without a group keeps the group for all clients.
 
 Parameters
 ----------
@@ -308,8 +308,8 @@ Example
           "cause LOCAL_POWER_ON) when the first connection is started after "
           "start(), default True (IEC 60870-5-101 7.4.1, IEC 60870-5-104 "
           "10.3). Stations announcing a remote reset send REMOTE_RESET "
-          "instead. False restores the behaviour before c104 3.0: only "
-          "Station.signal_initialized() sends it.")
+          "instead. False: LOCAL_POWER_ON is not sent, as before c104 3.0; "
+          "REMOTE_RESET after a reset process command is still sent.")
       .def_property_readonly("ip", &Server::getIP,
                              "str: ip address the server will accept "
                              "connections on, \"0.0.0.0\" = any (read-only)")
@@ -352,8 +352,8 @@ Example
           "(writes are only allowed while the server is stopped)")
       .def_property("max_connections", &Server::getMaxOpenConnections,
                     &Server::setMaxOpenConnections,
-                    "int: maximum number of open connections, 0 and every "
-                    "value above 100 = 100, the limit of lib60870. "
+                    "int: maximum number of open connections, 0 and "
+                    "101..255 = 100, the limit of lib60870. "
                     "While the server is running, a lower limit applies to new "
                     "connections immediately, a higher limit takes effect at "
                     "the next start()",
@@ -428,7 +428,7 @@ c104.Station, optional
 
 Example
 -------
->>> station_2 = my_server.get_connection(common_address=14)
+>>> station_2 = my_server.get_station(common_address=14)
 )def",
           "common_address"_a)
       .def("remove_station", &Server::removeStation,
@@ -448,7 +448,7 @@ bool
 
 Example
 -------
->>> station_3.remove_station(common_address=12)
+>>> my_server.remove_station(common_address=12)
 )def",
            "common_address"_a)
       .def(
@@ -468,11 +468,11 @@ batch: c104.Batch
 Returns
 -------
 bool
-    send success
+    True if the batch was queued; False if it is empty, the server is not running, or no connection is started and the mode has no event buffer
 
 Example
 -------
->>> success = my_server.transmit_batch(c104.Batch([point1, point2, point3]))
+>>> success = my_server.transmit_batch(c104.Batch(cause=c104.Cot.SPONTANEOUS, points=[point1, point2, point3]))
 )def",
           "batch"_a)
       .def(
@@ -515,8 +515,8 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-are dropped and a warning is printed to stderr at most every 10 seconds.
+of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
 -------
@@ -614,7 +614,7 @@ peer: c104.Peer, optional
 Returns
 -------
 bool
-    True if the ASDU was queued; False if the server is not running, the peer is closed or not started, no master is connected or the queue is full
+    True if the ASDU was queued; False if the server is not running; with peer: it is closed or not started or its queue is full; without peer: no connection is started and the mode has no event buffer. A full event buffer drops its oldest entries, the call returns True
 
 Raises
 ------
@@ -716,8 +716,8 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-are dropped and a warning is printed to stderr at most every 10 seconds.
+of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
 -------
@@ -1315,8 +1315,8 @@ The callable runs on an internal communication thread and must not wait: **Serve
 response of the remote side raise a **RuntimeError** in a callable; call them from another thread instead.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message and on_late_command combined), further
-notifications are dropped and a warning is printed to stderr at most every 10 seconds.
+of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
 -------
@@ -1368,8 +1368,8 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of this server are pending (on_receive_raw, on_send_raw and on_unexpected_message combined), further notifications
-are dropped and a warning is printed to stderr at most every 10 seconds.
+of this server are pending (on_receive_raw, on_send_raw, on_unexpected_message, on_late_command and the on_file_*
+notifications combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
 -------

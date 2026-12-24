@@ -36,14 +36,13 @@ using namespace pybind11::literals;
 template <typename T>
 void bind_BitFlags_ops(py::class_<T> &py_bit_enum, std::string (*fn)(const T &),
                        bool is_quality = false) {
+  // no in-place operators: they would change the enum member itself, for
+  // example c104.Quality.Invalid; Python uses these for |=, &= and ^= as well
   py_bit_enum.def(py::self & py::self)
       .def(py::self | py::self)
       .def(py::self ^ py::self)
       .def(py::self == py::self)
       .def(py::self != py::self)
-      .def(py::self &= py::self)
-      .def(py::self |= py::self)
-      .def(py::self ^= py::self)
       .def("__contains__",
            [](const T &mode, const T &flag) { return test(mode, flag); })
       .def(
@@ -74,8 +73,11 @@ test if no bits are set)def");
 
 void init_enums(py::module_ &m) {
   py::enum_<IEC60870_5_TypeID>(m, "Type",
-                               "This enum contains all valid IEC60870 message "
-                               "types to interpret or create points.")
+                               "This enum contains the IEC60870 message types. "
+                               "Only types of process information, commands "
+                               "and parameters of measured values can be used "
+                               "to create points; types with a CP24Time2a time "
+                               "tag are not supported by IEC 60870-5-104.")
       .value("M_SP_NA_1", IEC60870_5_TypeID::M_SP_NA_1)
       .value("M_SP_TA_1", IEC60870_5_TypeID::M_SP_TA_1)
       .value("M_DP_NA_1", IEC60870_5_TypeID::M_DP_NA_1)
@@ -278,8 +280,8 @@ void init_enums(py::module_ &m) {
              "The connection is established and active/unmuted, with no init "
              "commands outstanding")
       .value("OPEN_MUTED", OPEN_MUTED,
-             "The connection is established and inactive/muted, with no init "
-             "commands outstanding")
+             "The connection is established and inactive/muted, or active with "
+             "init commands still outstanding")
       .value("OPEN_AWAIT_CLOSED", OPEN_AWAIT_CLOSED,
              "The connection is about to close soon");
 
@@ -298,11 +300,13 @@ void init_enums(py::module_ &m) {
       "may use to send commands.")
       .value("DIRECT", DIRECT_COMMAND,
              "The value can be set without any selection procedure")
-      .value("SELECT_AND_EXECUTE", SELECT_AND_EXECUTE_COMMAND,
-             "The client has to send a select command first to get exclusive "
-             "access to the points value and can then send an updated value "
-             "command. The selection automatically ends by receiving the value "
-             "command.");
+      .value(
+          "SELECT_AND_EXECUTE", SELECT_AND_EXECUTE_COMMAND,
+          "The client has to send a select command first to get exclusive "
+          "access to the point, then the execute command with the same value "
+          "and qualifier; a different one is refused. The selection ends "
+          "with the matching execute command, a cancellation or the select "
+          "timeout.");
 
   py::enum_<CS101_QualifierOfInterrogation>(
       m, "Qoi",
@@ -847,7 +851,7 @@ void init_enums(py::module_ &m) {
   auto py_start_events =
       py::enum_<StartEvents>(
           m, "StartEvents",
-          "This enum contains all StartEvents issue bits to "
+          "This enum contains all start event bits to "
           "interpret and manipulate protection equipment messages.")
           .value("General", StartEvents::General)
           .value("PhaseL1", StartEvents::PhaseL1)

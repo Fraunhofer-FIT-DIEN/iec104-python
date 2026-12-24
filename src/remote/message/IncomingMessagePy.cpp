@@ -94,9 +94,11 @@ void init_incoming_message(py::module_ &m) {
       .def_property_readonly(
           "is_negative", &Remote::Message::IncomingMessage::isNegative,
           "bool: test if the negative flag is set (read-only)")
-      .def_property_readonly("raw", &IncomingMessage_getRawBytes,
-                             "bytes: raw ASDU message bytes (read-only)",
-                             py::return_value_policy::take_ownership)
+      .def_property_readonly(
+          "raw", &IncomingMessage_getRawBytes,
+          "bytes: the message as APDU: start octet, length, "
+          "control field filled with zeros, ASDU (read-only)",
+          py::return_value_policy::take_ownership)
       .def_property_readonly(
           "raw_explain", &Remote::Message::IncomingMessage::getRawMessageString,
           "str: ASDU message bytes explained (read-only)",

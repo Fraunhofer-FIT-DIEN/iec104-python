@@ -45,10 +45,10 @@ void init_connection(py::module_ &m) {
   static py::exception<Remote::FileTransferError> fileTransferError(
       m, "FileTransferError", PyExc_RuntimeError);
   fileTransferError.doc() =
-      "A file transfer failed. The attribute ``code`` holds the error code "
-      "the server sent (1 memory not available, 2 checksum failed, 3 "
-      "unexpected service, 4 unexpected name of file, 5 unexpected name of "
-      "section) or 0.";
+      "A file transfer failed. The attribute ``code`` holds the reason this "
+      "client found (2 checksum failed, 3 unexpected service, 5 unexpected "
+      "name of section) or 0 for every other reason, also when the server "
+      "refused.";
   fileTransferErrorType = fileTransferError.ptr();
   py::register_exception_translator([](std::exception_ptr p) {
     try {
@@ -151,6 +151,8 @@ Raises
 ------
 ValueError
     the connection is not in a redundancy group
+RuntimeError
+    called in a callback, which must not wait; call it from another thread
 
 Example
 -------
@@ -215,7 +217,8 @@ Example
       .def_property_readonly(
           "disconnected_at", &Remote::Connection::getDisconnectedAt,
           "datetime.datetime | None : datetime of last connection closing, if "
-          "connection is closed (read-only)")
+          "connection is closed; 1970-01-01 (UTC) if it was never open "
+          "(read-only)")
       .def_property_readonly(
           "protocol_parameters",
           // the view keeps the C++ connection alive via shared_ptr; keep_alive
@@ -228,6 +231,11 @@ Example
            R"def(connect(self: c104.Connection) -> None
 
 initiate connection to remote terminal unit (server) in a background thread (non-blocking)
+
+Raises
+------
+RuntimeError
+    the connection was removed from its client
 
 Example
 -------
@@ -255,7 +263,7 @@ test requests return False until **unmute()** was confirmed by the server.
 Returns
 -------
 bool
-    True, if connection is Open, False otherwise
+    True if the connection is open and the request (STOPDT) was sent, False otherwise; the confirmation is not awaited
 
 Example
 -------
@@ -271,7 +279,7 @@ tell the remote terminal unit (server) that this connection is not muted, allow 
 Returns
 -------
 bool
-    True, if connection is Open, False otherwise
+    True if the connection is open and the request (STARTDT) was sent, False otherwise; the confirmation is not awaited
 
 Example
 -------
@@ -288,7 +296,7 @@ send an interrogation command to the remote terminal unit (server)
 Parameters
 ----------
 common_address: int
-    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+    station common address (1 to 65534; 65535 addresses all stations)
 cause: c104.Cot
     cause of transmission
 qualifier: c104.Qoi
@@ -299,7 +307,7 @@ wait_for_response: bool
 Returns
 -------
 bool
-    True, if connection is Open, False otherwise
+    True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
 
 Raises
 ------
@@ -323,7 +331,7 @@ send a counter interrogation command to the remote terminal unit (server)
 Parameters
 ----------
 common_address: int
-    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+    station common address (1 to 65534; 65535 addresses all stations)
 cause: c104.Cot
     cause of transmission
 qualifier: c104.Rqt
@@ -336,7 +344,7 @@ wait_for_response: bool
 Returns
 -------
 bool
-    True, if connection is Open, False otherwise
+    True if the command was sent and, with wait_for_response, confirmed positively and terminated; False if the connection is not started, the server refused or the response timed out
 
 Example
 -------
@@ -359,7 +367,7 @@ with its options; for the global common address or an unknown station it is sent
 Parameters
 ----------
 common_address: int
-    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+    station common address (1 to 65534; 65535 addresses all stations)
 wait_for_response: bool
     block call until command success or failure response received? In a callback only False is possible (RuntimeError otherwise); in a callback of a connection the command is then sent after the callback returned.
 date_time: c104.DateTime | datetime.datetime, optional
@@ -410,7 +418,7 @@ tuple[c104.FileInfo, ...]
 Raises
 ------
 c104.FileTransferError
-    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the reason this client found (2 checksum failed, 3 unexpected service, 5 unexpected name of section) or 0 for every other reason, also when the server refused
 
 Example
 -------
@@ -455,7 +463,7 @@ list[bytes]
 Raises
 ------
 c104.FileTransferError
-    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the error code the server sent (1 memory not available, 2 checksum failed, 3 unexpected service, 4 unexpected name of file, 5 unexpected name of section) or 0
+    the server refused, a checksum failed, a limit was exceeded, the server aborted, the supervision time elapsed or the connection was lost; ``code`` holds the reason this client found (2 checksum failed, 3 unexpected service, 5 unexpected name of section) or 0 for every other reason, also when the server refused
 
 Example
 -------
@@ -539,6 +547,11 @@ Returns
 bool
     True if the server confirmed the deletion
 
+Raises
+------
+c104.FileTransferError
+    another file transfer of this connection is running
+
 Example
 -------
 >>> my_connection.delete_file(common_address=47, io_address=100, name_of_file=1)
@@ -570,6 +583,13 @@ Returns
 -------
 bool
     True if the server confirmed the range
+
+Raises
+------
+c104.FileTransferError
+    another file transfer of this connection is running
+ValueError
+    start or stop is outside of the years 2000 to 2099
 
 Example
 -------
@@ -610,7 +630,7 @@ connection: c104.Connection
 station: c104.Station
     reporting station (directories of unknown stations are ignored)
 entries: tuple[c104.FileInfo, ...]
-    entries of one ASDU; the last entry of the directory has LFD set by the server
+    all entries of the directory
 
 Callable Returns
 ----------------
@@ -640,7 +660,7 @@ of initialization (c104.Coi.REMOTE_RESET) on the next connection (IEC 60870-5-10
 Parameters
 ----------
 common_address: int
-    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+    station common address (1 to 65534; 65535 addresses all stations)
 qualifier: c104.Qrp
     kind of reset: GENERAL_RESET or RESET_PENDING_INFO_WITH_TIME_TAG (reset of pending information with time tag)
 wait_for_response: bool
@@ -669,7 +689,7 @@ the client's OS time is used
 Parameters
 ----------
 common_address: int
-    station common address (The valid range is 0 to 65535. Using the values 0 or 65535 sends the command to all stations, acting as a wildcard.)
+    station common address (1 to 65534)
 with_time: bool
     deprecated, must be True: the test command without time tag (C_TS_NA_1) is not part of IEC 60870-5-104
 wait_for_response: bool
@@ -800,7 +820,7 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
 combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
@@ -889,7 +909,7 @@ asdu: bytes
 Returns
 -------
 bool
-    True if the ASDU was sent; False if the connection is not open or not started or the transmit window is full
+    True if the ASDU was sent; False if the connection is not open or the transmit window is full. On a muted connection the ASDU is sent, and the server may close the connection.
 
 Raises
 ------
@@ -986,7 +1006,7 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
 combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example
@@ -1087,7 +1107,7 @@ response of the remote side raise a **RuntimeError** in a callable; call them fr
 thread after the call returned.
 
 Notifications are delivered in order by an internal thread. If the callable cannot keep up and 10000 notifications
-of the owning client are pending (on_receive_raw, on_send_raw and on_unexpected_message of all its connections
+of the owning client are pending (on_receive_raw, on_send_raw, on_state_change, on_unexpected_message and on_file_directory of all its connections
 combined), further notifications are dropped and a warning is printed to stderr at most every 10 seconds.
 
 Example

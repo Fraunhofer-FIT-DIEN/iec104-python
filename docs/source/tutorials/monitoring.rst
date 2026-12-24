@@ -112,8 +112,8 @@ An information is more than a value. ``point.value``, ``point.quality`` and ``po
 assigning ``point.info`` replaces all of them in one step. The class cannot change: a point created with
 ``c104.ShortInfo`` takes no ``c104.SingleInfo``.
 
-``c104.Quality`` is a set of flags: ``Invalid``, ``NonTopical`` (the value is old), ``Substituted``, ``Blocked`` and
-``Overflow``. An empty set, ``c104.Quality()``, is a good value.
+``c104.Quality`` is a set of flags: ``Invalid``, ``NonTopical`` (the value is old), ``Substituted``, ``Blocked``,
+``Overflow`` and ``ElapsedTimeInvalid`` (protection equipment only). An empty set, ``c104.Quality()``, is a good value.
 
 ``timestamped`` selects the type with time tag, ``M_ME_TF_1`` instead of ``M_ME_NC_1``:
 
@@ -127,7 +127,7 @@ print them (``"{0:.1f}".format(point.value)``).
 Step 4: a threshold
 -------------------
 
-**Goal:** a restless measured value is reported only when it moved by more than a threshold, and the control station
+**Goal:** a restless measured value is reported only when it moved by at least a threshold, and the control station
 can change this threshold.
 
 A measured value that changes with every reading would be sent with every reading. IEC 60870-5-101 knows a parameter
