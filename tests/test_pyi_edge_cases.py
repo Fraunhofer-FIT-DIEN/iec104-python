@@ -282,7 +282,7 @@ class FileTransferRefusalTest(unittest.TestCase):
     def connect(self):
         self.server.start()
         self.client.start()
-        self.assertTrue(wait_for(lambda: self.connection.is_connected))
+        self.assertTrue(wait_for(lambda: self.connection.is_started))
 
     def assert_refused(self, common_address: int = 5):
         with self.assertRaises(c104.FileTransferError):
